@@ -155,15 +155,14 @@ func (s *Service) CustomerStatus(w http.ResponseWriter, r *http.Request, custome
 	}
 	var result map[string]any
 	err := s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
-		var exists bool
-		if err := tx.GetContext(r.Context(), &exists, `SELECT EXISTS(SELECT 1 FROM customer_orders WHERE id=$1 AND customer_user_id=$2 AND order_source='platform_catalog')`, orderID, customerID); err != nil {
-			return err
-		}
-		if !exists {
+		var paymentMethod, paymentStatus string
+		err := tx.QueryRowxContext(r.Context(), `SELECT COALESCE(payment_method,''),payment_status
+			FROM customer_orders WHERE id=$1 AND customer_user_id=$2
+			AND (order_source='platform_catalog' OR (order_source='merchant_catalog' AND order_type='food_delivery'))`, orderID, customerID).Scan(&paymentMethod, &paymentStatus)
+		if errors.Is(err, sql.ErrNoRows) {
 			return fail(404, "NOT_FOUND", "Order was not found for this account.")
 		}
-		var paymentMethod, paymentStatus string
-		if err := tx.QueryRowxContext(r.Context(), `SELECT COALESCE(payment_method,''),payment_status FROM customer_orders WHERE id=$1 AND customer_user_id=$2`, orderID, customerID).Scan(&paymentMethod, &paymentStatus); err != nil {
+		if err != nil {
 			return err
 		}
 		result = map[string]any{"order_id": orderID, "payment_method": paymentMethod, "payment_status": paymentStatus}
@@ -171,7 +170,10 @@ func (s *Service) CustomerStatus(w http.ResponseWriter, r *http.Request, custome
 			var obligationID, state string
 			var amount int64
 			var collectionID sql.NullString
-			if err := tx.QueryRowxContext(r.Context(), `SELECT ob.id::text,ob.amount_minor,ob.state,c.id::text FROM cod_obligations ob LEFT JOIN cod_collections c ON c.obligation_id=ob.id WHERE ob.order_id=$1 AND ob.customer_user_id=$2`, orderID, customerID).Scan(&obligationID, &amount, &state, &collectionID); err != nil {
+			if err := tx.QueryRowxContext(r.Context(), `SELECT ob.id::text,ob.amount_minor,ob.state,c.id::text FROM cod_obligations ob LEFT JOIN cod_collections c ON c.obligation_id=ob.id WHERE ob.order_id=$1 AND ob.customer_user_id=$2`, orderID, customerID).Scan(&obligationID, &amount, &state, &collectionID); errors.Is(err, sql.ErrNoRows) {
+				// Older orders can predate the COD obligation snapshot.
+				return nil
+			} else if err != nil {
 				return err
 			}
 			result["cod"] = map[string]any{"obligation_id": obligationID, "amount_minor": amount, "currency": "INR", "collection_state": state, "collected": collectionID.Valid, "mode": "synthetic_qa"}

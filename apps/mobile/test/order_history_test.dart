@@ -9,6 +9,7 @@ import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/providers/customer_orders_provider.dart';
 import 'package:grepmind_mobile/core/screens/order_history_screen.dart';
 import 'package:grepmind_mobile/core/screens/order_tracking_screen.dart';
+import 'package:grepmind_mobile/core/theme/app_theme.dart';
 
 final _order = CustomerOrder(
   id: 'order-123',
@@ -158,6 +159,76 @@ void main() {
       expect(event.reason, 'Partner capacity is unavailable today.');
     },
   );
+
+  testWidgets('placed order hero renders on initial load and refresh', (
+    tester,
+  ) async {
+    final dio = apiClient.dio;
+    final savedInterceptors = List<Interceptor>.of(dio.interceptors);
+    var loads = 0;
+    dio.interceptors
+      ..clear()
+      ..add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            loads++;
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                data: {
+                  'data': [
+                    {
+                      'id': 'placed-order',
+                      'business_id': 'business-123',
+                      'business_name': 'QA Restaurant',
+                      'order_type': 'food_delivery',
+                      'status': 'placed',
+                      'created_at': '2026-11-27T00:00:00Z',
+                    },
+                  ],
+                },
+              ),
+            );
+          },
+        ),
+      );
+    addTearDown(() {
+      dio.interceptors
+        ..clear()
+        ..addAll(savedInterceptors);
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(
+            const AppUser(
+              id: 'customer-123',
+              phoneE164: '+919876543210',
+              status: 'active',
+              preferredLanguage: 'en',
+              roles: ['customer'],
+            ),
+          ),
+        ],
+        child: Builder(
+          builder: (context) => MaterialApp(
+            theme: AppTheme.lightTheme(context),
+            home: const OrderHistoryScreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('QA Restaurant · Active'), findsOneWidget);
+    expect(loads, 1);
+
+    await tester.tap(find.byTooltip('Refresh orders'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('QA Restaurant · Active'), findsOneWidget);
+    expect(loads, 2);
+  });
 
   testWidgets('order list uses type labels and opens exact order details', (
     tester,

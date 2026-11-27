@@ -17,6 +17,71 @@ import (
 	"grepmind-near/backend/pkg/database"
 )
 
+func TestCustomerStatusForPlacedMerchantCOD(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_DSN is not set; run against disposable PostgreSQL")
+	}
+	db, err := sqlx.Connect("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// Keep temporary fixtures on the same database session as the handler.
+	db.SetMaxOpenConns(1)
+	for _, query := range []string{
+		`CREATE TEMP TABLE customer_orders (id uuid PRIMARY KEY, customer_user_id uuid, order_source text,
+			order_type text, status text, payment_method text, payment_status text)`,
+		`CREATE TEMP TABLE cod_obligations (id uuid PRIMARY KEY, order_id uuid, customer_user_id uuid,
+			amount_minor bigint, state text)`,
+		`CREATE TEMP TABLE cod_collections (id uuid PRIMARY KEY, obligation_id uuid)`,
+	} {
+		if _, err := db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	orderID, ownerID, obligationID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO customer_orders VALUES ($1,$2,'merchant_catalog','food_delivery','placed','cash_on_delivery','not_collected')`, orderID, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(&database.DB{DB: db}, true)
+	status := func(customerID string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/orders/"+orderID+"/cod-status", nil)
+		request.SetPathValue("id", orderID)
+		response := httptest.NewRecorder()
+		svc.CustomerStatus(response, request, customerID)
+		return response
+	}
+	if got := status(ownerID); got.Code != http.StatusOK || strings.Contains(got.Body.String(), `"cod":`) {
+		t.Fatalf("order without a COD snapshot: HTTP %d %s", got.Code, got.Body.String())
+	}
+	if _, err := db.Exec(`INSERT INTO cod_obligations VALUES ($1,$2,$3,15000,'due')`, obligationID, orderID, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	ownerResponse := status(ownerID)
+	var payload struct {
+		Data struct {
+			PaymentStatus string `json:"payment_status"`
+			COD           struct {
+				ObligationID string `json:"obligation_id"`
+				AmountMinor  int64  `json:"amount_minor"`
+				State        string `json:"collection_state"`
+				Collected    bool   `json:"collected"`
+			} `json:"cod"`
+		} `json:"data"`
+	}
+	if ownerResponse.Code != http.StatusOK || json.Unmarshal(ownerResponse.Body.Bytes(), &payload) != nil {
+		t.Fatalf("owner's placed COD order: HTTP %d %s", ownerResponse.Code, ownerResponse.Body.String())
+	}
+	cod := payload.Data.COD
+	if cod.ObligationID != obligationID || cod.AmountMinor != 15000 || cod.State != "due" || cod.Collected || payload.Data.PaymentStatus != "not_collected" {
+		t.Fatalf("unexpected payment or COD status: %+v", payload.Data)
+	}
+	if got := status(uuid.NewString()); got.Code != http.StatusNotFound {
+		t.Fatalf("another customer read merchant COD order status: HTTP %d", got.Code)
+	}
+}
+
 func TestCODSyntheticCollectionAndRemittancePostGIS(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_DSN")
 	if dsn == "" {

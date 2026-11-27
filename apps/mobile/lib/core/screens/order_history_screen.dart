@@ -410,6 +410,7 @@ class _ActiveOrderHeroCard extends StatelessWidget {
                     FilledButton.tonal(
                       onPressed: onTap,
                       style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 54),
                         backgroundColor: const Color(0xFF059669),
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(

@@ -3856,13 +3856,13 @@ paths:
         '409': {description: Quote expired, changed, consumed, or fulfillment unavailable}
   /orders/{id}/cod-status:
     get:
-      summary: Read payment method and COD status for an owned platform order
+      summary: Read payment method and COD status for an owned platform order or merchant food order
       tags: [customer]
       security: [{bearerAuth: []}]
       parameters:
         - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
       responses:
-        '200': {description: Owned order payment method and synthetic COD collection state; no rider-private data}
+        '200': {description: Owned order payment method and synthetic COD collection state when recorded}
         '404': {description: Order not found for this customer}
   /catalog/categories:
     get:
