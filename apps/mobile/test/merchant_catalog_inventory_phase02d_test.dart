@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grepmind_mobile/core/network/api_client.dart';
 import 'package:grepmind_mobile/core/screens/merchant_catalog_screen.dart';
+import 'package:grepmind_mobile/core/widgets/premium_network_image.dart';
 
 void main() {
   setUpAll(() {
@@ -27,6 +28,7 @@ void main() {
           'inventory_mode': 'finite',
           'available_quantity': 12,
           'is_published': true,
+          'image_url': '/api/v1/merchant-product-images/biz-01/photo.png',
         },
         {
           'id': 'prod-002',
@@ -37,6 +39,7 @@ void main() {
           'stock_status': 'limited',
           'inventory_mode': 'untracked',
           'is_published': true,
+          'image_url': 'https://images.test/lock.png',
         },
       ];
 
@@ -71,7 +74,9 @@ void main() {
       await tester.pumpWidget(
         const ProviderScope(child: MaterialApp(home: MerchantCatalogScreen())),
       );
-      await tester.pumpAndSettle();
+      // Network images can keep the loading placeholder animating in widget tests.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
 
       // Verify Title & Search
       expect(find.text('Catalog Management'), findsOneWidget);
@@ -97,6 +102,30 @@ void main() {
       ); // Filter chip + Product badge
       expect(find.text('Untracked'), findsOneWidget);
       expect(find.byKey(const Key('increment_stock_prod-002')), findsNothing);
+
+      const resolvedImage =
+          'https://catalog-phase02d.test/api/v1/merchant-product-images/biz-01/photo.png';
+      final productImages = tester
+          .widgetList<PremiumNetworkImage>(find.byType(PremiumNetworkImage))
+          .map((widget) => widget.imageUrl);
+      expect(
+        productImages,
+        containsAll([resolvedImage, 'https://images.test/lock.png']),
+      );
+
+      final edit = find.byKey(const Key('edit_product_btn_prod-001'));
+      await tester.ensureVisible(edit);
+      await tester.tap(edit);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final preview = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byType(PremiumNetworkImage),
+      );
+      expect(
+        tester.widget<PremiumNetworkImage>(preview).imageUrl,
+        resolvedImage,
+      );
     },
   );
 

@@ -377,7 +377,7 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
                     ? ClipRRect(
                         borderRadius: BorderRadius.circular(12),
                         child: PremiumNetworkImage(
-                          imageUrl: p.imageUrl!,
+                          imageUrl: apiClient.resolveMediaUrl(p.imageUrl!),
                           errorWidget: const Icon(
                             Icons.inventory_2_outlined,
                             color: AppTheme.emerald,
@@ -1703,7 +1703,9 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
                                       fit: BoxFit.cover,
                                     )
                                   : PremiumNetworkImage(
-                                      imageUrl: currentImageUrl,
+                                      imageUrl: apiClient.resolveMediaUrl(
+                                        currentImageUrl,
+                                      ),
                                       errorWidget: const ColoredBox(
                                         color: AbashyakaColors
                                             .informationSurface,
