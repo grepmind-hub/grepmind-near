@@ -12,6 +12,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { Business } from '@/lib/api';
+import { ListingVisibility } from './ListingVisibility';
 
 interface BusinessesRegistryViewProps {
   businesses: Business[];
@@ -197,6 +198,7 @@ export const BusinessesRegistryView: React.FC<BusinessesRegistryViewProps> = ({
                   </td>
                   <td className="py-3 px-4 text-right">
                     <button onClick={() => onViewDetails(biz.id)} className="rounded-lg border border-teal-200 px-2.5 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-50">View details</button>
+                    <ListingVisibility businessId={biz.id} businessName={biz.name} />
                     {biz.status === 'approved' && (
                       <span className="text-[11px] font-semibold text-emerald-600 flex items-center justify-end gap-1">
                         <CheckCircle2 className="h-3.5 w-3.5" /> Active

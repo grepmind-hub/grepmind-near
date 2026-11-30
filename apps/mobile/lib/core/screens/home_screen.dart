@@ -12,6 +12,7 @@ import 'package:grepmind_mobile/core/screens/local_transport_screen.dart';
 import 'package:grepmind_mobile/core/screens/pharmacy_marketplace_screen.dart';
 import 'package:grepmind_mobile/core/screens/platform_catalog_screen.dart';
 import 'package:grepmind_mobile/core/screens/search_results_screen.dart';
+import 'package:grepmind_mobile/core/screens/local_listing_search_screen.dart';
 import 'package:grepmind_mobile/core/screens/home_new_near_you_screen.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
 import 'package:grepmind_mobile/core/widgets/abashyaka_logo_mark.dart';
@@ -78,9 +79,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => SearchResultsScreen(
-                          initialQuery: trimmed.isEmpty ? null : trimmed,
-                        ),
+                        builder: (_) =>
+                            LocalListingSearchScreen(initialQuery: trimmed),
                       ),
                     );
                   },

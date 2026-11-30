@@ -693,6 +693,10 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("GET /api/v1/categories", discSvc.ListCategories)
 	mux.HandleFunc("GET /api/v1/locations", discSvc.Locations)
 	mux.HandleFunc("GET /api/v1/businesses", discSvc.SearchBusinesses)
+	mux.HandleFunc("GET /api/v1/discovery/search", discSvc.SearchLocalListings)
+	mux.HandleFunc("GET /api/v1/admin/businesses/{id}/listing-visibility", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		discSvc.AdminLocalListingVisibility(w, r)
+	}))
 	mux.HandleFunc("GET /api/v1/businesses/{id}", discSvc.GetBusiness)
 	mux.HandleFunc("GET /api/v1/businesses/{id}/products", discSvc.ListProducts)
 	mux.HandleFunc("POST /api/v1/businesses/{id}/cart/validate", requireAuth(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {

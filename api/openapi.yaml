@@ -1062,6 +1062,80 @@ paths:
                   meta:
                     $ref: '#/components/schemas/Meta'
 
+  /discovery/search:
+    get:
+      tags: [discovery]
+      summary: Search shops, products, and services in a selected locality
+      security: []
+      parameters:
+        - { name: city, in: query, required: true, schema: { type: string, maxLength: 120 } }
+        - { name: locality, in: query, required: true, schema: { type: string, maxLength: 120 } }
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 100 } }
+        - { name: kind, in: query, schema: { type: string, enum: [all, shop, product, service], default: all } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 10000, default: 0 } }
+      responses:
+        '200':
+          description: Up to 24 visible results and pagination metadata. Product and service matches include their details and available actions.
+          content:
+            application/json:
+              schema: &localListingPage
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, kind, name, business_id, business_name, city, locality, visibility]
+                      properties:
+                        id: { type: string, format: uuid }
+                        kind: { type: string, enum: [shop, product, service] }
+                        name: { type: string }
+                        business_id: { type: string, format: uuid }
+                        business_name: { type: string }
+                        city: { type: string }
+                        locality: { type: string }
+                        visibility: { type: string }
+                        description: { type: string, nullable: true }
+                        ordering_enabled: { type: boolean }
+                        booking_available: { type: boolean }
+                        product: { type: object, nullable: true }
+                        service: { type: object, nullable: true }
+                  meta:
+                    type: object
+                    required: [has_more, next_offset]
+                    properties:
+                      has_more: { type: boolean }
+                      next_offset: { type: integer }
+        '400':
+          description: Missing or invalid search parameters
+
+  /admin/businesses/{id}/listing-visibility:
+    get:
+      tags: [admin]
+      summary: Explain local search visibility for a merchant and its listings
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: city, in: query, schema: { type: string, maxLength: 120 } }
+        - { name: locality, in: query, schema: { type: string, maxLength: 120 } }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: kind, in: query, schema: { type: string, enum: [all, shop, product, service], default: all } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 10000, default: 0 } }
+      responses:
+        '200':
+          description: Listings with visibility reasons, checked against the registered locality when both area parameters are omitted
+          content:
+            application/json:
+              schema: *localListingPage
+        '400':
+          description: Invalid merchant ID or search parameters, including supplying only one area parameter
+        '401':
+          description: Authentication required
+        '403':
+          description: Administrator access required
+
   /businesses:
     get:
       summary: Search businesses by query and filters
