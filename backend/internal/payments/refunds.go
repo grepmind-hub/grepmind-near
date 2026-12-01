@@ -32,6 +32,17 @@ type refundRow struct {
 // GetPaymentState returns only the authenticated customer's authoritative
 // payment projection and current attempt. No provider payload or credentials
 // are returned to the client.
+const sandboxCaptureEnabled = `SELECT payment_intent_creation_enabled AND payment_attempt_creation_enabled AND financial_posting_enabled AND sandbox_payment_enabled AND NOT upi_enabled AND NOT cod_enabled AND NOT merchant_settlement_enabled AND NOT real_money_enabled FROM financial_feature_config WHERE singleton=true`
+
+// MerchantSandboxAvailable reports whether this customer can complete a demo UPI payment.
+func (s *Service) MerchantSandboxAvailable(ctx context.Context, userID string) bool {
+	if s.provider == nil || s.provider.Name() != sandboxProviderName || !sandboxSimulationAllowed(userID) {
+		return false
+	}
+	var ready bool
+	return s.db.GetContext(ctx, &ready, sandboxCaptureEnabled) == nil && ready
+}
+
 func (s *Service) GetPaymentState(w http.ResponseWriter, r *http.Request, userID string) {
 	if !s.requireCustomer(w, r, userID) {
 		return
@@ -46,12 +57,12 @@ func (s *Service) GetPaymentState(w http.ResponseWriter, r *http.Request, userID
 		PaymentStatus                                                                        string
 		OrderStatus, OrderSource, IntentID, IntentStatus, Currency, AttemptID, AttemptStatus string
 		Amount, Refundable                                                                   int64
-		SandboxReady                                                                         bool
+		SandboxReady, CashOnDelivery                                                         bool
 	}
 	err = s.db.QueryRowxContext(r.Context(), `SELECT o.id::text,o.payment_status,o.status,o.order_source,COALESCE(i.id::text,''),COALESCE(i.status,''),COALESCE(i.currency,o.currency),COALESCE(a.id::text,''),COALESCE(a.status,''),COALESCE(i.amount_minor,round(o.grand_total*100)::bigint),COALESCE((SELECT a2.amount_minor FROM payment_attempts a2 WHERE a2.payment_intent_id=i.id AND a2.status='succeeded' ORDER BY a2.attempt_number DESC LIMIT 1),0)-COALESCE((SELECT sum(pr.amount_minor) FROM payment_refunds pr WHERE pr.payment_intent_id=i.id AND pr.status IN ('requested','approved','processing','failed','succeeded','reconciliation_required')),0),
-		(SELECT payment_intent_creation_enabled AND payment_attempt_creation_enabled AND financial_posting_enabled AND sandbox_payment_enabled AND NOT upi_enabled AND NOT cod_enabled AND NOT merchant_settlement_enabled AND NOT real_money_enabled FROM financial_feature_config WHERE singleton=true)
+		COALESCE((`+sandboxCaptureEnabled+`), false), COALESCE(o.payment_method='cash_on_delivery', false)
 		FROM customer_orders o LEFT JOIN payment_intents i ON i.order_id=o.id LEFT JOIN LATERAL (SELECT id,status FROM payment_attempts WHERE payment_intent_id=i.id ORDER BY attempt_number DESC LIMIT 1) a ON true
-		WHERE o.id=$1 AND o.customer_user_id=$2`, orderID.String(), userID).Scan(&state.OrderID, &state.PaymentStatus, &state.OrderStatus, &state.OrderSource, &state.IntentID, &state.IntentStatus, &state.Currency, &state.AttemptID, &state.AttemptStatus, &state.Amount, &state.Refundable, &state.SandboxReady)
+		WHERE o.id=$1 AND o.customer_user_id=$2`, orderID.String(), userID).Scan(&state.OrderID, &state.PaymentStatus, &state.OrderStatus, &state.OrderSource, &state.IntentID, &state.IntentStatus, &state.Currency, &state.AttemptID, &state.AttemptStatus, &state.Amount, &state.Refundable, &state.SandboxReady, &state.CashOnDelivery)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeFailure(w, 404, "ORDER_NOT_FOUND", "Order was not found for this account.")
 		return
@@ -65,9 +76,11 @@ func (s *Service) GetPaymentState(w http.ResponseWriter, r *http.Request, userID
 		writeFailure(w, 500, "INTERNAL_ERROR", "Refund history could not be loaded.")
 		return
 	}
-	eligible := state.SandboxReady && s.provider != nil && s.provider.Name() == sandboxProviderName && state.OrderSource == "platform_catalog" && state.PaymentStatus != "paid" && state.OrderStatus != "cancelled" && state.OrderStatus != "returned" && state.OrderStatus != "delivered" && state.OrderStatus != "completed" && state.AttemptStatus != "pending" && state.AttemptStatus != "session_created" && state.AttemptStatus != "reconciliation_required"
+	canSimulate := state.SandboxReady && !state.CashOnDelivery && s.provider != nil && s.provider.Name() == sandboxProviderName && sandboxSimulationAllowed(userID)
+	supportedOrder := state.OrderSource == "platform_catalog" || (state.OrderSource == "merchant_catalog" && canSimulate)
+	eligible := state.SandboxReady && !state.CashOnDelivery && s.provider != nil && s.provider.Name() == sandboxProviderName && supportedOrder && state.PaymentStatus != "paid" && state.OrderStatus != "cancelled" && state.OrderStatus != "returned" && state.OrderStatus != "delivered" && state.OrderStatus != "completed" && state.AttemptStatus != "pending" && state.AttemptStatus != "session_created" && state.AttemptStatus != "reconciliation_required"
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"order_id": state.OrderID, "payment_status": state.PaymentStatus, "payment_intent_id": state.IntentID, "intent_status": state.IntentStatus, "amount_minor": state.Amount, "currency": state.Currency, "latest_attempt_id": state.AttemptID, "latest_attempt_status": state.AttemptStatus, "eligible": eligible, "refundable_amount_minor": max64(state.Refundable, 0), "refunds": refunds, "sandbox": true}})
+	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"order_id": state.OrderID, "payment_status": state.PaymentStatus, "payment_intent_id": state.IntentID, "intent_status": state.IntentStatus, "amount_minor": state.Amount, "currency": state.Currency, "latest_attempt_id": state.AttemptID, "latest_attempt_status": state.AttemptStatus, "eligible": eligible, "sandbox_confirmation_available": canSimulate, "refundable_amount_minor": max64(state.Refundable, 0), "refunds": refunds, "sandbox": true}})
 }
 
 func (s *Service) RequestRefund(w http.ResponseWriter, r *http.Request, userID string) {

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:grepmind_mobile/core/data/category_listings_data.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:grepmind_mobile/core/models/business.dart';
 import 'package:grepmind_mobile/core/network/api_client.dart';
 import 'package:grepmind_mobile/core/providers/app_provider.dart';
@@ -38,45 +38,31 @@ class _LocalTransportScreenState extends ConsumerState<LocalTransportScreen> {
       final response = await apiClient.get(
         '/businesses',
         queryParameters: {
-          'category_slug': 'automotive',
           'city': location.cityName,
-          'limit': 20,
+          'locality': location.localityName,
+          'category_slug': 'cab_auto',
+          'limit': 50,
         },
       );
       final body = response.data as Map<String, dynamic>;
       final rows = (body['data'] as List<dynamic>? ?? const [])
           .map((row) => Business.fromJson(row as Map<String, dynamic>))
-          // Per Phase 01F.1 Safeguard 2: Do not use naive keyword exclusion (e.g. garage, repair, mechanic)
-          // to guess passenger transport operators from generic automotive businesses.
-          // Only records with an explicit verified passenger-transport classification are eligible.
-          // Since the backend currently categorizes all automotive businesses without a passenger transport flag,
-          // zero generic automotive rows are falsely promoted to passenger transport.
-          .where((b) => b.categorySlug == 'passenger_transport')
+          .where(
+            (business) =>
+                CategoryListingsData.canonicalSlug(business.categorySlug) ==
+                'cab_auto',
+          )
           .toList(growable: false);
-
-      List<Business> finalRows = rows;
-      if (finalRows.isEmpty) {
-        finalRows = CategoryListingsData.allListings
-            .where((b) => b.categorySlug == 'cab_auto' || b.categorySlug == 'transport')
-            .toList(growable: false);
-      }
-
       if (!mounted) return;
       setState(() {
-        _operators = finalRows;
+        _operators = rows;
         _loading = false;
       });
     } catch (_) {
       if (!mounted) return;
-      final fallbackRows = CategoryListingsData.allListings
-          .where((b) => b.categorySlug == 'cab_auto' || b.categorySlug == 'transport')
-          .toList(growable: false);
       setState(() {
-        _operators = fallbackRows;
         _loading = false;
-        _error = fallbackRows.isNotEmpty
-            ? null
-            : 'Could not load local transport operators. Check connection and retry.';
+        _error = 'Could not load local transport operators. Check connection and retry.';
       });
     }
   }

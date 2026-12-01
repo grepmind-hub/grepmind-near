@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:grepmind_mobile/core/providers/app_provider.dart';
+import 'package:grepmind_mobile/core/theme/abashyaka_palette.dart';
 import 'package:grepmind_mobile/features/branding/abashyaka_theme.dart';
 import 'package:grepmind_mobile/features/location/serviceability_service.dart';
 
@@ -297,8 +298,18 @@ class _LocationSelectionSheetState
                     ? check.localityName
                     : 'Chhatia',
                 localityId: check.localityId,
-                latitude: 20.6105,
-                longitude: 86.0270,
+                latitude:
+                    configuredLocalityCenter(
+                      check.districtName,
+                      check.localityName,
+                    )?.latitude ??
+                    0,
+                longitude:
+                    configuredLocalityCenter(
+                      check.districtName,
+                      check.localityName,
+                    )?.longitude ??
+                    0,
                 activeBusinessCount: 15,
               ),
             );
@@ -368,8 +379,8 @@ class _LocationSelectionSheetState
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.78,
-      decoration: const BoxDecoration(
-        color: Colors.white,
+      decoration: BoxDecoration(
+        color: context.abashyaka.card,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
@@ -382,7 +393,7 @@ class _LocationSelectionSheetState
               width: 40,
               height: 4,
               decoration: BoxDecoration(
-                color: const Color(0xFFE5E7EB),
+                color: context.abashyaka.border,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -394,19 +405,19 @@ class _LocationSelectionSheetState
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
+                Text(
                   'Select Your Location',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
-                    color: AbashyakaTheme.carbon,
+                    color: context.abashyaka.textPrimary,
                     letterSpacing: -0.2,
                   ),
                 ),
                 IconButton(
                   icon: const Icon(Icons.close_rounded, size: 22),
                   onPressed: () => Navigator.pop(context),
-                  color: const Color(0xFF6B7280),
+                  color: context.abashyaka.textSecondary,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
                 ),
@@ -446,15 +457,15 @@ class _LocationSelectionSheetState
             height: 48,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
-              color: const Color(0xFFF9FAFB),
+              color: context.abashyaka.cardElevated,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFE5E7EB)),
+              border: Border.all(color: context.abashyaka.border),
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.search_rounded,
-                  color: Color(0xFF9CA3AF),
+                  color: context.abashyaka.textMuted,
                   size: 20,
                 ),
                 const SizedBox(width: 10),
@@ -468,13 +479,16 @@ class _LocationSelectionSheetState
                         _handleManualPinSearch(val.trim());
                       }
                     },
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       hintText: 'Enter 6-digit PIN code or locality...',
                       hintStyle: TextStyle(
                         fontSize: 13,
-                        color: Color(0xFF9CA3AF),
+                        color: context.abashyaka.textMuted,
                       ),
                       border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      filled: false,
                       isDense: true,
                       contentPadding: EdgeInsets.zero,
                     ),
@@ -487,9 +501,9 @@ class _LocationSelectionSheetState
                       _searchController.clear();
                       setState(() => _checkingPin = false);
                     },
-                    child: const Icon(
+                    child: Icon(
                       Icons.cancel_rounded,
-                      color: Color(0xFF9CA3AF),
+                      color: context.abashyaka.textMuted,
                       size: 18,
                     ),
                   ),
@@ -512,28 +526,28 @@ class _LocationSelectionSheetState
                     width: 38,
                     height: 38,
                     decoration: BoxDecoration(
-                      color: AbashyakaTheme.lightMint,
+                      color: context.abashyaka.accentSurface,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: _checkingGps
-                        ? const Center(
+                        ? Center(
                             child: SizedBox(
                               width: 18,
                               height: 18,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: AbashyakaTheme.vibrantGreen,
+                                color: context.abashyaka.accent,
                               ),
                             ),
                           )
-                        : const Icon(
+                        : Icon(
                             Icons.my_location_rounded,
-                            color: AbashyakaTheme.actionGreen,
+                            color: context.abashyaka.accent,
                             size: 20,
                           ),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -542,7 +556,7 @@ class _LocationSelectionSheetState
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
-                            color: AbashyakaTheme.carbon,
+                            color: context.abashyaka.textPrimary,
                           ),
                         ),
                         SizedBox(height: 1),
@@ -550,15 +564,15 @@ class _LocationSelectionSheetState
                           'High-accuracy GPS location detection',
                           style: TextStyle(
                             fontSize: 11,
-                            color: Color(0xFF6B7280),
+                            color: context.abashyaka.textSecondary,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const Icon(
+                  Icon(
                     Icons.chevron_right_rounded,
-                    color: Color(0xFF9CA3AF),
+                    color: context.abashyaka.textMuted,
                     size: 20,
                   ),
                 ],
@@ -567,7 +581,7 @@ class _LocationSelectionSheetState
           ),
         ),
 
-        const Divider(color: Color(0xFFF3F4F6), height: 1),
+        Divider(color: context.abashyaka.border, height: 1),
 
         // Locality List Section
         Padding(
@@ -575,21 +589,21 @@ class _LocationSelectionSheetState
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
+              Text(
                 'Available Service Areas',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xFF6B7280),
+                  color: context.abashyaka.textSecondary,
                   letterSpacing: 0.3,
                 ),
               ),
               Text(
                 '${filtered.length} locations',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w500,
-                  color: Color(0xFF9CA3AF),
+                  color: context.abashyaka.textMuted,
                 ),
               ),
             ],
@@ -598,10 +612,10 @@ class _LocationSelectionSheetState
 
         Expanded(
           child: _loading || _checkingPin
-              ? const Center(
+              ? Center(
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: AbashyakaTheme.vibrantGreen,
+                    color: context.abashyaka.accent,
                   ),
                 )
               : _locationsUnavailable
@@ -613,28 +627,28 @@ class _LocationSelectionSheetState
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.location_off_outlined,
                           size: 44,
-                          color: Color(0xFF9CA3AF),
+                          color: context.abashyaka.textMuted,
                         ),
                         const SizedBox(height: 12),
                         Text(
                           query.isEmpty
                               ? 'No locations available'
                               : 'No matching locations',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
-                            color: AbashyakaTheme.carbon,
+                            color: context.abashyaka.textPrimary,
                           ),
                         ),
                         const SizedBox(height: 4),
-                        const Text(
+                        Text(
                           'Try searching another locality or PIN code.',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF6B7280),
+                            color: context.abashyaka.textSecondary,
                           ),
                         ),
                       ],
@@ -648,7 +662,7 @@ class _LocationSelectionSheetState
                   ),
                   itemCount: filtered.length,
                   separatorBuilder: (_, _) =>
-                      const Divider(color: Color(0xFFF3F4F6), height: 1),
+                      Divider(color: context.abashyaka.border, height: 1),
                   itemBuilder: (context, index) {
                     final loc = filtered[index];
                     final isSelected =
@@ -665,8 +679,8 @@ class _LocationSelectionSheetState
                         height: 36,
                         decoration: BoxDecoration(
                           color: isSelected
-                              ? AbashyakaTheme.lightMint
-                              : const Color(0xFFF3F4F6),
+                              ? context.abashyaka.accentSurface
+                              : context.abashyaka.cardElevated,
                           shape: BoxShape.circle,
                         ),
                         child: Icon(
@@ -674,8 +688,8 @@ class _LocationSelectionSheetState
                               ? Icons.check_circle_rounded
                               : Icons.location_on_outlined,
                           color: isSelected
-                              ? AbashyakaTheme.vibrantGreen
-                              : const Color(0xFF6B7280),
+                              ? context.abashyaka.accent
+                              : context.abashyaka.textSecondary,
                           size: 20,
                         ),
                       ),
@@ -688,7 +702,7 @@ class _LocationSelectionSheetState
                               fontWeight: isSelected
                                   ? FontWeight.w800
                                   : FontWeight.w600,
-                              color: AbashyakaTheme.carbon,
+                              color: context.abashyaka.textPrimary,
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -699,15 +713,15 @@ class _LocationSelectionSheetState
                                 vertical: 1.5,
                               ),
                               decoration: BoxDecoration(
-                                color: AbashyakaTheme.lightMint,
+                                color: context.abashyaka.accentSurface,
                                 borderRadius: BorderRadius.circular(6),
                               ),
-                              child: const Text(
+                              child: Text(
                                 'Delivery Active',
                                 style: TextStyle(
                                   fontSize: 9.5,
                                   fontWeight: FontWeight.w700,
-                                  color: AbashyakaTheme.actionGreen,
+                                  color: context.abashyaka.accent,
                                 ),
                               ),
                             )
@@ -718,15 +732,19 @@ class _LocationSelectionSheetState
                                 vertical: 1.5,
                               ),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFFEF3F2),
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .errorContainer,
                                 borderRadius: BorderRadius.circular(6),
                               ),
-                              child: const Text(
+                              child: Text(
                                 'Discovery Only',
                                 style: TextStyle(
                                   fontSize: 9.5,
                                   fontWeight: FontWeight.w700,
-                                  color: Color(0xFFB42318),
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onErrorContainer,
                                 ),
                               ),
                             ),
@@ -734,15 +752,15 @@ class _LocationSelectionSheetState
                       ),
                       subtitle: Text(
                         '${loc.districtName}, Odisha · ${loc.pinCodes.isNotEmpty ? loc.pinCodes.join(", ") : "Postal Zone"}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
-                          color: Color(0xFF6B7280),
+                          color: context.abashyaka.textSecondary,
                         ),
                       ),
                       trailing: isSelected
-                          ? const Icon(
+                          ? Icon(
                               Icons.check_rounded,
-                              color: AbashyakaTheme.vibrantGreen,
+                              color: context.abashyaka.accent,
                               size: 20,
                             )
                           : null,
@@ -754,8 +772,8 @@ class _LocationSelectionSheetState
                                 cityName: loc.districtName,
                                 localityName: loc.name,
                                 localityId: loc.id,
-                                latitude: loc.latitude ?? 20.6105,
-                                longitude: loc.longitude ?? 86.0270,
+                                latitude: loc.latitude ?? 0,
+                                longitude: loc.longitude ?? 0,
                                 activeBusinessCount: 15,
                               ),
                             );
@@ -780,9 +798,9 @@ class _LocationSelectionSheetState
             width: double.infinity,
             height: 180,
             decoration: BoxDecoration(
-              color: const Color(0xFFF9FAFB),
+              color: context.abashyaka.cardElevated,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFFE5E7EB)),
+              border: Border.all(color: context.abashyaka.border),
             ),
             child: Stack(
               alignment: Alignment.center,
@@ -813,10 +831,10 @@ class _LocationSelectionSheetState
                           ),
                         ],
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.storefront_rounded,
                         size: 48,
-                        color: AbashyakaTheme.actionGreen,
+                        color: context.abashyaka.accent,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -826,17 +844,21 @@ class _LocationSelectionSheetState
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFFF4ED),
+                        color: context.abashyaka.warningSurface,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFFFD6AE)),
+                        border: Border.all(
+                          color: context.abashyaka.warning.withValues(
+                            alpha: 0.25,
+                          ),
+                        ),
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
                             Icons.location_on,
                             size: 14,
-                            color: AbashyakaTheme.signatureOrange,
+                            color: context.abashyaka.warning,
                           ),
                           SizedBox(width: 4),
                           Text(
@@ -844,7 +866,7 @@ class _LocationSelectionSheetState
                             style: TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w700,
-                              color: AbashyakaTheme.signatureOrange,
+                              color: context.abashyaka.warning,
                             ),
                           ),
                         ],
@@ -862,15 +884,15 @@ class _LocationSelectionSheetState
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             decoration: BoxDecoration(
-              color: const Color(0xFFFFF4ED),
+              color: context.abashyaka.warningSurface,
               borderRadius: BorderRadius.circular(20),
             ),
-            child: const Text(
+            child: Text(
               'Expanding our coverage',
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
-                color: AbashyakaTheme.signatureOrange,
+                color: context.abashyaka.warning,
               ),
             ),
           ),
@@ -878,12 +900,12 @@ class _LocationSelectionSheetState
           const SizedBox(height: 12),
 
           // Heading
-          const Text(
+          Text(
             "We're not in your area just yet.",
             style: TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.w800,
-              color: AbashyakaTheme.deepEmerald,
+              color: context.abashyaka.textPrimary,
               letterSpacing: -0.3,
             ),
             textAlign: TextAlign.center,
@@ -892,11 +914,11 @@ class _LocationSelectionSheetState
           const SizedBox(height: 8),
 
           // Body text
-          const Text(
+          Text(
             'Abashyaka is growing neighbourhood by neighbourhood. We’re working to bring trusted local shops and convenient services closer to you.',
             style: TextStyle(
               fontSize: 13,
-              color: Color(0xFF6B7280),
+              color: context.abashyaka.textSecondary,
               height: 1.45,
             ),
             textAlign: TextAlign.center,
@@ -909,9 +931,9 @@ class _LocationSelectionSheetState
             width: double.infinity,
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: context.abashyaka.card,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE5E7EB)),
+              border: Border.all(color: context.abashyaka.border),
             ),
             child: Row(
               children: [
@@ -919,12 +941,12 @@ class _LocationSelectionSheetState
                   width: 36,
                   height: 36,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF3F4F6),
+                    color: context.abashyaka.cardElevated,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.location_on_outlined,
-                    color: Color(0xFF6B7280),
+                    color: context.abashyaka.textSecondary,
                     size: 20,
                   ),
                 ),
@@ -933,11 +955,11 @@ class _LocationSelectionSheetState
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Your selected location',
                         style: TextStyle(
                           fontSize: 11,
-                          color: Color(0xFF6B7280),
+                          color: context.abashyaka.textSecondary,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -945,10 +967,10 @@ class _LocationSelectionSheetState
                         _unservicedPinCode.isNotEmpty
                             ? 'PIN $_unservicedPinCode · Outside service area'
                             : 'Currently outside our service area',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
-                          color: Color(0xFF1F2937),
+                          color: context.abashyaka.textPrimary,
                         ),
                       ),
                     ],

@@ -1,54 +1,114 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:grepmind_mobile/core/models/business.dart';
+import 'package:grepmind_mobile/core/network/api_client.dart';
+import 'package:grepmind_mobile/core/providers/app_provider.dart';
+import 'package:grepmind_mobile/core/providers/local_listings_provider.dart';
 import 'package:grepmind_mobile/core/screens/categories_screen.dart';
 
+class _QuietCategories extends CategoriesNotifier {
+  @override
+  Future<void> load() async {}
+}
+
 void main() {
-  testWidgets(
-    'CategoriesScreen displays 18 categories, admin service places, and no raw pincodes',
-    (tester) async {
-      tester.view.physicalSize = const Size(1080, 2400);
-      tester.view.devicePixelRatio = 2.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-
-      await tester.pumpWidget(
-        const ProviderScope(child: MaterialApp(home: CategoriesScreen())),
+  setUpAll(() {
+    apiClient.init(baseUrl: 'https://directory.test/api/v1');
+    apiClient.dio.interceptors
+      ..clear()
+      ..add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            expect(request.path, '/retail/products');
+            expect(request.queryParameters['vertical'], 'shops');
+            expect(request.queryParameters['locality'], 'Chhatia');
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                data: {
+                  'data': [],
+                  'meta': {
+                    'next_offset': 0,
+                    'has_more': false,
+                    'categories': [],
+                  },
+                },
+              ),
+            );
+          },
+        ),
       );
-
-      // Initial load
+  });
+  testWidgets(
+    'Directory uses one location and search with live category counts',
+    (tester) async {
+      const restaurant = Business(
+        id: 'test-restaurant',
+        name: 'API restaurant',
+        categorySlug: 'restaurant',
+        addressText: 'Chhatia',
+        city: 'Jajpur',
+        locality: 'Chhatia',
+        status: 'approved',
+        verificationStatus: 'verified',
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            categoriesProvider.overrideWith((ref) => _QuietCategories()),
+            localListingsProvider.overrideWith((ref, area) async {
+              expect(area, (city: 'Jajpur', locality: 'Chhatia'));
+              return [restaurant];
+            }),
+          ],
+          child: const MaterialApp(home: CategoriesScreen()),
+        ),
+      );
       await tester.pumpAndSettle();
+      expect(CategoriesNotifier.defaultCategories, hasLength(18));
+      expect(find.text('Categories'), findsOneWidget);
+      expect(find.text('Chhatia, Jajpur'), findsOneWidget);
+      expect(find.byType(TextField), findsOneWidget);
+      final food = find.byKey(const ValueKey('category_food'));
+      expect(
+        find.descendant(of: food, matching: find.text('1 listing')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Explore Listings'), findsNothing);
 
-      // Verify Title and 18 Categories count badge
-      expect(find.text('Categories Directory'), findsOneWidget);
-      expect(find.text('18 Categories'), findsOneWidget);
-
-      // Verify Tab 1 (Categories) is active
-      expect(find.text('Categories (18)'), findsOneWidget);
-      expect(find.text('Explore Listings (43)'), findsOneWidget);
-
-      // Verify key categories are present in the taxonomy
-      expect(find.text('Food & Dining'), findsOneWidget);
-      expect(find.text('Grocery & Kirana'), findsOneWidget);
-      expect(find.text('Medicines & Pharmacy'), findsOneWidget);
-      expect(find.text('Services'), findsOneWidget);
-      expect(find.text('Shops & Retail'), findsOneWidget);
-      expect(find.text('Cab & Auto'), findsOneWidget);
-
-      // Verify distance and service places are shown on category cards (NO raw pincodes)
-      expect(find.textContaining('751007'), findsNothing);
-      expect(find.textContaining('754022'), findsNothing);
-      expect(find.textContaining('Chhatia'), findsWidgets);
-      expect(find.textContaining('km'), findsWidgets);
-
-      // Test Search input filters categories
-      await tester.enterText(find.byType(TextField), 'Mobile');
+      await tester.enterText(find.byType(TextField), 'mobile');
       await tester.pumpAndSettle();
-
       expect(find.text('Electronics & Mobile'), findsOneWidget);
-      expect(find.text('Grocery & Kirana'), findsNothing);
+      expect(find.byKey(const ValueKey('category_grocery')), findsNothing);
     },
   );
+
+  testWidgets('A category with no live shops does not show showcase listings', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          categoriesProvider.overrideWith((ref) => _QuietCategories()),
+          localListingsProvider.overrideWith((ref, area) async => []),
+        ],
+        child: const MaterialApp(home: CategoriesScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'shops');
+    await tester.pumpAndSettle();
+    final shops = find.byKey(const ValueKey('category_shops'));
+    await tester.ensureVisible(shops);
+    expect(
+      find.descendant(of: shops, matching: find.text('No listings yet')),
+      findsOneWidget,
+    );
+    await tester.tap(shops);
+    await tester.pumpAndSettle();
+    expect(find.text('No products match these filters.'), findsOneWidget);
+    expect(find.text('Kuanpal Kitchen & Tandoor'), findsNothing);
+  });
 }

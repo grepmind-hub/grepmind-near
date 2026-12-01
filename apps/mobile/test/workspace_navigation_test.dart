@@ -5,7 +5,7 @@ import 'package:grepmind_mobile/core/models/business.dart';
 import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/screens/nearby_map_screen.dart';
 import 'package:grepmind_mobile/core/screens/orders_tab_navigator.dart';
-import 'package:grepmind_mobile/core/screens/order_shopping_hub_screen.dart';
+import 'package:grepmind_mobile/core/screens/order_history_screen.dart';
 import 'package:grepmind_mobile/main.dart';
 
 void main() {
@@ -51,7 +51,7 @@ void main() {
     );
     expect(
       find.descendant(of: navigation, matching: find.text('Nearby')),
-      findsOneWidget,
+      findsNothing,
     );
     expect(
       find.descendant(of: navigation, matching: find.text('Orders')),
@@ -67,46 +67,55 @@ void main() {
       find.descendant(of: navigation, matching: find.text('Orders')),
     );
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(OrderShoppingHubScreen), findsOneWidget);
-    expect(find.byKey(const ValueKey('orders_food_catalog')), findsOneWidget);
-    final ordersEntry = find.byKey(const ValueKey('orders_history_entry'));
-    await tester.drag(
-      find.byKey(const ValueKey('orders_shopping_hub_scroll')),
-      const Offset(0, -250),
-    );
-    await tester.pumpAndSettle();
-    expect(ordersEntry, findsOneWidget);
-    final myOrders = find.text('My Orders');
-    await tester.ensureVisible(myOrders);
-    await tester.tap(myOrders);
-    await tester.pumpAndSettle();
+    expect(find.byType(OrderHistoryScreen), findsOneWidget);
     expect(find.text('Orders & bookings'), findsOneWidget);
+    expect(find.text('Active'), findsOneWidget);
+    expect(find.text('History'), findsOneWidget);
     final nestedOrdersNavigator = find.descendant(
       of: find.byType(OrdersTabNavigator),
       matching: find.byType(Navigator),
     );
-    expect(
-      tester.state<NavigatorState>(nestedOrdersNavigator).canPop(),
-      isTrue,
-    );
-    await tester.binding.handlePopRoute();
+    tester
+        .state<NavigatorState>(nestedOrdersNavigator)
+        .push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('Order detail route')),
+          ),
+        );
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(OrderShoppingHubScreen), findsOneWidget);
+    expect(find.text('Order detail route'), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Browse categories'), findsOneWidget);
+    expect(find.byType(OrderHistoryScreen), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('For You'), findsOneWidget);
     expect(find.byType(NearbyMapScreen), findsNothing);
 
     await tester.tap(
-      find.descendant(of: navigation, matching: find.text('Nearby')),
+      find.descendant(of: navigation, matching: find.text('Explore')),
     );
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(NearbyMapScreen), findsOneWidget);
-    await tester.binding.handlePopRoute();
+    await tester.tap(find.text('Map'));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Browse categories'), findsOneWidget);
-
+    expect(find.byType(NearbyMapScreen), findsOneWidget);
+    await tester.tap(find.byTooltip('Filters'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(Drawer), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(Drawer), findsNothing);
+    expect(find.byType(NearbyMapScreen), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(SegmentedButton<bool>),
+        matching: find.text('Categories'),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(
       find.descendant(of: navigation, matching: find.text('Profile')),
     );
@@ -126,7 +135,7 @@ void main() {
       EnginePhase.sendSemanticsUpdate,
       const Duration(seconds: 2),
     );
-    expect(find.text('Saved'), findsOneWidget);
+    expect(find.text('Saved Places'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     container.dispose();
   });

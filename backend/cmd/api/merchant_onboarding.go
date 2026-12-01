@@ -18,22 +18,22 @@ import (
 )
 
 type createMerchantBusinessRequest struct {
-	Name          string               `json:"name"`
-	Description   string               `json:"description"`
-	CategorySlug  string               `json:"category_slug"`
-	PhoneE164     string               `json:"phone_e164"`
-	WhatsAppE164  string               `json:"whatsapp_e164"`
-	AddressText   string               `json:"address_text"`
-	Locality      string               `json:"locality"`
-	City          string               `json:"city"`
-	PostalCode    string               `json:"postal_code"`
-	Latitude      float64              `json:"latitude"`
-	Longitude     float64              `json:"longitude"`
+	Name               string               `json:"name"`
+	Description        string               `json:"description"`
+	CategorySlug       string               `json:"category_slug"`
+	PhoneE164          string               `json:"phone_e164"`
+	WhatsAppE164       string               `json:"whatsapp_e164"`
+	AddressText        string               `json:"address_text"`
+	Locality           string               `json:"locality"`
+	City               string               `json:"city"`
+	PostalCode         string               `json:"postal_code"`
+	Latitude           float64              `json:"latitude"`
+	Longitude          float64              `json:"longitude"`
 	CoverPhotoURL      string               `json:"cover_photo_url"`
 	OnboardingSource   string               `json:"onboarding_source,omitempty"`
 	FieldExecutiveCode string               `json:"field_executive_code,omitempty"`
 	Hours              []createBusinessHour `json:"hours"`
-	Application   *merchantApplication `json:"application"`
+	Application        *merchantApplication `json:"application"`
 }
 
 type merchantApplication struct {
@@ -51,6 +51,22 @@ type createBusinessHour struct {
 	OpensAt  *string `json:"opens_at"`
 	ClosesAt *string `json:"closes_at"`
 	IsClosed bool    `json:"is_closed"`
+}
+
+// Installed clients still use these slugs for merchant food checkout, pharmacy
+// discovery and hotel detail screens. Keep those flows reachable as the
+// registration picker moves to the public taxonomy.
+func merchantRegistrationStorageSlug(slug string) string {
+	switch slug {
+	case "food":
+		return "restaurant"
+	case "medicines":
+		return "medical"
+	case "hotels_stays":
+		return "hotel"
+	default:
+		return slug
+	}
 }
 
 // registerMerchantBusiness is intentionally limited to pending listings in the
@@ -134,7 +150,7 @@ func createMerchantBusiness(db *database.DB, w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
-	var businessID, categoryName, phone string
+	var businessID, categoryName, storedCategory, phone string
 	tx, err := db.BeginTxx(r.Context(), nil)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to start business registration.")
@@ -150,7 +166,13 @@ func createMerchantBusiness(db *database.DB, w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Enter the approved locality and its PIN code, and place the GPS pin within that service area.")
 		return
 	}
-	if err = tx.GetContext(r.Context(), &categoryName, `SELECT name FROM categories WHERE slug=$1 AND is_active=true`, req.CategorySlug); errors.Is(err, sql.ErrNoRows) {
+	err = tx.QueryRowxContext(r.Context(), `
+		SELECT storage.slug,COALESCE(requested.name,storage.name)
+		FROM categories storage
+		LEFT JOIN categories requested ON requested.slug=$1
+		WHERE storage.slug=$2 AND storage.is_active AND COALESCE(requested.is_active,true)
+	`, req.CategorySlug, merchantRegistrationStorageSlug(req.CategorySlug)).Scan(&storedCategory, &categoryName)
+	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Choose an active business category.")
 		return
 	} else if err != nil {
@@ -204,8 +226,8 @@ func createMerchantBusiness(db *database.DB, w http.ResponseWriter, r *http.Requ
 		}
 		if req.Application.OperatingMode != "store_only" &&
 			(req.Application.Enterprise == "food" || req.Application.Enterprise == "retail" ||
-				req.CategorySlug == "grocery" || req.CategorySlug == "restaurant" ||
-				req.CategorySlug == "medical" || req.CategorySlug == "general") {
+				storedCategory == "grocery" || storedCategory == "restaurant" ||
+				storedCategory == "medical" || storedCategory == "general") {
 			deliveryEnabled = true
 		}
 	}
@@ -213,7 +235,7 @@ func createMerchantBusiness(db *database.DB, w http.ResponseWriter, r *http.Requ
 		INSERT INTO businesses (id,owner_user_id,name,slug,description,category_slug,phone_e164,whatsapp_e164,address_text,locality,city,postal_code,location,status,verification_status,time_zone,cover_photo_url,onboarding_source,field_executive_id,delivery_enabled)
 		VALUES ($1,$2,$3,$4,NULLIF($5,''),$6,$7,$8,$9,$10,$11,$12,ST_SetSRID(ST_MakePoint($13,$14),4326)::geography,'pending','pending','Asia/Kolkata',NULLIF($15,''),$16,$17,$18)
 		RETURNING id::text
-	`, id, userID, req.Name, slug, req.Description, req.CategorySlug, req.PhoneE164, req.WhatsAppE164, req.AddressText, req.Locality, req.City, req.PostalCode, req.Longitude, req.Latitude, req.CoverPhotoURL, onboardingSource, fieldExecID, deliveryEnabled).Scan(&businessID)
+	`, id, userID, req.Name, slug, req.Description, storedCategory, req.PhoneE164, req.WhatsAppE164, req.AddressText, req.Locality, req.City, req.PostalCode, req.Longitude, req.Latitude, req.CoverPhotoURL, onboardingSource, fieldExecID, deliveryEnabled).Scan(&businessID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to save the business listing.")
 		return

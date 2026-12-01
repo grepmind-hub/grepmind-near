@@ -140,7 +140,8 @@ flowchart TD
 - **Search Bar:** Glossy search pill with voice search icon and filter options.
 - **Location Selector:** Interactive locality chip (e.g., `Bhubaneswar, Odisha`).
 - **Hero Promotional Banner:** Metallic teal gradient banner with 3D shopping bag graphic.
-- **3D Category Grid:** 12 categories rendered with rich 3D icons (`apps/mobile/assets/categories/`): Food, Grocery, Cab & Auto, Medicines, Services, Electronics, Doctors, Shops, Fashion, Hotels, Wellness, and More.
+- **Home Category Rail:** Compact flat artwork in `apps/mobile/assets/icons/categories/flat_*.webp` with the existing category labels and adaptive theme surfaces. Keep artwork for category navigation and use merchant photos for product listings.
+- **Grocery:** From Home or the Explore directory, open the Grocery product list for the selected locality. Customers can add items inline, select pack quantity in product details, and use the shared one-merchant cart and checkout. Products and subcategory filters come from published merchant catalog records.
 - **Bottom Navigation Bar:** Floating 5-tab bar with pill indicator (`Home`, `Explore`, `Nearby`, `Orders`, `Profile`).
 
 ---

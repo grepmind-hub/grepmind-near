@@ -1,8 +1,13 @@
 'use client';
 
+import { AppUIControlView } from './AppUIControlView';
+
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { AdminHeader } from '@/components/AdminHeader';
+import { AdminOrderSummary, type AdminSearchRecord } from '@/components/AdminRecordSearch';
+import { FieldExecutivePerformanceView } from '@/components/FieldExecutivePerformanceView';
+import { CustomerHubView } from '@/components/CustomerHubView';
 import { AdminSidebar, AdminTab } from '@/components/AdminSidebar';
 import { GraphicalMetricsView } from '@/components/GraphicalMetricsView';
 import { VerificationQueueView } from '@/components/VerificationQueueView';
@@ -101,6 +106,11 @@ export function AdminPortalClient({ initialTab = 'overview', initialPaymentOrder
   const [stats, setStats] = useState<Stats | null>(null);
   const [pendingBusinesses, setPendingBusinesses] = useState<Business[]>([]);
   const [applicationId, setApplicationId] = useState<string | null>(null);
+  const [riderTarget, setRiderTarget] = useState<{ id: string; sequence: number }>();
+  const [executiveTarget, setExecutiveTarget] = useState<{ id: string; sequence: number }>();
+  const [customerTarget, setCustomerTarget] = useState<{ id: string; sequence: number }>();
+  const [paymentFromCustomer, setPaymentFromCustomer] = useState(false);
+  const [orderTarget, setOrderTarget] = useState<AdminSearchRecord>();
   const [allBusinesses, setAllBusinesses] = useState<Business[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
@@ -297,6 +307,30 @@ export function AdminPortalClient({ initialTab = 'overview', initialPaymentOrder
     });
   }
 
+  function openSearchRecord(record: AdminSearchRecord) {
+    switch (record.kind) {
+      case 'merchant':
+        setCurrentTab('businesses');
+        setApplicationId(record.id);
+        break;
+      case 'rider':
+        setRiderTarget((target) => ({ id: record.id, sequence: (target?.sequence ?? 0) + 1 }));
+        setCurrentTab('riders');
+        break;
+      case 'executive':
+        setExecutiveTarget((target) => ({ id: record.id, sequence: (target?.sequence ?? 0) + 1 }));
+        setCurrentTab('field-performance');
+        break;
+      case 'order':
+        setOrderTarget(record);
+        break;
+      case 'customer':
+        setCustomerTarget((target) => ({ id: record.id, sequence: (target?.sequence ?? 0) + 1 }));
+        setCurrentTab('customer-hub');
+        break;
+    }
+  }
+
   const reconciliationLayout = ['reconciliation-queue', 'payment-tracking', 'finance-overview'].includes(currentTab);
   const financeReturnLabels = {
     'finance-overview': 'Back to Finance Overview',
@@ -317,6 +351,7 @@ export function AdminPortalClient({ initialTab = 'overview', initialPaymentOrder
         isRefreshing={isRefreshing}
         onRefresh={initSessionAndLoad}
         onSignOut={handleSignOut}
+        onSelectRecord={openSearchRecord}
       />
 
       {/* Main Layout: Sidebar + Dynamic View */}
@@ -335,6 +370,10 @@ export function AdminPortalClient({ initialTab = 'overview', initialPaymentOrder
             }
             setRelatedAttempt(undefined);
             setHistoryFromTracking(false);
+            setPaymentFromCustomer(false);
+            setCustomerTarget(undefined);
+            if (tab !== 'riders') setRiderTarget(undefined);
+            if (tab !== 'field-performance') setExecutiveTarget(undefined);
             setCurrentTab(tab);
           }}
           pendingCount={stats?.pending_verifications ?? 0}
@@ -358,7 +397,18 @@ export function AdminPortalClient({ initialTab = 'overview', initialPaymentOrder
             />
           )}
 
-          {applicationId && <MerchantApplicationDrawer key={applicationId} id={applicationId} onClose={() => setApplicationId(null)} onDecision={handleBusinessDecision} />}
+          {applicationId && <MerchantApplicationDrawer key={applicationId} id={applicationId} showCatalog={currentTab === 'businesses'}
+            onClose={() => setApplicationId(null)} onDecision={handleBusinessDecision}
+            onCatalogSaved={() => void getAuditLogs().then(setAuditLogs, () => undefined)} />}
+          {orderTarget && <AdminOrderSummary order={orderTarget} onClose={() => setOrderTarget(undefined)}
+            onPaymentTracking={financeCapabilities.finance_read ? () => {
+              setPaymentFromCustomer(false);
+              setLastTrackingOrder(orderTarget.reference || orderTarget.id);
+              setOrderTarget(undefined);
+              setRelatedAttempt(undefined);
+              setHistoryFromTracking(false);
+              setCurrentTab('payment-tracking');
+            } : undefined} />}
           {currentTab === 'verification' && (
             <VerificationQueueView
               apiPendingList={pendingBusinesses}
@@ -380,6 +430,7 @@ export function AdminPortalClient({ initialTab = 'overview', initialPaymentOrder
             />
           )}
 
+          {currentTab === 'app-ui-control' && <AppUIControlView />}
           {currentTab === 'offers' && (
             <OffersModerationView
               offers={offers}
@@ -416,7 +467,17 @@ export function AdminPortalClient({ initialTab = 'overview', initialPaymentOrder
           )}
           {currentTab === 'service-locations' && <ServiceAreasView />}
           {currentTab === 'platform-catalog' && <PlatformCatalogView />}
-          {currentTab === 'riders' && <RiderManagementView />}
+          {currentTab === 'riders' && <RiderManagementView key={riderTarget?.sequence} initialRiderId={riderTarget?.id} />}
+          {currentTab === 'field-performance' && <FieldExecutivePerformanceView key={executiveTarget?.sequence} initialExecutiveId={executiveTarget?.id} />}
+          {currentTab === 'customer-hub' && <CustomerHubView key={customerTarget?.sequence} initialCustomerId={customerTarget?.id}
+            onPaymentTracking={financeCapabilities.finance_read ? (orderId, customerId) => {
+              setCustomerTarget((target) => ({ id: customerId, sequence: (target?.sequence ?? 0) + 1 }));
+              setPaymentFromCustomer(true);
+              setLastTrackingOrder(orderId);
+              setRelatedAttempt(undefined);
+              setHistoryFromTracking(false);
+              setCurrentTab('payment-tracking');
+            } : undefined} />}
           {currentTab === 'dispatch' && <DispatchBoardView />}
           {currentTab === 'rider-earnings' && <RiderEarningsView />}
           {currentTab === 'finance-overview' && <FinanceOverview onSelectTab={setCurrentTab}
@@ -425,9 +486,9 @@ export function AdminPortalClient({ initialTab = 'overview', initialPaymentOrder
             <button type="button" onClick={() => {
               setRelatedAttempt(undefined);
               setHistoryFromTracking(false);
-              setCurrentTab(initialPaymentOrder ? financeReturn : 'overview');
+              setCurrentTab(paymentFromCustomer ? 'customer-hub' : initialPaymentOrder ? financeReturn : 'overview');
             }} className="mb-4 min-h-11 rounded-xl border border-[#D0D5DD] bg-white px-4 text-sm font-semibold text-[#2457D6]">
-              {initialPaymentOrder ? financeReturnLabels[financeReturn] : 'Back to Admin dashboard'}
+              {paymentFromCustomer ? 'Back to customer profile' : initialPaymentOrder ? financeReturnLabels[financeReturn] : 'Back to Admin dashboard'}
             </button>
             <AdminPaymentTracking initialReference={lastTrackingOrder} onViewHistory={(attempt, order) => {
               setRelatedAttempt(attempt);

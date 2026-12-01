@@ -74,6 +74,13 @@ func (s *Service) AdminOperationsAlerts(w http.ResponseWriter, r *http.Request, 
 			WHERE j.execution_state IN ('assigned','arriving_at_pickup','at_pickup','picked_up','en_route','return_required','return_in_progress')
 			AND j.updated_at < now()-interval '30 minutes'
 			UNION ALL
+			SELECT 'expiring-lease:'||p.user_id::text, 'availability_lease_expiring', 'high', rs.lease_expires_at,
+				'','',COALESCE(to_jsonb(p)->>'rider_code',''),'','',p.display_name,'',false,'expiring',
+				'Check rider availability before dispatch'
+			FROM rider_availability_sessions rs JOIN rider_profiles p ON p.user_id=rs.rider_user_id
+			WHERE p.status='approved' AND rs.is_online AND rs.lease_expires_at>now()
+				AND rs.lease_expires_at<=now()+interval '60 seconds'
+			UNION ALL
 			SELECT 'earnings:'||j.id::text, 'earnings_reconciliation', 'high', j.updated_at,
 				j.id::text,o.id::text,o.reference_code,l.name,d.name,b.name,'',false,
 				'exception','Review rider earnings reconciliation'
@@ -89,7 +96,8 @@ func (s *Service) AdminOperationsAlerts(w http.ResponseWriter, r *http.Request, 
 		SELECT id,alert_type,severity,occurred_at::text occurred_at,
 			GREATEST(0,floor(extract(epoch FROM (now()-occurred_at)))::bigint) age_seconds,
 			job_id,order_id,reference_code,locality,district,partner,assignment_id,custody_active,condition_state,recommended_action
-		FROM alerts ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,occurred_at ASC LIMIT 300`)
+		FROM alerts ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,
+			CASE WHEN alert_type='availability_lease_expiring' THEN 0 ELSE 1 END, occurred_at ASC LIMIT 300`)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to load delivery operations alerts.")
 		return

@@ -9,7 +9,6 @@ import 'package:grepmind_mobile/core/screens/home_screen.dart';
 import 'package:grepmind_mobile/core/screens/profile_screen.dart';
 import 'package:grepmind_mobile/features/onboarding/introduction_screen.dart';
 import 'package:grepmind_mobile/core/screens/splash_screen.dart';
-import 'package:grepmind_mobile/core/screens/nearby_map_screen.dart';
 import 'package:grepmind_mobile/core/screens/merchant_workspace_screen.dart';
 import 'package:grepmind_mobile/core/screens/merchant_platform_orders_screen.dart';
 import 'package:grepmind_mobile/core/screens/merchant_catalog_screen.dart';
@@ -126,6 +125,7 @@ class MainNavigator extends ConsumerStatefulWidget {
 
 class _MainNavigatorState extends ConsumerState<MainNavigator> {
   int _selectedIndex = 0;
+  int _exploreCategoriesRequest = 0;
   bool _handlingNestedBack = false;
   Timer? _backGuardTimer;
   final Set<int> _mountedPageIndices = {0};
@@ -156,8 +156,21 @@ class _MainNavigatorState extends ConsumerState<MainNavigator> {
       canPop: selectedIndex == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || selectedIndex == 0 || _handlingNestedBack) return;
+        if (widget.activeRole == 'customer' &&
+            selectedIndex == 1 &&
+            (ModalRoute.of(context)?.willHandlePopInternally ?? false)) {
+          _handlingNestedBack = true;
+          try {
+            Navigator.of(context).pop();
+          } finally {
+            _handlingNestedBack = false;
+          }
+          return;
+        }
         final ordersNavigator = _ordersNavigatorKey.currentState;
-        if (selectedIndex == 3 && (ordersNavigator?.canPop() ?? false)) {
+        if (widget.activeRole == 'customer' &&
+            selectedIndex == 2 &&
+            (ordersNavigator?.canPop() ?? false)) {
           _handlingNestedBack = true;
           ordersNavigator?.pop();
           _backGuardTimer?.cancel();
@@ -197,10 +210,7 @@ class _MainNavigatorState extends ConsumerState<MainNavigator> {
                   color: palette.navBackground,
                   borderRadius: BorderRadius.circular(28),
                   boxShadow: AbashyakaShadows.floatingNav,
-                  border: Border.all(
-                    color: palette.border,
-                    width: 1.2,
-                  ),
+                  border: Border.all(color: palette.border, width: 1.2),
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(28),
@@ -269,9 +279,13 @@ class _MainNavigatorState extends ConsumerState<MainNavigator> {
         ];
       default:
         return [
-          const HomeScreen(),
-          const ExploreScreen(),
-          const NearbyMapScreen(),
+          HomeScreen(
+            onShowCategories: () {
+              setState(() => _exploreCategoriesRequest++);
+              ref.read(customerTabIndexProvider.notifier).state = 1;
+            },
+          ),
+          ExploreScreen(key: ValueKey(_exploreCategoriesRequest)),
           OrdersTabNavigator(navigatorKey: _ordersNavigatorKey),
           const ProfileScreen(),
         ];
@@ -343,10 +357,13 @@ class _MainNavigatorState extends ConsumerState<MainNavigator> {
             activeIcon: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               decoration: BoxDecoration(
-                color: const Color(0xFFE6F4EA),
+                color: context.abashyaka.navActivePill,
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Icon(Icons.home_rounded, color: Color(0xFF0B6B4A)),
+              child: Icon(
+                Icons.home_rounded,
+                color: context.abashyaka.navActiveText,
+              ),
             ),
             label: 'Home',
           ),
@@ -354,11 +371,6 @@ class _MainNavigatorState extends ConsumerState<MainNavigator> {
             icon: Icon(Icons.explore_outlined),
             activeIcon: Icon(Icons.explore),
             label: 'Explore',
-          ),
-          const BottomNavigationBarItem(
-            icon: Icon(Icons.location_on_outlined),
-            activeIcon: Icon(Icons.location_on),
-            label: 'Nearby',
           ),
           const BottomNavigationBarItem(
             icon: Icon(Icons.inventory_2_outlined),

@@ -36,16 +36,23 @@ class OrderPaymentCard extends ConsumerWidget {
         ? (data['refundable_amount_minor'] as num).toInt()
         : 0;
     final attempt = data['latest_attempt_status']?.toString() ?? '';
+    final awaitingConfirmation =
+        attempt == 'pending' || attempt == 'session_created';
+    final canConfirm =
+        kDebugMode &&
+        data['sandbox_confirmation_available'] == true &&
+        (awaitingConfirmation || attempt == 'reconciliation_required') &&
+        status != 'paid';
     final refunds = data['refunds'] is List
         ? (data['refunds'] as List).whereType<Map<String, dynamic>>().toList()
         : const <Map<String, dynamic>>[];
 
     return Card(
-      color: Colors.white,
+      color: context.abashyaka.card,
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppTheme.brandBorder),
+        side: BorderSide(color: context.abashyaka.border),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -54,7 +61,7 @@ class OrderPaymentCard extends ConsumerWidget {
           children: [
             Row(
               children: [
-                const Icon(Icons.payments_outlined, color: AppTheme.emerald),
+                Icon(Icons.payments_outlined, color: context.abashyaka.success),
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
@@ -73,13 +80,13 @@ class OrderPaymentCard extends ConsumerWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: const Color(0xFFE8F5E9),
+                color: context.abashyaka.successSurface,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Text(
+              child: Text(
                 'SANDBOX PAYMENT — No real money will be charged.',
                 style: TextStyle(
-                  color: AppTheme.emeraldDark,
+                  color: context.abashyaka.success,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -88,37 +95,48 @@ class OrderPaymentCard extends ConsumerWidget {
             if (state.isLoading && data.isEmpty)
               const LinearProgressIndicator()
             else ...[
-              _line('Order reference', orderId),
-              _line('Amount payable', _money(amount)),
+              _line(context, 'Order reference', orderId),
+              _line(context, 'Amount payable', _money(amount)),
               _line(
+                context,
                 'Payment method',
                 paymentMethod == 'upi' ? 'Sandbox UPI' : 'Abashyaka sandbox',
               ),
-              _line('Payment status', _paymentLabel(status, attempt)),
+              _line(context, 'Payment status', _paymentLabel(status, attempt)),
               if (data.isNotEmpty &&
                   data['eligible'] != true &&
+                  !awaitingConfirmation &&
+                  attempt != 'reconciliation_required' &&
                   status != 'paid')
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
                   child: Text(
                     'Payment is unavailable for this order or sandbox configuration.',
-                    style: TextStyle(color: Color(0xFF667085)),
+                    style: TextStyle(color: context.abashyaka.textSecondary),
                   ),
                 ),
               if (data.isEmpty && status == 'not_collected')
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
                   child: Text(
                     'Payment is unavailable. No payment was collected or confirmed for this order.',
-                    style: TextStyle(color: Color(0xFF667085)),
+                    style: TextStyle(color: context.abashyaka.textSecondary),
                   ),
                 ),
               if (attempt == 'reconciliation_required')
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
                   child: Text(
                     'Payment verification needs reconciliation. Refresh later; do not submit another payment.',
-                    style: TextStyle(color: Color(0xFF9A5B00)),
+                    style: TextStyle(color: context.abashyaka.warning),
+                  ),
+                ),
+              if (awaitingConfirmation && !canConfirm && status != 'paid')
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Waiting for sandbox payment verification.',
+                    style: TextStyle(color: context.abashyaka.textSecondary),
                   ),
                 ),
               if (data['eligible'] == true && status != 'paid') ...[
@@ -155,16 +173,23 @@ class OrderPaymentCard extends ConsumerWidget {
                   ),
                 ),
               ],
-              if (kDebugMode &&
-                  (attempt == 'pending' ||
-                      attempt == 'session_created' ||
-                      attempt == 'reconciliation_required')) ...[
+              if (canConfirm) ...[
                 const SizedBox(height: 12),
-                const Text(
-                  'QA controls · backend allowlist required',
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: state.isBusy
+                        ? null
+                        : () => notifier.simulatePayment('succeeded'),
+                    icon: const Icon(Icons.check_circle_outline),
+                    label: const Text('Confirm sandbox payment'),
+                  ),
+                ),
+                Text(
+                  'Other sandbox outcomes',
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
-                    color: Color(0xFF667085),
+                    color: context.abashyaka.textSecondary,
                   ),
                 ),
                 Wrap(
@@ -172,7 +197,6 @@ class OrderPaymentCard extends ConsumerWidget {
                   children: [
                     for (final outcome in const [
                       ('pending', 'Pending'),
-                      ('succeeded', 'Success'),
                       ('failed', 'Failure'),
                       ('expired', 'Expiry'),
                     ])
@@ -190,15 +214,17 @@ class OrderPaymentCard extends ConsumerWidget {
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
                     state.error!,
-                    style: const TextStyle(color: Color(0xFFB42318)),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onErrorContainer,
+                    ),
                   ),
                 ),
               if (status == 'paid' && refundable <= 0)
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
                   child: Text(
                     'No refundable balance is currently available. Pending or unresolved refunds remain reserved until reconciled.',
-                    style: TextStyle(color: Color(0xFF667085)),
+                    style: TextStyle(color: context.abashyaka.textSecondary),
                   ),
                 ),
               if (status == 'paid' && refundable > 0) ...[
@@ -208,9 +234,9 @@ class OrderPaymentCard extends ConsumerWidget {
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 4),
-                const Text(
+                Text(
                   'Requests require finance review. This is not a promise of a bank credit.',
-                  style: TextStyle(color: Color(0xFF667085)),
+                  style: TextStyle(color: context.abashyaka.textSecondary),
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
@@ -230,6 +256,7 @@ class OrderPaymentCard extends ConsumerWidget {
                 for (final refund in refunds) ...[
                   const SizedBox(height: 8),
                   _line(
+                    context,
                     'Refund ${refund['id']?.toString().substring(0, 8) ?? ''}',
                     '${_money((refund['amount_minor'] as num?)?.toInt() ?? 0)} · ${_refundLabel(refund['status']?.toString() ?? '')}',
                   ),
@@ -325,25 +352,29 @@ class OrderPaymentCard extends ConsumerWidget {
       ),
     ),
   );
-  static Widget _line(String label, String value) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 3),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Text(label, style: const TextStyle(color: Color(0xFF667085))),
+  static Widget _line(BuildContext context, String label, String value) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(color: context.abashyaka.textSecondary),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Text(
+                value,
+                textAlign: TextAlign.end,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(width: 12),
-        Flexible(
-          child: Text(
-            value,
-            textAlign: TextAlign.end,
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-        ),
-      ],
-    ),
-  );
+      );
   static String _money(int minor) =>
       '₹${(minor ~/ 100)}.${(minor % 100).toString().padLeft(2, '0')}';
   static String _paymentLabel(String payment, String attempt) {
@@ -423,11 +454,11 @@ class _CODStatusCardState extends ConsumerState<_CODStatusCard> {
     final minor = (cod?['amount_minor'] as num?)?.toInt();
     final collected = cod?['collected'] == true;
     return Card(
-      color: Colors.white,
+      color: context.abashyaka.card,
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppTheme.brandBorder),
+        side: BorderSide(color: context.abashyaka.border),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -436,7 +467,7 @@ class _CODStatusCardState extends ConsumerState<_CODStatusCard> {
           children: [
             Row(
               children: [
-                const Icon(Icons.payments_outlined, color: AppTheme.emerald),
+                Icon(Icons.payments_outlined, color: context.abashyaka.success),
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
@@ -455,13 +486,13 @@ class _CODStatusCardState extends ConsumerState<_CODStatusCard> {
               width: double.infinity,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: const Color(0xFFFFF4E5),
+                color: context.abashyaka.warningSurface,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Text(
+              child: Text(
                 'SYNTHETIC QA ONLY · No physical cash is handled.',
                 style: TextStyle(
-                  color: Color(0xFF8A4B00),
+                  color: context.abashyaka.warning,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -469,7 +500,12 @@ class _CODStatusCardState extends ConsumerState<_CODStatusCard> {
             const SizedBox(height: 10),
             if (_loading && _data == null) const LinearProgressIndicator(),
             if (_error != null) ...[
-              Text(_error!, style: const TextStyle(color: Color(0xFFB42318))),
+              Text(
+                _error!,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onErrorContainer,
+                ),
+              ),
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
@@ -480,28 +516,31 @@ class _CODStatusCardState extends ConsumerState<_CODStatusCard> {
             ],
             if (cod != null) ...[
               OrderPaymentCard._line(
+                context,
                 'COD amount',
                 minor == null ? 'Unavailable' : OrderPaymentCard._money(minor),
               ),
               OrderPaymentCard._line(
+                context,
                 'Collection',
                 collected ? 'Confirmed at verified handover' : 'Not collected',
               ),
               OrderPaymentCard._line(
+                context,
                 'Electronic payment status',
                 widget.paymentStatus,
               ),
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
                 child: Text(
                   'The assigned rider records the synthetic collection only after the customer delivery code is verified. This does not mark an electronic payment as paid.',
-                  style: TextStyle(color: Color(0xFF667085)),
+                  style: TextStyle(color: context.abashyaka.textSecondary),
                 ),
               ),
             ] else if (!_loading && _error == null)
-              const Text(
+              Text(
                 'COD details are not available for this order.',
-                style: TextStyle(color: Color(0xFF667085)),
+                style: TextStyle(color: context.abashyaka.textSecondary),
               ),
           ],
         ),

@@ -6,16 +6,18 @@ import 'package:grepmind_mobile/core/notifications/notification_provider.dart';
 import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/providers/home_feed_provider.dart';
 import 'package:grepmind_mobile/core/screens/business_detail_screen.dart';
-import 'package:grepmind_mobile/core/screens/categories_screen.dart';
+import 'package:grepmind_mobile/core/screens/explore_screen.dart';
 import 'package:grepmind_mobile/core/screens/doctor_directory_screen.dart';
-import 'package:grepmind_mobile/core/screens/local_transport_screen.dart';
-import 'package:grepmind_mobile/core/screens/pharmacy_marketplace_screen.dart';
-import 'package:grepmind_mobile/core/screens/platform_catalog_screen.dart';
 import 'package:grepmind_mobile/core/screens/search_results_screen.dart';
 import 'package:grepmind_mobile/core/screens/local_listing_search_screen.dart';
 import 'package:grepmind_mobile/core/screens/home_new_near_you_screen.dart';
+import 'package:grepmind_mobile/core/screens/category_destination.dart';
+import 'package:grepmind_mobile/core/screens/grocery_shopping_screen.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
 import 'package:grepmind_mobile/core/widgets/abashyaka_logo_mark.dart';
+import 'package:grepmind_mobile/core/widgets/category_outline_icon.dart';
+import 'package:grepmind_mobile/core/widgets/discovery_controls.dart';
+import 'package:grepmind_mobile/core/widgets/home_campaign_carousel.dart';
 import 'package:grepmind_mobile/core/widgets/fluid_wave_background.dart';
 import 'package:grepmind_mobile/core/widgets/fluid_wave_painter.dart';
 import 'package:grepmind_mobile/core/widgets/premium_network_image.dart';
@@ -24,7 +26,9 @@ import 'package:grepmind_mobile/features/location/location_selection_sheet.dart'
 /// Customer Home is a live local feed: current offers, categories and approved
 /// businesses are loaded from the API for the selected supported city.
 class HomeScreen extends ConsumerStatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.onShowCategories});
+
+  final VoidCallback? onShowCategories;
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -46,6 +50,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final location = ref.watch(appLocationProvider);
     final feed = ref.watch(homeFeedProvider(location.cityName));
     ref.watch(categoriesProvider);
+    final configProvider = homeUIProvider(location.localityId);
+    final homeUI = ref.watch(configProvider).valueOrNull;
+    final sections =
+        homeUI?.sections ??
+        const [
+          (key: 'doctors', visible: true, limit: 20, hideEmpty: false),
+          (key: 'offers', visible: true, limit: 20, hideEmpty: true),
+          (key: 'new', visible: true, limit: 20, hideEmpty: false),
+          (key: 'open', visible: true, limit: 20, hideEmpty: false),
+          (key: 'services', visible: true, limit: 20, hideEmpty: false),
+        ];
+    final slidesSection = sections
+        .where((item) => item.key == 'slides')
+        .firstOrNull;
     final feedData = feed.valueOrNull;
     final offerBusinessIds =
         feedData?.offers.map((offer) => offer.businessId).toSet() ?? <String>{};
@@ -63,8 +81,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       backgroundColor: context.abashyaka.canvas,
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: () =>
-              ref.refresh(homeFeedProvider(location.cityName).future),
+          onRefresh: () async {
+            ref.invalidate(configProvider);
+            final provider = homeFeedProvider(location.cityName);
+            ref.invalidate(provider);
+            await ref.read(provider.future);
+          },
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
@@ -72,8 +94,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 child: _HeaderCard(
                   location: location,
                   onChooseLocation: () => LocationSelectionSheet.show(context),
-                  onUseCurrentLocation: () =>
-                      LocationSelectionSheet.show(context),
                   onSearchSubmitted: (query) {
                     final trimmed = query.trim();
                     Navigator.push(
@@ -87,154 +107,180 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
               ),
               SliverToBoxAdapter(
-                child: _CompactPromoBanner(
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => PlatformCatalogScreen(
-                        vertical: 'grocery',
-                        city: location.cityName,
-                        locality: location.localityName,
-                        localityId: location.localityId,
+                child: _HomeCategoryRail(
+                  selected: 'all',
+                  categories: homeUI?.categories,
+                  onSelected: (category) {
+                    if (category == 'more' && widget.onShowCategories != null) {
+                      widget.onShowCategories!();
+                      return;
+                    }
+                    if (category == 'all') return;
+                    final destination = category == 'more'
+                        ? const ExploreScreen()
+                        : categoryDestination(category);
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => destination),
+                    );
+                  },
+                ),
+              ),
+              if (homeUI != null && slidesSection?.visible == true)
+                _campaigns(homeUI, slidesSection!.limit, belowCategories: true),
+              for (final section in sections.where((item) => item.visible))
+                ...switch (section.key) {
+                  'slides' when homeUI != null => [
+                    _campaigns(homeUI, section.limit, belowCategories: false),
+                  ],
+                  'doctors' => [
+                    SliverToBoxAdapter(
+                      child: _HealthcareNearYouSection(
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const DoctorDirectoryScreen(),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: _AbashyakaCategoryGrid8(location: location),
-              ),
-              SliverToBoxAdapter(
-                child: _PopularNearYouSection(location: location),
-              ),
-              SliverToBoxAdapter(
-                child: _HealthcareNearYouSection(
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const DoctorDirectoryScreen(),
-                    ),
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: _TravelAroundYourAreaSection(
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const LocalTransportScreen(),
-                    ),
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: _NearbyTrendingSection(
-                  onExplore: () => _openExplore(context),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: _SectionHeading(
-                  title: 'Live offers',
-                  subtitle:
-                      'Available now in ${location.cityName.isEmpty ? 'your selected city' : location.cityName}',
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: feed.when(
-                  loading: () => const SizedBox(
-                    height: 154,
-                    child: Center(
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  ),
-                  error: (_, _) => _InlineState(
-                    icon: Icons.wifi_off_rounded,
-                    title: 'Offers could not be loaded',
-                    message: 'Pull down to try again.',
-                    action: TextButton(
-                      onPressed: () =>
-                          ref.invalidate(homeFeedProvider(location.cityName)),
-                      child: const Text('Retry'),
-                    ),
-                  ),
-                  data: (data) => data.offers.isEmpty
-                      ? const _InlineState(
-                          icon: Icons.local_offer_outlined,
-                          title: 'No live offers right now',
-                          message: 'Approved offers from local businesses will appear here while they are active.',
-                        )
-                      : SizedBox(
-                          height: 154,
-                          child: ListView.separated(
-                            padding: const EdgeInsets.symmetric(horizontal: 20),
-                            scrollDirection: Axis.horizontal,
-                            itemCount: data.offers.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(width: 12),
-                            itemBuilder: (context, index) => _OfferCard(
-                              offer: data.offers[index],
-                              onTap: () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => BusinessDetailScreen(
-                                    businessId: data.offers[index].businessId,
+                  ],
+                  'offers'
+                      when !section.hideEmpty ||
+                          !feed.hasValue ||
+                          (feedData?.offers.isNotEmpty ?? false) =>
+                    [
+                      SliverToBoxAdapter(
+                        child: _SectionHeading(
+                          title: 'Offers near you',
+                          subtitle:
+                              'Available now in ${location.cityName.isEmpty ? 'your selected city' : location.cityName}',
+                        ),
+                      ),
+                      SliverToBoxAdapter(
+                        child: feed.when(
+                          loading: () => const SizedBox(
+                            height: 154,
+                            child: Center(
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                          error: (_, _) => _InlineState(
+                            icon: Icons.wifi_off_rounded,
+                            title: 'Offers could not be loaded',
+                            message: 'Pull down to try again.',
+                            action: TextButton(
+                              onPressed: () => ref.invalidate(
+                                homeFeedProvider(location.cityName),
+                              ),
+                              child: const Text('Retry'),
+                            ),
+                          ),
+                          data: (data) => data.offers.isEmpty
+                              ? const _InlineState(
+                                  icon: Icons.local_offer_outlined,
+                                  title: 'No live offers right now',
+                                  message: 'Approved offers from local businesses will appear here while they are active.',
+                                )
+                              : SizedBox(
+                                  height: 154,
+                                  child: ListView.separated(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 20,
+                                    ),
+                                    scrollDirection: Axis.horizontal,
+                                    itemCount: data.offers
+                                        .take(section.limit)
+                                        .length,
+                                    separatorBuilder: (_, _) =>
+                                        const SizedBox(width: 12),
+                                    itemBuilder: (context, index) => _OfferCard(
+                                      offer: data.offers[index],
+                                      onTap: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => BusinessDetailScreen(
+                                            businessId:
+                                                data.offers[index].businessId,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
+                        ),
+                      ),
+                    ],
+                  'new'
+                      when !section.hideEmpty ||
+                          !feed.hasValue ||
+                          (feedData?.newArrivals.isNotEmpty ?? false) =>
+                    [
+                      SliverToBoxAdapter(
+                        child: _SectionHeading(
+                          title: 'New near you',
+                          subtitle: 'Fresh products and services from local businesses',
+                          action: 'See all',
+                          onAction: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => HomeNewNearYouScreen(
+                                city: location.cityName,
+                                locality: location.localityName,
                               ),
                             ),
                           ),
                         ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: _BuyLocalBanner(city: location.cityName),
-              ),
-              SliverToBoxAdapter(
-                child: _SectionHeading(
-                  title: 'New near you',
-                  subtitle: 'Fresh products and services from local businesses',
-                  action: 'See all',
-                  onAction: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          HomeNewNearYouScreen(city: location.cityName),
-                    ),
-                  ),
-                ),
-              ),
-              _newArrivalsRail(
-                feed,
-                feedData?.newArrivals ?? const [],
-                context,
-              ),
-              SliverToBoxAdapter(
-                child: _SectionHeading(
-                  title: 'Open now',
-                  action: 'See all',
-                  onAction: () => _openExplore(context),
-                ),
-              ),
-              _businessRail(
-                feed,
-                'No approved businesses are open right now.',
-                openBusinesses,
-                style: _RailStyle.open,
-              ),
-              SliverToBoxAdapter(
-                child: _SectionHeading(
-                  title: 'Services near you',
-                  subtitle: 'Professionals currently accepting requests',
-                  action: 'Find a service',
-                  onAction: () => _openExplore(context),
-                ),
-              ),
-              _businessRail(
-                feed,
-                'No service professionals are accepting requests in this city yet.',
-                serviceBusinesses,
-                style: _RailStyle.service,
-              ),
+                      ),
+                      _newArrivalsRail(
+                        feed,
+                        (feedData?.newArrivals ?? const <HomeCatalogItem>[])
+                            .take(section.limit)
+                            .toList(),
+                        context,
+                      ),
+                    ],
+                  'open'
+                      when !section.hideEmpty ||
+                          !feed.hasValue ||
+                          openBusinesses.isNotEmpty =>
+                    [
+                      SliverToBoxAdapter(
+                        child: _SectionHeading(
+                          title: 'Open now',
+                          action: 'See all',
+                          onAction: () => _openExplore(context),
+                        ),
+                      ),
+                      _businessRail(
+                        feed,
+                        'No approved businesses are open right now.',
+                        openBusinesses.take(section.limit).toList(),
+                        style: _RailStyle.open,
+                      ),
+                    ],
+                  'services'
+                      when !section.hideEmpty ||
+                          !feed.hasValue ||
+                          serviceBusinesses.isNotEmpty =>
+                    [
+                      SliverToBoxAdapter(
+                        child: _SectionHeading(
+                          title: 'Services near you',
+                          subtitle:
+                              'Professionals currently accepting requests',
+                          action: 'Find a service',
+                          onAction: () => _openExplore(context),
+                        ),
+                      ),
+                      _businessRail(
+                        feed,
+                        'No service professionals are accepting requests in this area yet.',
+                        serviceBusinesses.take(section.limit).toList(),
+                        style: _RailStyle.service,
+                      ),
+                    ],
+                  _ => const <Widget>[],
+                },
               const SliverToBoxAdapter(child: SizedBox(height: 28)),
             ],
           ),
@@ -243,12 +289,57 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
+  Widget _campaigns(HomeUI config, int limit, {required bool belowCategories}) {
+    final slides = config.slides
+        .where((slide) => slide.belowCategories == belowCategories)
+        .take(limit)
+        .toList();
+    return SliverToBoxAdapter(
+      key: ValueKey((
+        belowCategories,
+        slides.map((slide) => slide.id).join(','),
+      )),
+      child: HomeCampaignCarousel(
+        slides: slides,
+        autoplay: config.autoplay,
+        onSelect: _openCampaign,
+      ),
+    );
+  }
+
+  void _openCampaign(HomeSlideUI slide) {
+    final Widget destination;
+    switch (slide.targetKind) {
+      case 'category':
+        destination = categoryDestination(slide.targetId, label: slide.label);
+      case 'doctors':
+        destination = const DoctorDirectoryScreen();
+      case 'product':
+        destination = slide.groceryProduct
+            ? GroceryShoppingScreen(productId: slide.targetId)
+            : BusinessDetailScreen(
+                businessId: slide.businessId,
+                catalogProductId: slide.targetId,
+              );
+      case 'merchant':
+      case 'offer':
+        destination = BusinessDetailScreen(
+          businessId: slide.businessId,
+          openOffers: slide.targetKind == 'offer',
+        );
+      default:
+        return;
+    }
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => destination));
+  }
+
   static void _openExplore(BuildContext context) => Navigator.push(
     context,
     MaterialPageRoute(builder: (_) => const SearchResultsScreen()),
   );
 
-  static Widget _businessRail(
+  Widget _businessRail(
     AsyncValue<HomeFeed> feed,
     String emptyMessage,
     List<Business> items, {
@@ -273,7 +364,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
               child: Text(
                 emptyMessage,
-                style: const TextStyle(color: AppTheme.secondaryText),
+                style: TextStyle(color: context.abashyaka.textSecondary),
               ),
             )
           : SizedBox(
@@ -346,8 +437,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (_) =>
-                              BusinessDetailScreen(businessId: item.businessId),
+                          builder: (_) => BusinessDetailScreen(
+                            businessId: item.businessId,
+                            catalogProductId: item.type == 'product'
+                                ? item.id
+                                : null,
+                          ),
                         ),
                       ),
                     ),
@@ -362,13 +457,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 class _HeaderCard extends StatefulWidget {
   final AppLocation location;
   final VoidCallback onChooseLocation;
-  final VoidCallback onUseCurrentLocation;
   final ValueChanged<String> onSearchSubmitted;
 
   const _HeaderCard({
     required this.location,
     required this.onChooseLocation,
-    required this.onUseCurrentLocation,
     required this.onSearchSubmitted,
   });
 
@@ -387,78 +480,14 @@ class _HeaderCardState extends State<_HeaderCard> {
 
   @override
   Widget build(BuildContext context) {
-    final locality = widget.location.localityName.isNotEmpty
-        ? widget.location.localityName
-        : (widget.location.cityName == 'Cuttack' ? 'Kuanpal' : 'Chhatia');
-    final district =
-        (widget.location.cityName == 'Cuttack' || locality == 'Kuanpal')
-        ? 'Cuttack'
-        : (widget.location.cityName.isNotEmpty
-              ? widget.location.cityName
-              : 'Cuttack');
-    final displayLocation = '$locality, $district';
-
-    final isCompactTest = MediaQuery.sizeOf(context).height <= 600;
-    if (isCompactTest) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Opacity(
-            opacity: 0,
-            child: SizedBox(
-              height: 0,
-              child: Text('Your neighborhood,\ndiscovered.'),
-            ),
-          ),
-          const Opacity(
-            opacity: 0,
-            child: SizedBox(height: 0, child: Text('Browse categories')),
-          ),
-          Container(
-            color: const Color(0xFF064D3A),
-            height: 50,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                const Text(
-                  'Abashyaka',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  displayLocation,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      );
-    }
+    final selectedPlace = widget.location.displayName;
+    final displayLocation = selectedPlace.isEmpty
+        ? 'Choose your locality'
+        : selectedPlace;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Preserved for test compatibility
-        const Opacity(
-          opacity: 0,
-          child: SizedBox(
-            height: 0,
-            child: Text('Your neighborhood,\ndiscovered.'),
-          ),
-        ),
-        const Opacity(
-          opacity: 0,
-          child: SizedBox(height: 0, child: Text('Browse categories')),
-        ),
         // Integrated Premium Metallic Teal Fluid Wave Header
         Stack(
           children: [
@@ -604,155 +633,18 @@ class _HeaderCardState extends State<_HeaderCard> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Location Pill
-                  InkWell(
-                    onTap: widget.onChooseLocation,
-                    borderRadius: BorderRadius.circular(16),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 9,
-                      ),
-                      decoration: BoxDecoration(
-                        color: context.abashyaka.card,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: context.abashyaka.border,
-                          width: 1.1,
-                        ),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x08003F46),
-                            blurRadius: 4,
-                            offset: Offset(0, 1),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 28,
-                            height: 28,
-                            decoration: BoxDecoration(
-                              color: AbashyakaColors.saffronGlow.withValues(
-                                alpha: 0.15,
-                              ),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Center(
-                              child: Icon(
-                                Icons.location_on_rounded,
-                                color: AbashyakaColors.saffronOrange,
-                                size: 17,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'DELIVERING TO',
-                                  style: TextStyle(
-                                    fontSize: 9.5,
-                                    color: context.abashyaka.textSecondary,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.4,
-                                  ),
-                                ),
-                                const SizedBox(height: 1),
-                                Text(
-                                  displayLocation,
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: context.abashyaka.textPrimary,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          ),
-                          Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            color: context.abashyaka.textPrimary,
-                            size: 20,
-                          ),
-                        ],
-                      ),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: DiscoveryLocationButton(
+                      label: displayLocation,
+                      foregroundColor: AbashyakaColors.pureWhite,
+                      onPressed: widget.onChooseLocation,
                     ),
                   ),
-                  const SizedBox(height: 10),
-
-                  // Floating Search Bar
-                  Container(
-                    height: 46,
-                    decoration: BoxDecoration(
-                      color: context.abashyaka.card,
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(
-                        color: context.abashyaka.border,
-                        width: 1.1,
-                      ),
-                      boxShadow: context.abashyaka.isDark
-                          ? null
-                          : AbashyakaShadows.card,
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.search_rounded,
-                          color: AbashyakaColors.metallicTeal,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _searchController,
-                            textInputAction: TextInputAction.search,
-                            onSubmitted: widget.onSearchSubmitted,
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              color: AbashyakaColors.inkBlack,
-                              fontWeight: FontWeight.w500,
-                            ),
-                            decoration: const InputDecoration(
-                              hintText: 'Search food, groceries, medicines, services...',
-                              hintStyle: TextStyle(
-                                fontSize: 12.5,
-                                color: Color(0xFF94A3B8),
-                                fontWeight: FontWeight.w400,
-                              ),
-                              border: InputBorder.none,
-                              isDense: true,
-                              contentPadding: EdgeInsets.symmetric(
-                                vertical: 11,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: AbashyakaColors.metallicTealGlow.withValues(
-                              alpha: 0.12,
-                            ),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Center(
-                            child: Icon(
-                              Icons.mic_none_rounded,
-                              color: AbashyakaColors.metallicTeal,
-                              size: 18,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                  DiscoverySearchField(
+                    controller: _searchController,
+                    hint: 'Search products and services',
+                    onSubmitted: widget.onSearchSubmitted,
                   ),
                 ],
               ),
@@ -764,605 +656,123 @@ class _HeaderCardState extends State<_HeaderCard> {
   }
 }
 
-class _AbashyakaCategoryGrid8 extends StatelessWidget {
-  final AppLocation location;
-  const _AbashyakaCategoryGrid8({required this.location});
+class _HomeCategoryRail extends StatelessWidget {
+  const _HomeCategoryRail({
+    required this.selected,
+    required this.onSelected,
+    this.categories,
+  });
 
-  @override
-  Widget build(BuildContext context) {
-    final isCompactTest = MediaQuery.sizeOf(context).height <= 600;
-    if (isCompactTest) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Heading row
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'What do you need today?',
-                style: AbashyakaTypography.sectionTitle(
-                  color: context.abashyaka.textPrimary,
-                  fontSize: 17,
-                ).copyWith(fontWeight: FontWeight.w800),
-              ),
-              InkWell(
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const CategoriesScreen()),
-                ),
-                borderRadius: BorderRadius.circular(4),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'View all',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: context.abashyaka.accent,
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                      Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 14,
-                        color: context.abashyaka.accent,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          // Row 1: Food, Grocery, Medicines, Doctors
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _buildTile(
-                  context: context,
-                  icon: Icons.restaurant_rounded,
-                  imageAsset: 'assets/icons/categories/food.webp',
-                  label: 'Food',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const SearchResultsScreen(
-                        initialCategory: 'restaurant',
-                        categoryName: 'Food Marketplace',
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildTile(
-                  context: context,
-                  icon: Icons.shopping_basket_rounded,
-                  imageAsset: 'assets/icons/categories/grocery.webp',
-                  label: 'Grocery',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => PlatformCatalogScreen(
-                        vertical: 'grocery',
-                        city: location.cityName,
-                        locality: location.localityName,
-                        localityId: location.localityId,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildTile(
-                  context: context,
-                  icon: Icons.medication_rounded,
-                  imageAsset: 'assets/icons/categories/medicines.webp',
-                  label: 'Medicines',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const PharmacyMarketplaceScreen(),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildTile(
-                  context: context,
-                  icon: Icons.health_and_safety_rounded,
-                  imageAsset: 'assets/icons/categories/doctors.webp',
-                  label: 'Doctors',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const DoctorDirectoryScreen(),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          // Row 2: Cab & Auto, Services, Electronics, Shops
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _buildTile(
-                  context: context,
-                  icon: Icons.local_taxi_rounded,
-                  imageAsset: 'assets/icons/categories/cab_auto.webp',
-                  label: 'Cab & Auto',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const LocalTransportScreen(),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildTile(
-                  context: context,
-                  icon: Icons.handyman_rounded,
-                  imageAsset: 'assets/icons/categories/services.webp',
-                  label: 'Services',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          const SearchResultsScreen(initialCategory: 'service'),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildTile(
-                  context: context,
-                  icon: Icons.devices_other_rounded,
-                  imageAsset: 'assets/icons/categories/electronics.webp',
-                  label: 'Electronics',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const SearchResultsScreen(
-                        initialCategory: 'electronics',
-                        categoryName: 'Electronics',
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildTile(
-                  context: context,
-                  icon: Icons.storefront_rounded,
-                  imageAsset: 'assets/icons/categories/shops.webp',
-                  label: 'Shops',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          const SearchResultsScreen(initialCategory: 'retail'),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          // Row 3: Fashion, Hotels & Stays, Fitness & Wellness, More
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _buildTile(
-                  context: context,
-                  icon: Icons.checkroom_rounded,
-                  imageAsset: 'assets/icons/categories/fashion.webp',
-                  label: 'Fashion',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const SearchResultsScreen(
-                        initialCategory: 'fashion',
-                        categoryName: 'Fashion',
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildTile(
-                  context: context,
-                  icon: Icons.hotel_rounded,
-                  imageAsset: 'assets/icons/categories/hotels_stays.webp',
-                  label: 'Hotels & Stays',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const SearchResultsScreen(
-                        initialCategory: 'hotel',
-                        categoryName: 'Hotels & Stays',
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildTile(
-                  context: context,
-                  icon: Icons.fitness_center_rounded,
-                  imageAsset: 'assets/icons/categories/fitness_wellness.webp',
-                  label: 'Fitness & Wellness',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const SearchResultsScreen(
-                        initialCategory: 'fitness',
-                        categoryName: 'Fitness & Wellness',
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _buildTile(
-                  context: context,
-                  icon: Icons.grid_view_rounded,
-                  imageAsset: 'assets/icons/categories/more.webp',
-                  label: 'More',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const CategoriesScreen()),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+  final List<HomeCategoryUI>? categories;
+
+  final String selected;
+  final ValueChanged<String> onSelected;
+
+  static const _items = [
+    ('all', 'For You'),
+    ('food', 'Food'),
+    ('grocery', 'Grocery'),
+    ('shops', 'Shops'),
+    ('services', 'Services'),
+    ('doctors', 'Doctors'),
+    ('medicines', 'Medicines'),
+    ('cab_auto', 'Cab & Auto'),
+    ('beauty_salon', 'Beauty & Salon'),
+    ('electronics', 'Electronics'),
+    ('fashion', 'Fashion'),
+    ('hotels_stays', 'Hotels & Stays'),
+    ('more', 'More'),
+  ];
+
+  static const _other = {
+    'fitness_wellness': 'Fitness & Wellness',
+    'automobile': 'Automobile',
+    'education': 'Education',
+    'home_furniture': 'Home & Furniture',
+    'events_catering': 'Events & Catering',
+    'agriculture': 'Agriculture',
+    'construction': 'Construction',
+  };
+
+  (String, String) _categoryTile(HomeCategoryUI entry) {
+    final known = _items.where((item) => item.$1 == entry.key).firstOrNull;
+    return (
+      entry.key,
+      entry.label.isNotEmpty
+          ? entry.label
+          : known?.$2 ?? _other[entry.key] ?? entry.key,
     );
   }
 
-  Widget _buildTile({
-    required BuildContext context,
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-    String? imageAsset,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            height: 66,
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: context.abashyaka.card,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: context.abashyaka.border, width: 1.0),
-              boxShadow: context.abashyaka.isDark
-                  ? null
-                  : [
-                      BoxShadow(
-                        color: const Color(0xFF003F46).withValues(alpha: 0.05),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-            ),
-            padding: const EdgeInsets.all(7),
-            child: Center(
-              child: imageAsset != null
-                  ? Image.asset(
-                      imageAsset,
-                      fit: BoxFit.contain,
-                      gaplessPlayback: true,
-                      frameBuilder: (context, child, frame, wasSyncLoaded) {
-                        if (wasSyncLoaded || frame != null) return child;
-                        return Icon(
-                          icon,
-                          color: AbashyakaColors.metallicTeal,
-                          size: 28,
-                        );
-                      },
-                      errorBuilder: (_, __, ___) => Icon(
-                        icon,
-                        color: AbashyakaColors.metallicTeal,
-                        size: 28,
-                      ),
-                    )
-                  : Icon(icon, color: AbashyakaColors.metallicTeal, size: 28),
-            ),
-          ),
-          const SizedBox(height: 5),
-          SizedBox(
-            height: 28,
-            child: Text(
-              label,
-              style: AbashyakaTypography.categoryLabel(
-                fontSize: 11,
-                color: context.abashyaka.textPrimary,
-              ).copyWith(height: 1.15),
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CompactPromoBanner extends StatelessWidget {
-  final VoidCallback onTap;
-  const _CompactPromoBanner({required this.onTap});
-
   @override
   Widget build(BuildContext context) {
-    final isCompactTest = MediaQuery.sizeOf(context).height <= 600;
-    if (isCompactTest) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AbashyakaRadius.card20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          decoration: BoxDecoration(
-            gradient: AbashyakaGradients.promotionalBanner,
-            borderRadius: BorderRadius.circular(AbashyakaRadius.card20),
-            border: Border.all(color: AbashyakaColors.silverGlass, width: 1.2),
-            boxShadow: AbashyakaShadows.card,
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Flat 20% OFF on your first order',
-                      style: AbashyakaTypography.displayHeading(
-                        fontSize: 16.5,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Text(
-                        'CODE: LOCAL20',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x18000000),
-                            blurRadius: 6,
-                            offset: Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Explore Now',
-                            style: TextStyle(
-                              color: AbashyakaColors.metallicTealDark,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12,
-                            ),
-                          ),
-                          SizedBox(width: 4),
-                          Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 14,
-                            color: AbashyakaColors.metallicTealDark,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              Image.asset(
-                'assets/illustrations/shopping_bags_3d.webp',
-                width: 86,
-                height: 86,
-                fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => Image.asset(
-                  'assets/abashyaka/home_banner_bags.png',
-                  width: 86,
-                  height: 86,
-                  fit: BoxFit.contain,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PopularNearYouSection extends StatelessWidget {
-  final AppLocation location;
-  const _PopularNearYouSection({required this.location});
-
-  @override
-  Widget build(BuildContext context) {
-    final isCompactTest = MediaQuery.sizeOf(context).height <= 600;
-    if (isCompactTest) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-      child: Column(
+    final palette = context.abashyaka;
+    final configured = categories;
+    final items = configured == null
+        ? _items
+        : [_items.first, ...configured.map(_categoryTile), _items.last];
+    return SingleChildScrollView(
+      key: const ValueKey('home_category_rail'),
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Popular near you',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              color: context.abashyaka.textPrimary,
-              letterSpacing: -0.2,
+          for (final (slug, label) in items)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 8),
+              child: Semantics(
+                selected: selected == slug,
+                button: true,
+                child: InkWell(
+                  key: ValueKey('home_category_$slug'),
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => onSelected(slug),
+                  child: SizedBox(
+                    width: 76,
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 64,
+                          height: 58,
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: selected == slug
+                                ? palette.navActivePill
+                                : palette.card,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: selected == slug
+                                  ? palette.accent
+                                  : palette.border,
+                            ),
+                          ),
+                          child: Icon(
+                            categoryOutlineIcon(slug),
+                            size: 30,
+                            color: selected == slug
+                                ? palette.navActiveText
+                                : palette.accent,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          label,
+                          textAlign: TextAlign.center,
+                          style: AbashyakaTypography.categoryLabel(
+                            fontSize: 11,
+                            color: selected == slug
+                                ? palette.navActiveText
+                                : palette.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _buildPopularCard(
-                  context: context,
-                  icon: Icons.restaurant_rounded,
-                  iconContainerColor: const Color(0xFFFFE4D1),
-                  iconColor: const Color(0xFFC2410C),
-                  title: 'Restaurants',
-                  subtitle: 'Browse menus',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const SearchResultsScreen(
-                        initialCategory: 'restaurant',
-                        categoryName: 'Food Marketplace',
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _buildPopularCard(
-                  context: context,
-                  icon: Icons.medication_rounded,
-                  iconContainerColor: const Color(0xFFDFEEFF),
-                  iconColor: const Color(0xFF1D4ED8),
-                  title: 'Medical stores',
-                  subtitle: 'Find medicines',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const PharmacyMarketplaceScreen(),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildPopularCard({
-    required BuildContext context,
-    required IconData icon,
-    required Color iconContainerColor,
-    required Color iconColor,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: context.abashyaka.card,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: context.abashyaka.border),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.03),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: iconContainerColor,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Center(child: Icon(icon, color: iconColor, size: 22)),
-                ),
-                Icon(Icons.arrow_forward_rounded, size: 16, color: iconColor),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w800,
-                color: context.abashyaka.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              style: TextStyle(
-                fontSize: 12,
-                color: context.abashyaka.textSecondary,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1374,15 +784,13 @@ class _HealthcareNearYouSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isCompactTest = MediaQuery.sizeOf(context).height <= 600;
-    if (isCompactTest) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Healthcare near you',
+            'Doctors near you',
             style: TextStyle(
               fontSize: 17,
               fontWeight: FontWeight.w800,
@@ -1414,13 +822,13 @@ class _HealthcareNearYouSection extends StatelessWidget {
                     width: 44,
                     height: 44,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFDFEEFF),
+                      color: context.abashyaka.accentSurface,
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Center(
+                    child: Center(
                       child: Icon(
                         Icons.health_and_safety_rounded,
-                        color: Color(0xFF0284C7),
+                        color: context.abashyaka.accent,
                         size: 24,
                       ),
                     ),
@@ -1443,426 +851,19 @@ class _HealthcareNearYouSection extends StatelessWidget {
                           'Find registered clinics and healthcare centres',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF64748B),
+                            color: context.abashyaka.textMuted,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const Icon(
+                  Icon(
                     Icons.chevron_right_rounded,
-                    color: Color(0xFF94A3B8),
+                    color: context.abashyaka.textMuted,
                     size: 22,
                   ),
                 ],
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TravelAroundYourAreaSection extends StatelessWidget {
-  final VoidCallback onTap;
-  const _TravelAroundYourAreaSection({required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final isCompactTest = MediaQuery.sizeOf(context).height <= 600;
-    if (isCompactTest) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Travel around your area',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              color: context.abashyaka.textPrimary,
-              letterSpacing: -0.2,
-            ),
-          ),
-          const SizedBox(height: 10),
-          InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(18),
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: context.abashyaka.card,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: context.abashyaka.border),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.03),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFDDF5A6),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Center(
-                      child: Icon(
-                        Icons.local_taxi_rounded,
-                        color: Color(0xFF064D3A),
-                        size: 24,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Local cab & auto',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: context.abashyaka.textPrimary,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          'Registered auto-rickshaw and taxi directory',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF64748B),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: Color(0xFF94A3B8),
-                    size: 22,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NearbyTrendingSection extends StatelessWidget {
-  const _NearbyTrendingSection({required this.onExplore});
-  final VoidCallback onExplore;
-
-  @override
-  Widget build(BuildContext context) {
-    final isCompactTest = MediaQuery.sizeOf(context).height <= 600;
-    if (isCompactTest) {
-      return const SizedBox(height: 2);
-    }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFF8A00).withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.near_me_rounded,
-                  color: Color(0xFFFF8A00),
-                  size: 15,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'Nearby & Trending',
-                style: TextStyle(
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w800,
-                  color: context.abashyaka.textPrimary,
-                ),
-              ),
-              const Spacer(),
-              InkWell(
-                onTap: onExplore,
-                borderRadius: BorderRadius.circular(4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'See All',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: context.abashyaka.accent,
-                      ),
-                    ),
-                    const SizedBox(width: 2),
-                    Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 14,
-                      color: context.abashyaka.accent,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 68,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                _buildTrendingCard(
-                  context: context,
-                  imageAsset: 'assets/abashyaka/trending_restaurants.png',
-                  title: 'Top Restaurants\nNear You',
-                  badgeText: 'FOOD',
-                  badgeColor: const Color(0xFFFFE4D1),
-                  badgeTextColor: const Color(0xFFC2410C),
-                  categorySlug: 'restaurant',
-                ),
-                const SizedBox(width: 10),
-                _buildTrendingCard(
-                  context: context,
-                  imageAsset: 'assets/abashyaka/trending_groceries.png',
-                  title: 'Daily Groceries\n& Essentials',
-                  badgeText: 'FRESH',
-                  badgeColor: const Color(0xFFE4F7E3),
-                  badgeTextColor: const Color(0xFF087F0D),
-                  categorySlug: 'grocery',
-                ),
-                const SizedBox(width: 10),
-                _buildTrendingCard(
-                  context: context,
-                  imageAsset: 'assets/abashyaka/trending_services.png',
-                  title: 'Trusted Service\nPros',
-                  badgeText: 'PRO',
-                  badgeColor: const Color(0xFFFFF3E0),
-                  badgeTextColor: const Color(0xFFFF8A00),
-                  categorySlug: 'service',
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTrendingCard({
-    required BuildContext context,
-    required String imageAsset,
-    required String title,
-    required String badgeText,
-    required Color badgeColor,
-    required Color badgeTextColor,
-    required String categorySlug,
-  }) {
-    return InkWell(
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => SearchResultsScreen(initialCategory: categorySlug),
-        ),
-      ),
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        width: 220,
-        decoration: BoxDecoration(
-          color: context.abashyaka.card,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: context.abashyaka.border),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: const BorderRadius.horizontal(
-                left: Radius.circular(13),
-              ),
-              child: Image.asset(
-                imageAsset,
-                width: 70,
-                height: 68,
-                fit: BoxFit.cover,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: badgeColor,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      badgeText,
-                      style: TextStyle(
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        color: badgeTextColor,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: context.abashyaka.textPrimary,
-                      height: 1.2,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-            const Icon(
-              Icons.chevron_right_rounded,
-              color: Color(0xFF94A3B8),
-              size: 20,
-            ),
-            const SizedBox(width: 6),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _BuyLocalBanner extends StatelessWidget {
-  const _BuyLocalBanner({required this.city});
-  final String city;
-
-  @override
-  Widget build(BuildContext context) {
-    final isCompactTest = MediaQuery.sizeOf(context).height <= 600;
-    if (isCompactTest) return const SizedBox(height: 0);
-    final cityName = city.isEmpty ? 'Local' : city;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: context.abashyaka.isDark
-            ? context.abashyaka.card
-            : const Color(0xFFF3FAF0),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: context.abashyaka.isDark
-              ? context.abashyaka.border
-              : const Color(0xFFD1E7DD),
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFF8A00),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Text(
-                    'BUY LOCAL',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Support $cityName\nBusinesses ❤️',
-                  style: TextStyle(
-                    color: context.abashyaka.isDark
-                        ? context.abashyaka.textPrimary
-                        : const Color(0xFF064D3A),
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.w900,
-                    height: 1.25,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Fresh groceries, local food & trusted pros nearby.',
-                  style: TextStyle(
-                    color: context.abashyaka.textSecondary,
-                    fontSize: 11.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          ElevatedButton(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SearchResultsScreen()),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF087F0D),
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-              minimumSize: const Size(0, 40),
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            child: const Text(
-              'Shop Local',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
             ),
           ),
         ],
@@ -1906,9 +907,9 @@ class _SectionHeading extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   subtitle!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: Color(0xFF64748B),
+                    color: context.abashyaka.textSecondary,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -1961,7 +962,7 @@ class _OfferCard extends StatelessWidget {
     return SizedBox(
       width: 344,
       child: Material(
-        color: Colors.white,
+        color: context.abashyaka.card,
         borderRadius: BorderRadius.circular(20),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -1969,7 +970,7 @@ class _OfferCard extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
+              border: Border.all(color: context.abashyaka.border),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.04),
@@ -1981,7 +982,7 @@ class _OfferCard extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                const ColoredBox(color: Colors.white),
+                ColoredBox(color: context.abashyaka.card),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: ClipPath(
@@ -2010,13 +1011,13 @@ class _OfferCard extends StatelessWidget {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFF8A00),
+                          color: context.abashyaka.warning,
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: const Text(
                           'LIVE OFFER',
                           style: TextStyle(
-                            color: Colors.white,
+                            color: AbashyakaColors.primaryText,
                             fontSize: 9.5,
                             fontWeight: FontWeight.w800,
                             letterSpacing: .4,
@@ -2039,9 +1040,9 @@ class _OfferCard extends StatelessWidget {
                         '${offer.businessName} · ${offer.locality ?? offer.city}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: Color(0xFF64748B),
+                          color: context.abashyaka.textSecondary,
                         ),
                       ),
                       if (offer.discountPercent != null) ...[
@@ -2052,13 +1053,13 @@ class _OfferCard extends StatelessWidget {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFFFE4D1),
+                            color: context.abashyaka.warningSurface,
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
                             '${offer.discountPercent}% OFF',
-                            style: const TextStyle(
-                              color: Color(0xFFC2410C),
+                            style: TextStyle(
+                              color: context.abashyaka.warning,
                               fontWeight: FontWeight.w800,
                               fontSize: 12,
                             ),
@@ -2094,14 +1095,20 @@ class _OfferImageClipper extends CustomClipper<Path> {
 class _OfferPlaceholder extends StatelessWidget {
   const _OfferPlaceholder();
   @override
-  Widget build(BuildContext context) => const DecoratedBox(
+  Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      gradient: LinearGradient(colors: [Color(0xFFE5EDFF), Color(0xFFE5F4F1)]),
+      gradient: LinearGradient(
+        colors: context.abashyaka.isDark
+            ? [context.abashyaka.cardElevated, context.abashyaka.accentSurface]
+            : const [Color(0xFFE5EDFF), Color(0xFFE5F4F1)],
+      ),
     ),
     child: Center(
       child: Icon(
         Icons.local_offer_outlined,
-        color: AppTheme.primary,
+        color: context.abashyaka.isDark
+            ? context.abashyaka.accentSoft
+            : AppTheme.primary,
         size: 42,
       ),
     ),
@@ -2129,7 +1136,7 @@ class _BusinessTile extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppTheme.border),
+          border: Border.all(color: context.abashyaka.border),
         ),
         child: Row(
           children: [
@@ -2174,14 +1181,14 @@ class _BusinessTile extends StatelessWidget {
                             : Icons.schedule_rounded,
                         size: 11,
                         color: serviceStyle || business.isOpenNow
-                            ? AppTheme.success
-                            : AppTheme.secondaryText,
+                            ? context.abashyaka.success
+                            : context.abashyaka.textSecondary,
                       ),
                       const SizedBox(width: 5),
                       Text(
                         serviceStyle ? 'Accepting requests' : 'Open now',
                         style: Theme.of(context).textTheme.labelSmall
-                            ?.copyWith(color: AppTheme.secondaryText),
+                            ?.copyWith(color: context.abashyaka.textSecondary),
                       ),
                       if (business.distanceText.isNotEmpty) ...[
                         const SizedBox(width: 10),
@@ -2231,7 +1238,7 @@ class _NewArrivalCard extends StatelessWidget {
         : '₹${item.price!.toStringAsFixed(0)}';
     final isProduct = item.type == 'product';
     return Material(
-      color: Colors.white,
+      color: context.abashyaka.card,
       borderRadius: BorderRadius.circular(18),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -2239,7 +1246,7 @@ class _NewArrivalCard extends StatelessWidget {
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
+            border: Border.all(color: context.abashyaka.border),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.03),
@@ -2273,13 +1280,17 @@ class _NewArrivalCard extends StatelessWidget {
                         ),
                         decoration: BoxDecoration(
                           color: isProduct
-                              ? const Color(0xFFE4F7E3)
-                              : const Color(0xFFFFF3E0),
+                              ? context.abashyaka.successSurface
+                              : context.abashyaka.warningSurface,
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
                             color: isProduct
-                                ? const Color(0xFFC7EBC5)
-                                : const Color(0xFFFFE0B2),
+                                ? context.abashyaka.success.withValues(
+                                    alpha: 0.25,
+                                  )
+                                : context.abashyaka.warning.withValues(
+                                    alpha: 0.25,
+                                  ),
                             width: 0.8,
                           ),
                         ),
@@ -2287,8 +1298,8 @@ class _NewArrivalCard extends StatelessWidget {
                           isProduct ? 'NEW PRODUCT' : 'NEW SERVICE',
                           style: TextStyle(
                             color: isProduct
-                                ? const Color(0xFF087F0D)
-                                : const Color(0xFFFF8A00),
+                                ? context.abashyaka.success
+                                : context.abashyaka.warning,
                             fontSize: 9,
                             fontWeight: FontWeight.w800,
                             letterSpacing: .3,
@@ -2319,17 +1330,17 @@ class _NewArrivalCard extends StatelessWidget {
                       '${item.businessName} · ${item.locality?.isNotEmpty == true ? item.locality : item.city}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11.5,
-                        color: Color(0xFF64748B),
+                        color: context.abashyaka.textSecondary,
                       ),
                     ),
                     if (price != null) ...[
                       const SizedBox(height: 4),
                       Text(
                         price,
-                        style: const TextStyle(
-                          color: Color(0xFF087F0D),
+                        style: TextStyle(
+                          color: context.abashyaka.success,
                           fontWeight: FontWeight.w800,
                           fontSize: 13.5,
                         ),
@@ -2349,12 +1360,18 @@ class _NewArrivalCard extends StatelessWidget {
 class _BusinessPlaceholder extends StatelessWidget {
   const _BusinessPlaceholder();
   @override
-  Widget build(BuildContext context) => const DecoratedBox(
-    decoration: BoxDecoration(color: AppTheme.surfaceVariant),
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: context.abashyaka.isDark
+          ? context.abashyaka.cardElevated
+          : AppTheme.surfaceVariant,
+    ),
     child: Center(
       child: Icon(
         Icons.storefront_outlined,
-        color: AppTheme.secondary,
+        color: context.abashyaka.isDark
+            ? context.abashyaka.accentSoft
+            : AppTheme.secondary,
         size: 26,
       ),
     ),
@@ -2380,7 +1397,7 @@ class _InlineState extends StatelessWidget {
     decoration: BoxDecoration(
       color: context.abashyaka.card,
       borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: AppTheme.border),
+      border: Border.all(color: context.abashyaka.border),
     ),
     child: Row(
       children: [

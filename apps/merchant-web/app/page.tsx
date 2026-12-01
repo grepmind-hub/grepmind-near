@@ -2,6 +2,11 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, BellRing, CheckCircle2, Loader2, X } from 'lucide-react';
+import { StoreActivity } from '../components/StoreActivity';
+import { StoreProfile } from '../components/StoreProfile';
+import { BusinessClaims } from '../components/BusinessClaims';
+import { CatalogCategories } from '../components/CatalogCategories';
+import { AppointmentAvailability } from '../components/AppointmentAvailability';
 import { Header } from '../components/Header';
 import { Sidebar } from '../components/Sidebar';
 import { OverviewCards } from '../components/OverviewCards';
@@ -20,7 +25,7 @@ import {
   createMerchantOffer, createMerchantProduct, createMerchantService,
   createMerchantTeamMember, deleteMerchantOffer, deleteMerchantProduct, deleteMerchantService,
   fetchMerchantBusinesses, fetchMerchantSnapshot, fetchNotifications, logoutMerchant, markNotificationAsRead,
-  MerchantApiError, playBookingChime, RealtimeNotification, revokeMerchantTeamMember,
+  clearMerchantTokens, MerchantApiError, playBookingChime, RealtimeNotification, revokeMerchantTeamMember,
   saveMerchantCoverage, saveOperatingHours, setMerchantProductStock, subscribeToEvents,
   updateMerchantProduct, updateMerchantService,
   updateServiceRequestStatus,
@@ -72,6 +77,7 @@ export default function MerchantWorkspacePage() {
       id: profile.id,
       ownerPhone: user.phone,
       name: profile.name,
+      description: profile.description || '',
       category: profile.category_name || profile.category_slug || 'Business',
       categorySlug: profile.category_slug || '',
       locality: profile.locality || '',
@@ -89,12 +95,16 @@ export default function MerchantWorkspacePage() {
     const mappedRequests: ServiceRequest[] = (snapshot.requests || []).map((r: any) => ({
       id: r.id, businessId: profile.id, customerName: r.customer_name || 'Customer', customerPhone: r.customer_phone || '',
       serviceName: typeof r.service_name === 'string' ? r.service_name : 'Service request',
-      description: r.description || '', requestedFor: r.requested_for || '', address: '',
+      description: r.description || '', requestedFor: r.requested_for || '', address: '', slotId: r.slot_id || undefined,
       status: r.status, createdAt: r.created_at,
     }));
     const mappedProducts: ProductItem[] = (snapshot.products || []).map((p: any) => ({
       id: p.id, businessId: p.business_id, name: p.name, description: p.description || '', price: Number(p.price || 0),
       stockStatus: p.stock_status || 'unknown', isPublished: Boolean(p.is_published), imageUrl: p.image_url || undefined,
+      productCode: p.product_code, inventoryMode: p.inventory_mode, availableQuantity: p.available_quantity,
+      dietaryType: p.dietary_type,
+      unitLabel: p.unit_label, mrp: p.mrp, gstRateBps: p.gst_rate_bps, barcode: p.barcode,
+      groceryCategory: p.grocery_category, updatedAt: p.updated_at, packs: p.packs,
     }));
     const mappedServices: ServiceItem[] = (snapshot.services || []).map((s: any) => ({
       id: s.id, businessId: s.business_id, name: s.name, description: s.description || '', basePrice: Number(s.indicative_price_min || 0),
@@ -105,9 +115,9 @@ export default function MerchantWorkspacePage() {
       role: m.role, status: m.status, createdAt: m.created_at,
     }));
     const ownMembership = mappedTeam.find(m => m.userId === user.userId);
-    const nextSession = ownMembership ? { ...user, role: ownMembership.role } : user;
+    const nextSession = { ...user, role: profile.can_edit_profile ? 'owner' : ownMembership?.role ?? 'staff' };
     setSession(nextSession);
-    localStorage.setItem('grepmind_merchant_session', JSON.stringify(nextSession));
+    localStorage.setItem('grepmind_merchant_web_session', JSON.stringify(nextSession));
     setCurrentBusiness(mappedBusiness);
     setBusinesses(previous => [mappedBusiness, ...previous.filter(item => item.id !== mappedBusiness.id)]);
     setRequests(mappedRequests);
@@ -147,12 +157,15 @@ export default function MerchantWorkspacePage() {
   }, [applySnapshot]);
 
   useEffect(() => {
-    const saved = localStorage.getItem('grepmind_merchant_session');
+    const saved = localStorage.getItem('grepmind_merchant_web_session');
     if (saved && localStorage.getItem('grepmind_merchant_token')) {
       try { const parsed = JSON.parse(saved) as MerchantSession; setSession(parsed); void loadWorkspace(parsed); }
-      catch { localStorage.removeItem('grepmind_merchant_session'); }
+      catch { localStorage.removeItem('grepmind_merchant_web_session'); }
+    } else if (localStorage.getItem('grepmind_merchant_session')) {
+      localStorage.removeItem('grepmind_merchant_session');
+      clearMerchantTokens();
     }
-    const expire = () => { setSession(null); setCurrentBusiness(null); setShowNewStoreModal(false); showToast('Your secure session expired. Sign in again.'); };
+    const expire = () => { localStorage.removeItem('grepmind_merchant_web_session'); setSession(null); setCurrentBusiness(null); setShowNewStoreModal(false); showToast('Your secure session expired. Sign in again.'); };
     window.addEventListener('merchant-session-expired', expire);
     setIsInitializing(false);
     return () => window.removeEventListener('merchant-session-expired', expire);
@@ -225,14 +238,14 @@ export default function MerchantWorkspacePage() {
   };
 
   const handleLogin = (newSession: MerchantSession) => {
-    localStorage.setItem('grepmind_merchant_session', JSON.stringify(newSession));
+    localStorage.setItem('grepmind_merchant_web_session', JSON.stringify(newSession));
     setSession(newSession);
     void loadWorkspace(newSession);
   };
 
   const handleLogout = async () => {
     try { await logoutMerchant(); } catch { /* local credentials are cleared by the API helper */ }
-    localStorage.removeItem('grepmind_merchant_session');
+    localStorage.removeItem('grepmind_merchant_web_session');
     setSession(null); setCurrentBusiness(null); setRequests([]); setProducts([]); setServices([]); setHours([]); setTeam([]); setOffers([]); setNotifications([]); setActiveTab('overview');
     showToast('Signed out securely.');
   };
@@ -251,7 +264,7 @@ export default function MerchantWorkspacePage() {
 
   if (isInitializing) return <div className="grid min-h-screen place-items-center bg-background"><Loader2 className="animate-spin text-primary"/></div>;
   if (!session) return <AuthLoginView onLoginSuccess={handleLogin}/>;
-  if (showNewStoreModal) return <NewStoreOnboardingModal userPhone={session.phone} onStoreCreated={handleStoreCreated} onCancel={handleLogout}/>;
+  if (showNewStoreModal) return <NewStoreOnboardingModal userPhone={session.phone} onStoreCreated={handleStoreCreated} onCancel={currentBusiness ? () => setShowNewStoreModal(false) : handleLogout}/>;
   if (!currentBusiness) return <main className="grid min-h-screen place-items-center bg-background p-6"><div className="max-w-md rounded-2xl border border-borderMuted bg-surface p-8 text-center shadow-card">{isLoadingData ? <Loader2 className="mx-auto animate-spin text-primary"/> : <AlertCircle className="mx-auto text-amber-600"/>}<h1 className="mt-4 text-xl font-bold text-slateText-main">{isLoadingData ? 'Loading your workspace' : 'Merchant workspace unavailable'}</h1><p className="mt-2 text-sm text-slateText-secondary">{loadError || 'We could not load a business linked to this account.'}</p>{loadError && <button onClick={() => void loadWorkspace(session)} className="mt-4 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white">Retry</button>}<button onClick={handleLogout} className="mt-4 block w-full text-sm font-semibold text-primary">Sign out</button></div></main>;
 
   return <div className="flex min-h-screen flex-col bg-[#F3F6FC] text-slateText-main">
@@ -260,17 +273,32 @@ export default function MerchantWorkspacePage() {
       <Sidebar activeTab={activeTab} onTabChange={setActiveTab} pendingRequestsCount={pendingRequestsCount} pendingPlatformOrdersCount={pendingPlatformOrdersCount} verificationStatus={currentBusiness.verificationStatus || currentBusiness.status || 'unknown'} accessRole={session.role}/>
       <main className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className="mx-auto max-w-[1500px] space-y-6">
-          <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[.16em] text-primary">Merchant operations</p><h1 className="mt-1 text-2xl font-bold tracking-tight text-slateText-main">{({ overview: 'Workspace overview', requests: 'Customer requests', platformOrders: 'Platform order fulfillment', catalog: 'Catalog & inventory', hours: 'Hours & coverage', team: 'Team & access', offers: 'Offers & promotions', analytics: 'Store activity', finance: 'Payables & settlements' } as Record<string, string>)[activeTab]}</h1><p className="mt-1 text-sm text-slateText-secondary">{currentBusiness.name} · {currentBusiness.locality}, {currentBusiness.city}</p></div><div className="flex items-center gap-2"><span className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${currentBusiness.isVerified ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>{currentBusiness.isVerified ? 'Approved listing' : 'Verification pending'}</span><button onClick={() => { void refreshSnapshot(); if (activeTab === 'platformOrders') void refreshPlatformOrders(); }} aria-label="Refresh workspace data" className="grid h-10 w-10 place-items-center rounded-xl border border-borderMuted bg-white text-primary hover:bg-blue-50"><RefreshGlyph/></button></div></header>
+          <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[.16em] text-primary">Merchant operations</p><h1 className="mt-1 text-2xl font-bold tracking-tight text-slateText-main">{({ overview: 'Workspace overview', requests: 'Customer requests', platformOrders: 'Platform order fulfillment', profile: 'Store profile', claims: 'Stores & claims', catalog: 'Catalog & inventory', hours: 'Hours & coverage', team: 'Team & access', offers: 'Offers & promotions', analytics: 'Store activity', finance: 'Payables & settlements' } as Record<string, string>)[activeTab]}</h1><p className="mt-1 text-sm text-slateText-secondary">{currentBusiness.name} · {currentBusiness.locality}, {currentBusiness.city}</p></div><div className="flex items-center gap-2"><span className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${currentBusiness.isVerified ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>{currentBusiness.isVerified ? 'Approved listing' : 'Verification pending'}</span><button onClick={() => { void refreshSnapshot(); if (activeTab === 'platformOrders') void refreshPlatformOrders(); }} aria-label="Refresh workspace data" className="grid h-10 w-10 place-items-center rounded-xl border border-borderMuted bg-white text-primary hover:bg-blue-50"><RefreshGlyph/></button></div></header>
           {loadError && <div role="alert" className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0"/><div className="flex-1">{loadError}</div><button aria-label="Dismiss error" onClick={() => setLoadError(null)}><X size={16}/></button></div>}
           {isLoadingData && <div className="flex items-center gap-2 rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800"><Loader2 size={16} className="animate-spin"/>Syncing live merchant data…</div>}
           {activeTab === 'overview' && <OverviewCards business={currentBusiness} requests={currentRequests} productCount={currentProducts.length} serviceCount={currentServices.length} hours={hours} updatedAt={lastUpdated} onNavigateTab={setActiveTab}/>}
-          {activeTab === 'requests' && <RequestsManager requests={currentRequests} onUpdateStatus={(id, status) => void runAction(() => updateServiceRequestStatus(currentBusiness.id, id, status), `Request updated to ${status.replace('_', ' ')}.`)}/>}
+          {activeTab === 'requests' && <RequestsManager key={currentBusiness.id} requests={currentRequests} onRescheduled={async () => { await refreshSnapshot(); showToast('Replacement time sent to the customer.'); }} onUpdateStatus={(id, status) => void runAction(() => updateServiceRequestStatus(currentBusiness.id, id, status), `Request updated to ${status.replace('_', ' ')}.`)}/>}
           {activeTab === 'platformOrders' && <PlatformOrdersManager businessId={currentBusiness.id} orders={platformOrders} isLoading={platformOrdersLoading} error={platformOrdersError} busyOrderId={busyPlatformOrderId} onRefresh={() => { void refreshPlatformOrders(); }} onAction={(order, action, reason) => void runPlatformOrderAction(order, action, reason)}/>}
+          {activeTab === 'profile' && <StoreProfile key={currentBusiness.id} business={currentBusiness} editable={session.role === 'owner'} onSaved={async () => { await refreshSnapshot(); }} />}
+          {activeTab === 'claims' && <BusinessClaims onRegister={() => setShowNewStoreModal(true)} />}
+          {activeTab === 'catalog' && <CatalogCategories key={currentBusiness.id} businessId={currentBusiness.id} editable={session.role === 'owner' || session.role === 'manager'} />}
           {activeTab === 'catalog' && <CatalogManager
+            key={currentBusiness.id}
+            businessId={currentBusiness.id}
+            allowPacks={['grocery', 'supermarket', 'kirana'].includes(currentBusiness.categorySlug)}
+            allowDietary={['food', 'restaurant', 'cafe', 'bakery'].includes(currentBusiness.categorySlug)}
             products={currentProducts}
             services={currentServices}
-            onAddProduct={input => void runAction(() => createMerchantProduct(currentBusiness.id, input), 'Product saved to your catalog.')}
-            onUpdateProduct={(product, input) => void runAction(() => updateMerchantProduct(currentBusiness.id, product.id, input), 'Product changes saved.')}
+            onAddProduct={async input => {
+              await createMerchantProduct(currentBusiness.id, input);
+              await refreshSnapshot();
+              showToast('Product saved to your catalog.');
+            }}
+            onUpdateProduct={async (product, input) => {
+              await updateMerchantProduct(currentBusiness.id, product.id, input);
+              await refreshSnapshot();
+              showToast('Product changes saved.');
+            }}
             onAddService={input => void runAction(() => createMerchantService(currentBusiness.id, input), 'Service saved to your catalog.')}
             onUpdateService={(service, input) => void runAction(() => updateMerchantService(currentBusiness.id, service.id, input), 'Service changes saved.')}
             onToggleService={service => void runAction(() => updateMerchantService(currentBusiness.id, service.id, { name: service.name, description: service.description, indicative_price_min: service.basePrice, is_active: !service.isActive }), service.isActive ? 'Service paused.' : 'Service activated.')}
@@ -279,11 +307,10 @@ export default function MerchantWorkspacePage() {
             onDeleteService={service => { if (window.confirm(`Delete ${service.name}?`)) void runAction(() => deleteMerchantService(currentBusiness.id, service.id), 'Service deleted.'); }}
           />}
           {activeTab === 'hours' && <HoursCoverageManager business={currentBusiness} hours={hours} onSaveHours={async updated => { const rows = updated.map((day, weekday) => ({ weekday, is_closed: !day.isOpen, opens_at: day.isOpen ? `${day.openTime}:00` : null, closes_at: day.isOpen ? `${day.closeTime}:00` : null })); await saveOperatingHours(currentBusiness.id, rows); await refreshSnapshot(); showToast('Operating hours saved.'); }} onSaveRadius={async radius => { await saveMerchantCoverage(currentBusiness.id, radius * 1000, currentBusiness.acceptsRequests); await refreshSnapshot(); }}/ >}
+          {activeTab === 'hours' && <AppointmentAvailability key={currentBusiness.id} businessId={currentBusiness.id} editable={session.role === 'owner' || session.role === 'manager'} />}
           {activeTab === 'team' && <TeamManager business={currentBusiness} team={currentTeam} canManageTeam={session.role === 'owner'} onAddMember={input => void runAction(() => createMerchantTeamMember(currentBusiness.id, { display_name: input.displayName, phone_e164: input.phoneE164, role: input.role }), 'Team member added.')} onRevokeMember={member => { if (window.confirm(`Revoke access for ${member.name}?`)) void runAction(() => revokeMerchantTeamMember(currentBusiness.id, member.userId), 'Team member access revoked.'); }}/ >}
           {activeTab === 'offers' && <OffersManager offers={offers} onCreate={input => void runAction(() => createMerchantOffer(currentBusiness.id, input), 'Offer submitted for review.')} onDelete={offer => { if (window.confirm(`Delete offer ${offer.title}?`)) void runAction(() => deleteMerchantOffer(offer.id), 'Offer deleted.'); }}/ >}
-          {activeTab === 'analytics' && <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[
-            ['Requests received', currentRequests.length], ['Pending', pendingRequestsCount], ['Completed', currentRequests.filter(r => r.status === 'completed').length], ['Active offers', offers.filter(o => o.status === 'approved').length],
-          ].map(([label, value]) => <article key={label} className="rounded-2xl border border-borderMuted bg-surface p-5 shadow-card"><p className="text-sm text-slateText-secondary">{label}</p><p className="mt-2 text-3xl font-bold text-slateText-main">{value}</p><p className="mt-3 text-xs text-slateText-muted">Counted from current business records.</p></article>)}</section>}
+          {activeTab === 'analytics' && <StoreActivity key={currentBusiness.id} businessId={currentBusiness.id} />}
           {activeTab === 'finance' && <MerchantFinanceView businessId={currentBusiness.id}/>}
         </div>
       </main>

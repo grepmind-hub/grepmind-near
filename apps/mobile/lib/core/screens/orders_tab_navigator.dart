@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:grepmind_mobile/core/screens/order_shopping_hub_screen.dart';
+import 'package:grepmind_mobile/core/screens/order_history_screen.dart';
 
-/// Keeps shopping, product-detail and order-history routes inside the Orders
-/// workspace so Android Back first returns to the previous shopping surface.
+/// Keeps tracking and booking details inside the Orders workspace.
 class OrdersTabNavigator extends StatefulWidget {
   final GlobalKey<NavigatorState> navigatorKey;
 
@@ -18,7 +17,7 @@ class _OrdersTabNavigatorState extends State<OrdersTabNavigator> {
     key: widget.navigatorKey,
     onGenerateRoute: (settings) => MaterialPageRoute<void>(
       settings: settings,
-      builder: (_) => const OrderShoppingHubScreen(),
+      builder: (_) => const OrderHistoryScreen(),
     ),
   );
 }

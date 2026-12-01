@@ -8,6 +8,7 @@ import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/providers/cod_cash_provider.dart';
 import 'package:grepmind_mobile/core/providers/payment_workflow_provider.dart';
 import 'package:grepmind_mobile/core/screens/order_payment_card.dart';
+import 'package:grepmind_mobile/core/theme/app_theme.dart';
 
 class _FakePaymentRepository implements PaymentRepository {
   Map<String, dynamic> payment = {
@@ -25,6 +26,7 @@ class _FakePaymentRepository implements PaymentRepository {
   };
   final intentKeys = <String>[];
   final sessionKeys = <String>[];
+  final paymentOutcomes = <String>[];
   final refundRequests = <({String key, int amount, String reason})>[];
   Completer<void>? sessionGate;
 
@@ -44,6 +46,7 @@ class _FakePaymentRepository implements PaymentRepository {
       ...payment,
       'payment_intent_id': 'intent-1',
       'latest_attempt_status': 'pending',
+      'eligible': false,
     };
     return {'attempt_id': 'attempt-1'};
   }
@@ -52,7 +55,15 @@ class _FakePaymentRepository implements PaymentRepository {
   Future<Map<String, dynamic>> simulatePayment(
     String orderId,
     String status,
-  ) async => {'status': status};
+  ) async {
+    paymentOutcomes.add(status);
+    payment = {...payment, 'latest_attempt_status': status};
+    if (status == 'succeeded') {
+      payment = {...payment, 'payment_status': 'paid'};
+    }
+    return {'status': status};
+  }
+
   @override
   Future<Map<String, dynamic>> requestRefund(
     String orderId,
@@ -125,12 +136,16 @@ void main() {
           overrides: [
             codStatusRepositoryProvider.overrideWithValue(repository),
           ],
-          child: const MaterialApp(
-            home: Scaffold(
-              body: OrderPaymentCard(
-                orderId: 'cod-order-1',
-                paymentStatus: 'not_collected',
-                paymentMethod: 'cash_on_delivery',
+          child: Builder(
+            builder: (context) => MaterialApp(
+              darkTheme: AppTheme.darkTheme(context),
+              themeMode: ThemeMode.dark,
+              home: const Scaffold(
+                body: OrderPaymentCard(
+                  orderId: 'cod-order-1',
+                  paymentStatus: 'not_collected',
+                  paymentMethod: 'cash_on_delivery',
+                ),
               ),
             ),
           ),
@@ -139,6 +154,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(repository.calls, 1);
+      expect(
+        tester.widget<Card>(find.byType(Card)).color,
+        AbashyakaPalette.dark.card,
+      );
       expect(find.text('Cash on Delivery'), findsOneWidget);
       expect(find.textContaining('SYNTHETIC QA ONLY'), findsOneWidget);
       expect(find.text('₹129.50'), findsOneWidget);
@@ -190,6 +209,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(repository.intentKeys, hasLength(1));
       expect(repository.sessionKeys, hasLength(1));
+      expect(
+        find.text('Waiting for sandbox payment verification.'),
+        findsOneWidget,
+      );
+      expect(find.text('Confirm sandbox payment'), findsNothing);
+      repository.payment = {
+        ...repository.payment,
+        'sandbox_confirmation_available': true,
+      };
+      await tester.tap(find.byTooltip('Refresh payment status'));
+      await tester.pumpAndSettle();
+      final confirmation = find.text('Confirm sandbox payment');
+      expect(confirmation, findsOneWidget);
+      await tester.tap(confirmation);
+      await tester.pumpAndSettle();
+      expect(repository.paymentOutcomes, ['succeeded']);
+      expect(find.text('Verified paid'), findsOneWidget);
+      expect(confirmation, findsNothing);
     },
   );
 

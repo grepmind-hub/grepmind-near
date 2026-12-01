@@ -26,7 +26,7 @@ void main() {
           InterceptorsWrapper(
             onRequest: (request, handler) {
               if (request.path == '/businesses' &&
-                  request.queryParameters['category_slug'] == 'medical') {
+                  request.queryParameters['category_slug'] == 'doctors') {
                 handler.resolve(
                   Response(
                     requestOptions: request,
@@ -76,7 +76,7 @@ void main() {
           InterceptorsWrapper(
             onRequest: (request, handler) {
               if (request.path == '/businesses' &&
-                  request.queryParameters['category_slug'] == 'medical') {
+                  request.queryParameters['category_slug'] == 'doctors') {
                 handler.resolve(
                   Response(
                     requestOptions: request,
@@ -86,7 +86,7 @@ void main() {
                         {
                           'id': '11111111-1111-1111-1111-111111111111',
                           'name': 'Kuanpal Health Centre',
-                          'category_slug': 'medical',
+                          'category_slug': 'doctors',
                           'category_name': 'Health Clinic',
                           'address_text': 'Main Road, Kuanpal',
                           'locality': 'Kuanpal',
@@ -100,7 +100,7 @@ void main() {
                         {
                           'id': '22222222-2222-2222-2222-222222222222',
                           'name': 'Rural Ayurvedic Dispensary',
-                          'category_slug': 'medical',
+                          'category_slug': 'doctors',
                           'category_name': 'Dispensary',
                           'address_text': 'Chhatia Bazaar',
                           'locality': 'Chhatia',
@@ -159,7 +159,7 @@ void main() {
           InterceptorsWrapper(
             onRequest: (request, handler) {
               if (request.path == '/businesses' &&
-                  request.queryParameters['category_slug'] == 'automotive') {
+                  request.queryParameters['category_slug'] == 'cab_auto') {
                 handler.resolve(
                   Response(
                     requestOptions: request,
@@ -254,10 +254,11 @@ void main() {
           find.text('Find registered clinics and healthcare centres'),
           findsOneWidget,
         );
-        expect(
-          find.text('Registered auto-rickshaw and taxi directory'),
-          findsOneWidget,
-        );
+        final cab = find.byKey(const ValueKey('home_category_cab_auto'));
+        await tester.ensureVisible(cab);
+        await tester.tap(cab);
+        await tester.pumpAndSettle();
+        expect(find.byType(LocalTransportScreen), findsOneWidget);
 
         // Misleading claims are absent
         expect(

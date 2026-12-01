@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/rs/zerolog/log"
@@ -133,17 +134,19 @@ func (s *Service) ensureBucket() {
 
 // Upload handles multipart photo uploads from mobile and web clients.
 func (s *Service) Upload(w http.ResponseWriter, r *http.Request, userID string) {
-	// Restrict file upload to 10MB
-	r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
-	if err := r.ParseMultipartForm(10 << 20); err != nil {
-		writeError(w, http.StatusBadRequest, "FILE_TOO_LARGE", "Maximum file size is 10 MB.")
+	if !parseImageForm(w, r) {
 		return
 	}
+	defer r.MultipartForm.RemoveAll()
 	purpose := r.FormValue("purpose")
 	if purpose == "" {
 		purpose = "general"
 	}
 	purpose = strings.ToLower(strings.TrimSpace(purpose))
+	if strings.HasPrefix(purpose, merchantProductImagePurpose) || strings.HasPrefix(purpose, "home-banner") {
+		writeError(w, http.StatusBadRequest, "INVALID_PURPOSE", "Use the merchant catalog image upload.")
+		return
+	}
 	if purpose == "platform-catalog" {
 		var isAdmin bool
 		if err := s.db.GetContext(r.Context(), &isAdmin, `SELECT EXISTS(SELECT 1 FROM user_roles WHERE user_id=$1 AND role='admin')`, userID); err != nil || !isAdmin {
@@ -151,7 +154,19 @@ func (s *Service) Upload(w http.ResponseWriter, r *http.Request, userID string) 
 			return
 		}
 	}
+	s.uploadImage(w, r, userID, purpose, purpose+"/", "/media/"+purpose+"/", false, nil)
+}
 
+func parseImageForm(w http.ResponseWriter, r *http.Request) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
+	if err := r.ParseMultipartForm(10 << 20); err != nil {
+		writeError(w, http.StatusBadRequest, "FILE_TOO_LARGE", "Maximum upload size is 10 MB.")
+		return false
+	}
+	return true
+}
+
+func (s *Service) uploadImage(w http.ResponseWriter, r *http.Request, userID, purpose, objectPrefix, urlPrefix string, requireRecord bool, attach func(*sqlx.Tx, string) error) {
 	file, header, err := r.FormFile("file")
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_FILE", "Missing 'file' field in multipart body.")
@@ -179,7 +194,8 @@ func (s *Service) Upload(w http.ResponseWriter, r *http.Request, userID string) 
 
 	// Generate safe, unique object key
 	randomID := generateRandomHex(8)
-	objectKey := fmt.Sprintf("%s/%s_%s%s", purpose, time.Now().Format("20060102"), randomID, ext)
+	filename := fmt.Sprintf("%s_%s%s", time.Now().Format("20060102"), randomID, ext)
+	objectKey := objectPrefix + filename
 
 	// Stream upload directly to MinIO S3
 	info, err := s.client.PutObject(r.Context(), s.cfg.S3Bucket, objectKey, file, header.Size, minio.PutObjectOptions{
@@ -192,8 +208,11 @@ func (s *Service) Upload(w http.ResponseWriter, r *http.Request, userID string) 
 	}
 
 	// Relative URL proxied by Nginx
-	assetURL := fmt.Sprintf("/media/%s", objectKey)
-	publicURL := fmt.Sprintf("http://localhost/media/%s", objectKey)
+	assetURL := urlPrefix + filename
+	publicURL := assetURL
+	if strings.HasPrefix(assetURL, "/") {
+		publicURL = "http://localhost" + assetURL
+	}
 
 	// Record in database
 	var uploadID string
@@ -202,14 +221,47 @@ func (s *Service) Upload(w http.ResponseWriter, r *http.Request, userID string) 
 		userNull = sql.NullString{String: userID, Valid: true}
 	}
 
-	err = s.db.QueryRowxContext(r.Context(), `
+	recordUpload := s.db.QueryRowxContext
+	var tx *sqlx.Tx
+	if attach != nil {
+		tx, err = s.db.BeginTxx(r.Context(), nil)
+		if err == nil {
+			defer tx.Rollback()
+			recordUpload = tx.QueryRowxContext
+		}
+	}
+	if err == nil {
+		err = recordUpload(r.Context(), `
 		INSERT INTO media_uploads (
 			user_id, purpose, bucket, object_key, public_url, content_type, size_bytes, original_name
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id
-	`, userNull, purpose, s.cfg.S3Bucket, objectKey, publicURL, detectedMIME, info.Size, filepath.Base(header.Filename)).Scan(&uploadID)
+		`, userNull, purpose, s.cfg.S3Bucket, objectKey, publicURL, detectedMIME, info.Size, filepath.Base(header.Filename)).Scan(&uploadID)
+	}
+	if err == nil && tx != nil {
+		err = attach(tx, assetURL)
+		if err == nil {
+			// A failed commit may have succeeded on the server. Keep the object
+			// so a committed storefront never points to a deleted image.
+			if err := tx.Commit(); err != nil {
+				log.Error().Err(err).Msg("could not confirm image attachment")
+				writeError(w, http.StatusInternalServerError, "STORAGE_ERROR", "Unable to confirm the image update. Refresh the merchant before retrying.")
+				return
+			}
+		}
+	}
 
 	if err != nil {
+		if requireRecord || attach != nil {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+			defer cancel()
+			if cleanupErr := s.client.RemoveObject(ctx, s.cfg.S3Bucket, objectKey, minio.RemoveObjectOptions{}); cleanupErr != nil {
+				log.Warn().Err(cleanupErr).Msg("could not remove unattached image")
+			}
+			log.Error().Err(err).Msg("could not register image")
+			writeError(w, http.StatusInternalServerError, "STORAGE_ERROR", "Unable to register the uploaded image.")
+			return
+		}
 		log.Warn().Err(err).Msg("failed to log media upload in postgres (ignoring to allow asset return)")
 		uploadID = randomID
 	}

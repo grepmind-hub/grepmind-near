@@ -2006,11 +2006,12 @@ func newAPISecurityFixture(t *testing.T) (*database.DB, string, string, string, 
 	for _, ddl := range []string{
 		`CREATE TABLE users(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), phone_e164 TEXT NOT NULL UNIQUE, display_name TEXT, avatar_url TEXT, status TEXT NOT NULL DEFAULT 'active', preferred_language TEXT NOT NULL DEFAULT 'en', notification_preferences JSONB NOT NULL DEFAULT '{"booking_updates":true,"offers":true,"service_updates":true}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
 		`CREATE TABLE sessions(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL, refresh_token_hash TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL, revoked_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
-		`CREATE TABLE media_uploads(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID, purpose TEXT NOT NULL, object_key TEXT NOT NULL)`,
+		`CREATE TABLE media_uploads(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID, purpose TEXT NOT NULL, object_key TEXT NOT NULL, public_url TEXT)`,
 		`CREATE TABLE user_roles(user_id UUID NOT NULL, role TEXT NOT NULL)`,
 		`CREATE TABLE categories(slug TEXT PRIMARY KEY, name TEXT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT true)`,
 		`CREATE TABLE audit_logs(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), actor_user_id UUID, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id UUID NOT NULL, reason TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
-		`CREATE TABLE businesses(id UUID PRIMARY KEY, owner_user_id UUID NOT NULL, name TEXT NOT NULL, slug TEXT, description TEXT, category_slug TEXT NOT NULL, address_text TEXT NOT NULL, locality TEXT, city TEXT, postal_code TEXT, phone_e164 TEXT, whatsapp_e164 TEXT, cover_photo_url TEXT, location GEOGRAPHY(POINT,4326), status TEXT NOT NULL, verification_status TEXT NOT NULL, delivery_enabled BOOLEAN NOT NULL DEFAULT false, delivery_fee NUMERIC(12,2) NOT NULL DEFAULT 0, min_order_amount NUMERIC(12,2) NOT NULL DEFAULT 0, delivery_time_mins INT NOT NULL DEFAULT 30, table_booking_enabled BOOLEAN NOT NULL DEFAULT false, room_booking_enabled BOOLEAN NOT NULL DEFAULT false, time_zone TEXT NOT NULL DEFAULT 'Asia/Kolkata', created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+		`CREATE SEQUENCE fixture_merchant_code_seq START 1000`,
+		`CREATE TABLE businesses(id UUID PRIMARY KEY, merchant_code TEXT UNIQUE NOT NULL DEFAULT ('AM-' || nextval('fixture_merchant_code_seq')::text), owner_user_id UUID NOT NULL, name TEXT NOT NULL, slug TEXT, description TEXT, category_slug TEXT NOT NULL, address_text TEXT NOT NULL, locality TEXT, city TEXT, postal_code TEXT, phone_e164 TEXT, whatsapp_e164 TEXT, cover_photo_url TEXT, location GEOGRAPHY(POINT,4326), status TEXT NOT NULL, verification_status TEXT NOT NULL, delivery_enabled BOOLEAN NOT NULL DEFAULT false, delivery_fee NUMERIC(12,2) NOT NULL DEFAULT 0, min_order_amount NUMERIC(12,2) NOT NULL DEFAULT 0, delivery_time_mins INT NOT NULL DEFAULT 30, table_booking_enabled BOOLEAN NOT NULL DEFAULT false, room_booking_enabled BOOLEAN NOT NULL DEFAULT false, time_zone TEXT NOT NULL DEFAULT 'Asia/Kolkata', created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
 		`CREATE TABLE merchant_view_events(business_id UUID NOT NULL REFERENCES businesses(id) ON DELETE CASCADE, view_type TEXT NOT NULL CHECK(view_type IN ('profile','catalog')), view_date DATE NOT NULL, viewer_fingerprint BYTEA NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(business_id,view_type,view_date,viewer_fingerprint))`,
 		`CREATE TABLE business_members(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), business_id UUID NOT NULL, user_id UUID NOT NULL, role TEXT NOT NULL DEFAULT 'staff', status TEXT NOT NULL)`,
 		`CREATE TABLE business_hours(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), business_id UUID NOT NULL, weekday SMALLINT NOT NULL, opens_at TIME, closes_at TIME, is_closed BOOLEAN NOT NULL, UNIQUE(business_id,weekday))`,
@@ -2038,7 +2039,7 @@ func newAPISecurityFixture(t *testing.T) (*database.DB, string, string, string, 
 			t.Fatalf("create isolated fixture: %v", err)
 		}
 	}
-	for _, migration := range []string{"021_platform_catalog.sql", "022_delivery_locality_hierarchy.sql", "023_platform_cart_checkout.sql", "024_platform_partner_fulfillment.sql", "025_rider_onboarding.sql", "047_service_locations_and_interest_leads.sql", "049_merchant_application_details.sql", "050_merchant_product_gst.sql"} {
+	for _, migration := range []string{"021_platform_catalog.sql", "022_delivery_locality_hierarchy.sql", "023_platform_cart_checkout.sql", "024_platform_partner_fulfillment.sql", "025_rider_onboarding.sql", "047_service_locations_and_interest_leads.sql", "049_merchant_application_details.sql", "050_merchant_product_gst.sql", "052_app_home_configuration.sql", "053_merchant_product_packs.sql"} {
 		migrationSQL, err := os.ReadFile("../../migrations/" + migration)
 		if err != nil {
 			t.Fatalf("read %s: %v", migration, err)
@@ -2105,6 +2106,13 @@ func newAPISecurityFixture(t *testing.T) (*database.DB, string, string, string, 
 	_, err = raw.Exec(`INSERT INTO customer_orders(id,customer_user_id,business_id,order_type,status,item_total,delivery_fee,tax_amount,grand_total,reference_code) VALUES($1,$2,$3,'food_delivery','placed',1,0,0,1,'REF-B')`, orderB, customerB, businessB)
 	if err != nil {
 		t.Fatal(err)
+	}
+	codesMigration, err := os.ReadFile("../../migrations/055_merchant_product_codes.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(string(codesMigration)); err != nil {
+		t.Fatalf("apply product code migration after legacy product fixture: %v", err)
 	}
 	return &database.DB{DB: raw}, ownerA, memberA, customerA, customerB, businessA, businessB, productB, requestB, notificationB, orderB
 }

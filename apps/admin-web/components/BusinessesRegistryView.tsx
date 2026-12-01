@@ -10,9 +10,11 @@ import {
   Clock,
   ExternalLink,
   ShieldCheck,
+  Download,
 } from 'lucide-react';
 import { Business } from '@/lib/api';
 import { ListingVisibility } from './ListingVisibility';
+import { exportAdminCsv } from '@/lib/admin-export';
 
 interface BusinessesRegistryViewProps {
   businesses: Business[];
@@ -46,6 +48,15 @@ export const BusinessesRegistryView: React.FC<BusinessesRegistryViewProps> = ({
       (b.field_executive_name && b.field_executive_name.toLowerCase().includes(q));
     return matchesCity && matchesStatus && matchesSource && matchesSearch;
   });
+
+  function exportFilteredBusinesses() {
+    exportAdminCsv('merchant-registry.csv', [
+      'Merchant ID', 'Business', 'Phone', 'Category', 'City', 'Address', 'Onboarded via', 'Executive ID', 'Listing status', 'Verification',
+    ], filtered.map((row) => [
+      row.merchant_code, row.name, row.owner_phone || row.phone_e164, row.category_name || row.category_slug,
+      row.city, row.address_text, row.onboarding_source || 'self', row.field_executive_code, row.status, row.verification_status,
+    ]));
+  }
 
   return (
     <div className="space-y-6">
@@ -116,6 +127,7 @@ export const BusinessesRegistryView: React.FC<BusinessesRegistryViewProps> = ({
           <option value="self">Self-Registered</option>
           <option value="field_executive">Field Executive (AFE)</option>
         </select>
+        <button type="button" disabled={!filtered.length} onClick={exportFilteredBusinesses} className="inline-flex items-center gap-2 rounded-xl border border-[#E4E7EC] bg-white px-3 py-2 text-xs font-semibold text-[#344054] disabled:opacity-50"><Download size={15} /> Export CSV</button>
       </div>
 
       {/* Table */}

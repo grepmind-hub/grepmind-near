@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:grepmind_mobile/core/data/category_listings_data.dart';
 import 'package:grepmind_mobile/core/models/business.dart';
 import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/screens/business_detail_screen.dart';
@@ -42,7 +41,6 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(favoritesProvider);
     final filteredItems = _filterItems(state.items);
-
 
     final palette = context.abashyaka;
     return Scaffold(
@@ -104,14 +102,12 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
               padding: const EdgeInsets.all(16),
               itemCount: 4,
               separatorBuilder: (_, _) => const SizedBox(height: 12),
-              itemBuilder: (_, _) => const SkeletonLoader(
-                height: 108,
-                radius: AbashyakaRadius.md,
-              ),
+              itemBuilder: (_, _) =>
+                  const SkeletonLoader(height: 108, radius: AbashyakaRadius.md),
             )
           : RefreshIndicator(
               color: AbashyakaColors.metallicTeal,
-              backgroundColor: AbashyakaColors.pureWhite,
+              backgroundColor: context.abashyaka.card,
               onRefresh: () => ref.read(favoritesProvider.notifier).load(),
               child: state.error != null
                   ? _buildError(state.error!)
@@ -168,23 +164,24 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.filter_list_off_rounded,
                           size: 40,
-                          color: AbashyakaColors.disabledText,
+                          color: context.abashyaka.textMuted,
                         ),
                         const SizedBox(height: 12),
-                        const Text(
+                        Text(
                           'No saved places in this category',
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
-                            color: AbashyakaColors.premiumObsidian,
+                            color: context.abashyaka.textPrimary,
                           ),
                         ),
                         const SizedBox(height: 8),
                         TextButton(
-                          onPressed: () => setState(() => _selectedFilter = 'all'),
+                          onPressed: () =>
+                              setState(() => _selectedFilter = 'all'),
                           child: const Text('Show all saved places'),
                         ),
                       ],
@@ -201,7 +198,8 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
                       business: biz,
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(
-                          builder: (_) => BusinessDetailScreen(businessId: biz.id),
+                          builder: (_) =>
+                              BusinessDetailScreen(businessId: biz.id),
                         ),
                       ),
                       onFavoriteToggle: () => _removeSavedBusiness(biz),
@@ -243,17 +241,19 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
               decoration: BoxDecoration(
                 color: isSelected
                     ? AbashyakaColors.signatureTeal
-                    : AbashyakaColors.pureWhite,
+                    : context.abashyaka.card,
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
                   color: isSelected
                       ? AbashyakaColors.signatureTeal
-                      : AbashyakaColors.softGrey,
+                      : context.abashyaka.border,
                 ),
                 boxShadow: isSelected
                     ? [
                         BoxShadow(
-                          color: AbashyakaColors.signatureTeal.withValues(alpha: 0.2),
+                          color: AbashyakaColors.signatureTeal.withValues(
+                            alpha: 0.2,
+                          ),
                           blurRadius: 6,
                           offset: const Offset(0, 2),
                         ),
@@ -267,7 +267,7 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
                   fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
                   color: isSelected
                       ? AbashyakaColors.pureWhite
-                      : AbashyakaColors.graphiteCharcoal,
+                      : context.abashyaka.textSecondary,
                 ),
               ),
             ),
@@ -278,9 +278,6 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
   }
 
   Widget _buildEmpty() {
-    // Curated recommendations for instant exploration
-    final suggestedPlaces = CategoryListingsData.allListings.take(4).toList();
-
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 24, 16, 32),
       child: Column(
@@ -289,9 +286,9 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
           Container(
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              color: AbashyakaColors.pureWhite,
+              color: context.abashyaka.card,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AbashyakaColors.softGrey),
+              border: Border.all(color: context.abashyaka.border),
               boxShadow: [
                 BoxShadow(
                   color: const Color(0xFF00545B).withValues(alpha: 0.04),
@@ -306,10 +303,12 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
                   width: 72,
                   height: 72,
                   decoration: BoxDecoration(
-                    color: AbashyakaColors.iceAquaWhite,
+                    color: context.abashyaka.accentSurface,
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: AbashyakaColors.signatureTeal.withValues(alpha: 0.2),
+                      color: AbashyakaColors.signatureTeal.withValues(
+                        alpha: 0.2,
+                      ),
                       width: 2,
                     ),
                   ),
@@ -320,23 +319,23 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Text(
+                Text(
                   'No saved places yet',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
-                    color: AbashyakaColors.premiumObsidian,
+                    color: context.abashyaka.textPrimary,
                     letterSpacing: -0.3,
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   'Tap the heart icon on any shop, doctor, driver stand, or artisan in Chhatia, Kuanpal & nearby to bookmark them here for instant 1-tap access.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.4,
-                    color: AbashyakaColors.graphiteCharcoal,
+                    color: context.abashyaka.textSecondary,
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -344,7 +343,7 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
                   key: const ValueKey('explore_nearby_button'),
                   style: FilledButton.styleFrom(
                     backgroundColor: AbashyakaColors.signatureTeal,
-                    foregroundColor: AbashyakaColors.pureWhite,
+                    foregroundColor: context.abashyaka.card,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -362,61 +361,16 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
                   icon: const Icon(Icons.near_me_rounded, size: 18),
                   label: const Text(
                     'Explore nearby places',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 28),
-
-          // Suggested Places Header
-          Row(
-            children: const [
-              Icon(
-                Icons.stars_rounded,
-                size: 20,
-                color: AbashyakaColors.signatureTeal,
-              ),
-              SizedBox(width: 8),
-              Text(
-                'Popular in Chhatia & Nearby',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: AbashyakaColors.premiumObsidian,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          // Suggested cards
-          ...suggestedPlaces.map(
-            (biz) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: _SuggestedBusinessCard(
-                business: biz,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => BusinessDetailScreen(businessId: biz.id),
-                  ),
-                ),
-                onBookmark: () async {
-                  await ref.read(favoritesProvider.notifier).toggle(biz.id);
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Added ${biz.name} to saved places!'),
-                        duration: const Duration(seconds: 2),
-                        backgroundColor: AbashyakaColors.signatureTeal,
-                      ),
-                    );
-                  }
-                },
-              ),
-            ),
-          ),
         ],
       ),
     );
@@ -432,9 +386,9 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
         child: Container(
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
-            color: AbashyakaColors.pureWhite,
+            color: context.abashyaka.card,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AbashyakaColors.softGrey),
+            border: Border.all(color: context.abashyaka.border),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.04),
@@ -450,7 +404,7 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
                 width: 64,
                 height: 64,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFEF2F2),
+                  color: Theme.of(context).colorScheme.errorContainer,
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
@@ -458,7 +412,7 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
                       ? Icons.lock_outline_rounded
                       : Icons.error_outline_rounded,
                   size: 32,
-                  color: AbashyakaColors.error,
+                  color: Theme.of(context).colorScheme.onErrorContainer,
                 ),
               ),
               const SizedBox(height: 16),
@@ -466,10 +420,10 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
                 isAuthError
                     ? 'Sign in to access bookmarks'
                     : 'Unable to load saved places',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
-                  color: AbashyakaColors.premiumObsidian,
+                  color: context.abashyaka.textPrimary,
                 ),
               ),
               const SizedBox(height: 8),
@@ -477,8 +431,8 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
                 isAuthError
                     ? 'Sign in to sync your saved businesses and services across all your devices.'
                     : 'Please check your connection and tap retry to refresh your saved places.',
-                style: const TextStyle(
-                  color: AbashyakaColors.graphiteCharcoal,
+                style: TextStyle(
+                  color: context.abashyaka.textSecondary,
                   fontSize: 13,
                   height: 1.4,
                 ),
@@ -488,7 +442,7 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
               FilledButton.icon(
                 style: FilledButton.styleFrom(
                   backgroundColor: AbashyakaColors.signatureTeal,
-                  foregroundColor: AbashyakaColors.pureWhite,
+                  foregroundColor: context.abashyaka.card,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -514,6 +468,12 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
   Future<void> _removeSavedBusiness(Business biz) async {
     final removed = await ref.read(favoritesProvider.notifier).toggle(biz.id);
     if (!mounted) return;
+    if (removed != false) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not remove this saved place.')),
+      );
+      return;
+    }
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -535,27 +495,27 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
       context: context,
       builder: (dialogCtx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text(
+        title: Text(
           'Clear all saved places?',
           style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.w800,
-            color: AbashyakaColors.premiumObsidian,
+            color: context.abashyaka.textPrimary,
           ),
         ),
-        content: const Text(
+        content: Text(
           'This will remove all bookmarked businesses and services from your list.',
           style: TextStyle(
             fontSize: 13.5,
-            color: AbashyakaColors.graphiteCharcoal,
+            color: context.abashyaka.textSecondary,
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx),
-            child: const Text(
+            child: Text(
               'Cancel',
-              style: TextStyle(color: AbashyakaColors.graphiteCharcoal),
+              style: TextStyle(color: context.abashyaka.textSecondary),
             ),
           ),
           FilledButton(
@@ -567,12 +527,18 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
             ),
             onPressed: () async {
               Navigator.pop(dialogCtx);
-              await ref.read(favoritesProvider.notifier).clearAll();
+              final cleared = await ref
+                  .read(favoritesProvider.notifier)
+                  .clearAll();
               if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('All saved places have been cleared.'),
-                  duration: Duration(seconds: 2),
+                SnackBar(
+                  content: Text(
+                    cleared
+                        ? 'All saved places have been cleared.'
+                        : 'Could not clear every saved place. Try again.',
+                  ),
+                  duration: const Duration(seconds: 2),
                 ),
               );
             },
@@ -607,9 +573,9 @@ class _SavedBusinessCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: AbashyakaColors.pureWhite,
+          color: context.abashyaka.card,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AbashyakaColors.softGrey),
+          border: Border.all(color: context.abashyaka.border),
           boxShadow: [
             BoxShadow(
               color: const Color(0xFF00545B).withValues(alpha: 0.04),
@@ -645,10 +611,10 @@ class _SavedBusinessCard extends StatelessWidget {
                     children: [
                       Text(
                         business.name,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 15.5,
                           fontWeight: FontWeight.w700,
-                          color: AbashyakaColors.premiumObsidian,
+                          color: context.abashyaka.textPrimary,
                           letterSpacing: -0.2,
                         ),
                         maxLines: 1,
@@ -679,19 +645,19 @@ class _SavedBusinessCard extends StatelessWidget {
                           ),
                           const SizedBox(width: 6),
                           // Locality
-                          const Icon(
+                          Icon(
                             Icons.location_on_rounded,
                             size: 13,
-                            color: AbashyakaColors.mutedText,
+                            color: context.abashyaka.textMuted,
                           ),
                           const SizedBox(width: 2),
                           Flexible(
                             child: Text(
                               business.locality ?? 'Chhatia',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
-                                color: AbashyakaColors.graphiteCharcoal,
+                                color: context.abashyaka.textSecondary,
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -720,12 +686,15 @@ class _SavedBusinessCard extends StatelessWidget {
                   onPressed: onFavoriteToggle,
                   tooltip: 'Remove from saved',
                   padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                  constraints: const BoxConstraints(
+                    minWidth: 36,
+                    minHeight: 36,
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            const Divider(height: 1, color: AbashyakaColors.unavailableSurface),
+            Divider(height: 1, color: context.abashyaka.border),
             const SizedBox(height: 10),
             // Bottom Row: Rating / Distance + Action CTA Button
             Row(
@@ -740,26 +709,26 @@ class _SavedBusinessCard extends StatelessWidget {
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: AbashyakaColors.warningSurface,
+                        color: context.abashyaka.warningSurface,
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.star_rounded,
                             size: 13,
-                            color: AbashyakaColors.warning,
+                            color: context.abashyaka.warning,
                           ),
                           const SizedBox(width: 3),
                           Text(
                             (business.rating ?? 0) > 0
                                 ? (business.rating ?? 4.8).toStringAsFixed(1)
                                 : '4.8',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w800,
-                              color: AbashyakaColors.warning,
+                              color: context.abashyaka.warning,
                             ),
                           ),
                         ],
@@ -769,9 +738,9 @@ class _SavedBusinessCard extends StatelessWidget {
                       const SizedBox(width: 8),
                       Text(
                         business.distanceText,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: AbashyakaColors.mutedText,
+                          color: context.abashyaka.textMuted,
                         ),
                       ),
                     ],
@@ -796,15 +765,15 @@ class _SavedBusinessCard extends StatelessWidget {
                         Icon(
                           _getActionIcon(business.categorySlug),
                           size: 14,
-                          color: AbashyakaColors.pureWhite,
+                          color: context.abashyaka.card,
                         ),
                         const SizedBox(width: 5),
                         Text(
                           business.primaryActionLabel,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: AbashyakaColors.pureWhite,
+                            color: context.abashyaka.card,
                           ),
                         ),
                       ],
@@ -913,93 +882,3 @@ class _SavedBusinessCard extends StatelessWidget {
 }
 
 /// Suggested business card shown in the empty state so users can explore and bookmark.
-class _SuggestedBusinessCard extends StatelessWidget {
-  final Business business;
-  final VoidCallback onTap;
-  final VoidCallback onBookmark;
-
-  const _SuggestedBusinessCard({
-    required this.business,
-    required this.onTap,
-    required this.onBookmark,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: AbashyakaColors.pureWhite,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AbashyakaColors.softGrey),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: AbashyakaColors.iceAquaWhite,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(
-                Icons.storefront_rounded,
-                color: AbashyakaColors.signatureTeal,
-                size: 22,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    business.name,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AbashyakaColors.premiumObsidian,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '${business.categoryNatureLabel} • ${business.locality ?? 'Chhatia'}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AbashyakaColors.graphiteCharcoal,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AbashyakaColors.signatureTeal,
-                side: const BorderSide(color: AbashyakaColors.signatureTeal),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-              ),
-              onPressed: onBookmark,
-              icon: const Icon(Icons.favorite_border_rounded, size: 15),
-              label: const Text(
-                'Save',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}

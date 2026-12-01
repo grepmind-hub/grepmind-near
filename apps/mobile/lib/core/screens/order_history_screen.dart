@@ -9,7 +9,9 @@ import 'package:grepmind_mobile/core/providers/customer_orders_provider.dart';
 import 'package:grepmind_mobile/core/screens/checkout_review_screen.dart';
 import 'package:grepmind_mobile/core/screens/customer_cart_screen.dart';
 import 'package:grepmind_mobile/core/screens/order_tracking_screen.dart';
-import 'package:grepmind_mobile/core/screens/platform_catalog_screen.dart';
+import 'package:grepmind_mobile/core/models/business.dart';
+import 'package:grepmind_mobile/core/network/api_client.dart';
+import 'package:grepmind_mobile/core/screens/service_request_status_screen.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
 import 'package:grepmind_mobile/core/widgets/category_placeholder.dart';
 
@@ -20,68 +22,109 @@ class OrderHistoryScreen extends ConsumerStatefulWidget {
   ConsumerState<OrderHistoryScreen> createState() => _OrderHistoryScreenState();
 }
 
+final _customerRequestsProvider = FutureProvider.autoDispose
+    .family<
+      List<
+        ({ServiceRequest request, String businessName, String? serviceName})
+      >,
+      String
+    >((ref, userId) async {
+      if (userId.isEmpty) return [];
+      final response = await apiClient.get('/customer/requests');
+      final data =
+          (response.data as Map<String, dynamic>)['data']
+              as Map<String, dynamic>?;
+      final rows = data?['requests'] as List? ?? [];
+      return rows
+          .cast<Map<String, dynamic>>()
+          .map(
+            (row) => (
+              request: ServiceRequest.fromJson({
+                ...row,
+                'updated_at': row['updated_at'] ?? row['created_at'],
+              }),
+              businessName: row['business_name'] as String? ?? '',
+              serviceName: row['service_name'] as String?,
+            ),
+          )
+          .toList();
+    });
+
 class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
-  String _statusFilter = 'All';
-  String _typeFilter = 'All';
+  bool _showHistory = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_reload()));
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_reload(refreshRequests: false)),
+    );
   }
 
-  Future<void> _reload() async {
+  Future<void> _reload({bool refreshRequests = true}) async {
     if (!mounted) return;
     final userId = ref.read(currentUserProvider)?.id;
+    if (refreshRequests) {
+      ref.invalidate(_customerRequestsProvider(userId ?? ''));
+    }
     await ref.read(customerOrdersProvider.notifier).load(userId: userId);
   }
+
+  void _openOrder(CustomerOrder order) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => OrderTrackingScreen(orderId: order.id),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(customerOrdersProvider);
-    final visible = state.orders.where((order) {
-      final statusMatches = switch (_statusFilter) {
-        'Active' => order.isActive,
-        'Completed' =>
-          order.status == OrderStatus.delivered ||
-              order.status == OrderStatus.completed,
-        'Cancelled' => order.status == OrderStatus.cancelled,
-        'Rejected' => order.status == OrderStatus.rejected,
-        _ => true,
-      };
-      final typeMatches = switch (_typeFilter) {
-        'Food' =>
-          order.orderType == OrderType.foodDelivery ||
-              (order.orderType == OrderType.platformOrder &&
-                  order.platformVertical == 'food'),
-        'Groceries' =>
-          order.orderType == OrderType.platformOrder &&
-              order.platformVertical == 'grocery',
-        'Reservations' => order.orderType == OrderType.tableReservation,
-        'Stays' => order.orderType == OrderType.hotelBooking,
-        _ => true,
-      };
-      return statusMatches && typeMatches;
+    final userId = ref.watch(currentUserProvider)?.id ?? '';
+    final requests = ref.watch(_customerRequestsProvider(userId));
+    final cart = ref.watch(cartProvider);
+    final visibleOrders = state.orders
+        .where((order) => order.isActive != _showHistory)
+        .toList();
+    final visibleRequests = (requests.valueOrNull ?? []).where((entry) {
+      final closed = const {
+        'completed',
+        'cancelled',
+        'declined',
+        'rejected',
+      }.contains(entry.request.status);
+      return closed == _showHistory;
     }).toList();
-
-    // Check for ongoing active order for the hero card
-    final activeOrder = state.orders.where((o) => o.isActive).firstOrNull;
+    final hero = _showHistory
+        ? null
+        : visibleOrders
+              .where(
+                (order) =>
+                    order.orderType == OrderType.foodDelivery ||
+                    order.orderType == OrderType.platformOrder,
+              )
+              .firstOrNull;
+    final palette = context.abashyaka;
+    final localizations = MaterialLocalizations.of(context);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAF9),
+      backgroundColor: palette.canvas,
       appBar: AppBar(
-        leading: Navigator.canPop(context)
-            ? IconButton(
-                icon: const Icon(Icons.arrow_back_rounded),
-                tooltip: 'Back',
-                onPressed: () => Navigator.of(context).pop(),
-              )
-            : null,
         title: const Text('Orders & bookings'),
-        backgroundColor: Colors.white,
+        backgroundColor: palette.card,
+        foregroundColor: palette.textPrimary,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         actions: [
+          if (userId.isNotEmpty && cart.userId == userId && cart.hasLines)
+            IconButton(
+              tooltip: 'View cart',
+              icon: const Icon(Icons.shopping_cart_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const CustomerCartScreen(),
+                ),
+              ),
+            ),
           IconButton(
             onPressed: state.isLoading ? null : () => unawaited(_reload()),
             tooltip: 'Refresh orders',
@@ -89,180 +132,135 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
           ),
         ],
       ),
-      body: !state.hasLoaded && state.isLoading
-          ? const Center(
-              child: CircularProgressIndicator(color: AppTheme.emerald),
-            )
-          : state.error != null && state.orders.isEmpty
-          ? _ErrorState(
-              message: state.error!,
-              onRetry: () => unawaited(_reload()),
-            )
-          : state.orders.isEmpty
-          ? const _EmptyOrders()
-          : RefreshIndicator(
-              color: AppTheme.emerald,
-              onRefresh: _reload,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-                children: [
-                  if (state.error != null)
-                    _ErrorBanner(
-                      message: state.error!,
-                      onRetry: () => unawaited(_reload()),
+      body: RefreshIndicator(
+        onRefresh: _reload,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          children: [
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(
+                  value: false,
+                  label: Text('Active'),
+                  icon: Icon(Icons.receipt_long_outlined),
+                ),
+                ButtonSegment(
+                  value: true,
+                  label: Text('History'),
+                  icon: Icon(Icons.history_rounded),
+                ),
+              ],
+              selected: {_showHistory},
+              onSelectionChanged: (selection) =>
+                  setState(() => _showHistory = selection.single),
+            ),
+            const SizedBox(height: 16),
+            if (state.error != null)
+              _ErrorBanner(
+                message: state.error!,
+                onRetry: () => unawaited(_reload()),
+              ),
+            if (!state.hasLoaded && state.isLoading)
+              const Center(child: CircularProgressIndicator()),
+            if (visibleOrders.isNotEmpty) ...[
+              Text(
+                _showHistory ? 'Past orders and bookings' : 'In progress',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+            ],
+            if (hero != null)
+              _ActiveOrderHeroCard(order: hero, onTap: () => _openOrder(hero)),
+            for (final order in visibleOrders)
+              _OrderCard(order: order, onTap: () => _openOrder(order)),
+            if (state.hasMore)
+              OutlinedButton(
+                onPressed: state.isLoading
+                    ? null
+                    : () => ref
+                          .read(customerOrdersProvider.notifier)
+                          .loadMore(userId: userId.isEmpty ? null : userId),
+                child: Text(state.isLoading ? 'Loading…' : 'Load more orders'),
+              ),
+            if (visibleRequests.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                _showHistory ? 'Past requests' : 'Upcoming & pending',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              for (final entry in visibleRequests)
+                Card(
+                  color: palette.card,
+                  child: ListTile(
+                    leading: Icon(
+                      entry.request.slotId == null
+                          ? Icons.handyman_outlined
+                          : Icons.event_outlined,
+                      color: palette.accent,
                     ),
-
-                  // Active Order Live Tracker Hero Card (Top of list)
-                  if (activeOrder != null &&
-                      (_statusFilter == 'All' || _statusFilter == 'Active'))
-                    _ActiveOrderHeroCard(
-                      order: activeOrder,
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              OrderTrackingScreen(orderId: activeOrder.id),
-                        ),
-                      ),
+                    title: Text(entry.serviceName ?? 'Service request'),
+                    subtitle: Text(
+                      [
+                        entry.businessName,
+                        entry.request.status.replaceAll('_', ' '),
+                        if (entry.request.requestedFor case final time?)
+                          '${localizations.formatMediumDate(time.toLocal())}, '
+                              '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(time.toLocal()))}',
+                      ].where((line) => line.isNotEmpty).join(' · '),
                     ),
-
-                  // Modern Filter Controls
-                  _FilterRow(
-                    label: 'Status',
-                    values: const [
-                      'All',
-                      'Active',
-                      'Completed',
-                      'Cancelled',
-                      'Rejected',
-                    ],
-                    selected: _statusFilter,
-                    onSelected: (value) =>
-                        setState(() => _statusFilter = value),
-                  ),
-                  const SizedBox(height: 10),
-                  _FilterRow(
-                    label: 'Type',
-                    values: const [
-                      'All',
-                      'Food',
-                      'Groceries',
-                      'Reservations',
-                      'Stays',
-                    ],
-                    selected: _typeFilter,
-                    onSelected: (value) => setState(() => _typeFilter = value),
-                  ),
-                  const SizedBox(height: 16),
-
-                  if (visible.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 36,
-                      ),
-                      child: Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF1F5F9),
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: const Icon(
-                                Icons.filter_list_off_rounded,
-                                size: 32,
-                                color: Color(0xFF64748B),
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            const Text(
-                              'No orders match these filters.',
-                              style: TextStyle(
-                                color: Color(0xFF17352C),
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            const Text(
-                              'Try selecting a different status or category to see orders.',
-                              style: TextStyle(
-                                color: Color(0xFF64748B),
-                                fontSize: 13,
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            FilledButton.tonal(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFFE6F9F1),
-                                foregroundColor: const Color(0xFF059669),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                              onPressed: () => setState(() {
-                                _statusFilter = 'All';
-                                _typeFilter = 'All';
-                              }),
-                              child: const Text(
-                                'Reset filters',
-                                style: TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                  for (final order in visible)
-                    _OrderCard(
-                      order: order,
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              OrderTrackingScreen(orderId: order.id),
-                        ),
-                      ),
-                    ),
-
-                  if (state.hasMore)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppTheme.emerald,
-                          side: const BorderSide(color: Color(0xFFE1EBE5)),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => ServiceRequestStatusScreen(
+                            request: entry.request,
+                            businessName: entry.businessName,
+                            serviceName: entry.serviceName,
                           ),
                         ),
-                        onPressed: state.isLoading
-                            ? null
-                            : () => ref
-                                  .read(customerOrdersProvider.notifier)
-                                  .loadMore(
-                                    userId: ref.read(currentUserProvider)?.id,
-                                  ),
-                        icon: state.isLoading
-                            ? const SizedBox.square(
-                                dimension: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: AppTheme.emerald,
-                                ),
-                              )
-                            : const Icon(Icons.expand_more_rounded),
-                        label: Text(state.isLoading ? 'Loading…' : 'Load more'),
-                      ),
-                    ),
-                ],
+                      );
+                      if (mounted) {
+                        ref.invalidate(_customerRequestsProvider(userId));
+                      }
+                    },
+                  ),
+                ),
+            ],
+            if (requests.hasError)
+              _ErrorBanner(
+                message: 'Service requests could not be loaded.',
+                onRetry: () =>
+                    ref.invalidate(_customerRequestsProvider(userId)),
               ),
-            ),
+            if (requests.isLoading && visibleOrders.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            if (!state.isLoading &&
+                !requests.isLoading &&
+                !requests.hasError &&
+                state.error == null &&
+                !state.hasMore &&
+                visibleOrders.isEmpty &&
+                visibleRequests.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 36),
+                child: Center(
+                  child: Text(
+                    _showHistory
+                        ? 'No completed or cancelled activity yet.'
+                        : 'No active orders or bookings.',
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: palette.textMuted),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -276,6 +274,7 @@ class _ActiveOrderHeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.abashyaka;
     final currentStep = switch (order.status) {
       OrderStatus.placed => 1,
       OrderStatus.accepted ||
@@ -289,13 +288,18 @@ class _ActiveOrderHeroCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFE6F9F1), Color(0xFFF8FAF9)],
+        gradient: LinearGradient(
+          colors: palette.isDark
+              ? [palette.accentSurface, palette.card]
+              : const [Color(0xFFE6F9F1), Color(0xFFF8FAF9)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFB8F2DC), width: 1.5),
+        border: Border.all(
+          color: palette.isDark ? palette.border : const Color(0xFFB8F2DC),
+          width: 1.5,
+        ),
         boxShadow: [
           BoxShadow(
             color: const Color(0xFF059669).withValues(alpha: 0.08),
@@ -354,25 +358,35 @@ class _ActiveOrderHeroCard extends StatelessWidget {
                           vertical: 3,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFDCFCE7),
+                          color: (palette.isDark
+                              ? palette.successSurface
+                              : const Color(0xFFDCFCE7)),
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFF86EFAC)),
+                          border: Border.all(
+                            color: (palette.isDark
+                                ? palette.border
+                                : const Color(0xFF86EFAC)),
+                          ),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.timer_outlined,
                               size: 12,
-                              color: Color(0xFF15803D),
+                              color: (palette.isDark
+                                  ? palette.success
+                                  : const Color(0xFF15803D)),
                             ),
                             const SizedBox(width: 4),
                             Text(
                               '~${order.etaMinutes} mins ETA',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
-                                color: Color(0xFF15803D),
+                                color: (palette.isDark
+                                    ? palette.success
+                                    : const Color(0xFF15803D)),
                               ),
                             ),
                           ],
@@ -389,19 +403,21 @@ class _ActiveOrderHeroCard extends StatelessWidget {
                         children: [
                           Text(
                             '${order.businessName} · Active',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
-                              color: Color(0xFF17352C),
+                              color: palette.textPrimary,
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             order.statusDisplay,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: Color(0xFF059669),
+                              color: palette.isDark
+                                  ? palette.accentSoft
+                                  : const Color(0xFF059669),
                             ),
                           ),
                         ],
@@ -489,6 +505,7 @@ class _StepItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.abashyaka;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -496,7 +513,7 @@ class _StepItem extends StatelessWidget {
           width: 18,
           height: 18,
           decoration: BoxDecoration(
-            color: isActive ? const Color(0xFF059669) : Colors.white,
+            color: isActive ? const Color(0xFF059669) : palette.cardElevated,
             shape: BoxShape.circle,
             border: Border.all(
               color: isActive
@@ -526,7 +543,7 @@ class _StepItem extends StatelessWidget {
             fontWeight: isCurrent
                 ? FontWeight.w800
                 : (isActive ? FontWeight.w600 : FontWeight.w500),
-            color: isActive ? const Color(0xFF17352C) : const Color(0xFF94A3B8),
+            color: isActive ? palette.textPrimary : palette.textMuted,
           ),
         ),
       ],
@@ -660,8 +677,10 @@ class _OrderCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final palette = context.abashyaka;
     final kind = switch (order.orderType) {
-      OrderType.foodDelivery => 'Food order',
+      OrderType.foodDelivery =>
+        order.platformVertical == 'retail' ? 'Shop order' : 'Food order',
       OrderType.platformOrder =>
         order.platformVertical == 'grocery'
             ? 'Grocery order'
@@ -677,14 +696,29 @@ class _OrderCard extends ConsumerWidget {
     final isCancelled =
         order.status == OrderStatus.cancelled ||
         order.status == OrderStatus.rejected;
+    final scheme = Theme.of(context).colorScheme;
+    final statusColor = isDelivered
+        ? palette.success
+        : isCancelled
+        ? scheme.onErrorContainer
+        : palette.isDark
+        ? palette.accentSoft
+        : AbashyakaColors.information;
+    final statusSurface = isDelivered
+        ? palette.successSurface
+        : isCancelled
+        ? scheme.errorContainer
+        : palette.isDark
+        ? palette.accentSurface
+        : AbashyakaColors.informationSurface;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 14),
       elevation: 0,
-      color: Colors.white,
+      color: palette.card,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: Color(0xFFE1EBE5)),
+        side: BorderSide(color: palette.border),
       ),
       child: InkWell(
         onTap: onTap,
@@ -723,18 +757,18 @@ class _OrderCard extends ConsumerWidget {
                           order.businessName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
-                            color: Color(0xFF17352C),
+                            color: palette.textPrimary,
                           ),
                         ),
                         const SizedBox(height: 3),
                         Text(
                           '$kind · ${order.createdAt.toLocal().toString().substring(0, 16)}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF64748B),
+                            color: palette.textMuted,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -749,18 +783,10 @@ class _OrderCard extends ConsumerWidget {
                       vertical: 3.5,
                     ),
                     decoration: BoxDecoration(
-                      color: isDelivered
-                          ? const Color(0xFFECFDF5)
-                          : isCancelled
-                          ? const Color(0xFFFEF2F2)
-                          : const Color(0xFFEFF6FF),
+                      color: statusSurface,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: isDelivered
-                            ? const Color(0xFFA7F3D0)
-                            : isCancelled
-                            ? const Color(0xFFFECACA)
-                            : const Color(0xFFBFDBFE),
+                        color: statusColor.withValues(alpha: 0.25),
                       ),
                     ),
                     child: Row(
@@ -773,11 +799,7 @@ class _OrderCard extends ConsumerWidget {
                               ? Icons.cancel_rounded
                               : Icons.timelapse_rounded,
                           size: 12,
-                          color: isDelivered
-                              ? const Color(0xFF059669)
-                              : isCancelled
-                              ? const Color(0xFFDC2626)
-                              : const Color(0xFF2563EB),
+                          color: statusColor,
                         ),
                         const SizedBox(width: 4),
                         Text(
@@ -785,11 +807,7 @@ class _OrderCard extends ConsumerWidget {
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: isDelivered
-                                ? const Color(0xFF059669)
-                                : isCancelled
-                                ? const Color(0xFFDC2626)
-                                : const Color(0xFF2563EB),
+                            color: statusColor,
                           ),
                         ),
                       ],
@@ -807,16 +825,16 @@ class _OrderCard extends ConsumerWidget {
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAF9),
+                    color: palette.cardElevated,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFEBEFED)),
+                    border: Border.all(color: palette.border),
                   ),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.shopping_bag_outlined,
                         size: 14,
-                        color: Color(0xFF64748B),
+                        color: palette.textMuted,
                       ),
                       const SizedBox(width: 6),
                       Expanded(
@@ -826,9 +844,9 @@ class _OrderCard extends ConsumerWidget {
                               .join(', '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF475569),
+                            color: palette.textSecondary,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -839,7 +857,7 @@ class _OrderCard extends ConsumerWidget {
               ],
 
               const SizedBox(height: 12),
-              const Divider(height: 1, color: Color(0xFFF1F5F9)),
+              Divider(height: 1, color: palette.border),
               const SizedBox(height: 10),
 
               // Bottom Row: Total Price & Quick Action Buttons
@@ -850,10 +868,10 @@ class _OrderCard extends ConsumerWidget {
                     children: [
                       Text(
                         '₹${order.grandTotal.toStringAsFixed(2)}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w800,
-                          color: Color(0xFF17352C),
+                          color: palette.textPrimary,
                         ),
                       ),
                       if (order.paymentMethod != null ||
@@ -865,7 +883,7 @@ class _OrderCard extends ConsumerWidget {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F9),
+                            color: palette.cardElevated,
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -873,10 +891,10 @@ class _OrderCard extends ConsumerWidget {
                                 (order.paymentStatus == 'paid'
                                     ? 'PAID'
                                     : 'COD'),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 9.5,
                               fontWeight: FontWeight.w700,
-                              color: Color(0xFF475569),
+                              color: palette.textSecondary,
                             ),
                           ),
                         ),
@@ -891,9 +909,9 @@ class _OrderCard extends ConsumerWidget {
                         OutlinedButton(
                           key: ValueKey('reorder_${order.id}'),
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFF059669),
+                            foregroundColor: palette.success,
                             side: const BorderSide(color: Color(0xFFB8F2DC)),
-                            backgroundColor: const Color(0xFFF0FDF4),
+                            backgroundColor: palette.successSurface,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8,
                               vertical: 2,
@@ -927,9 +945,9 @@ class _OrderCard extends ConsumerWidget {
                       OutlinedButton.icon(
                         key: ValueKey('view_bill_${order.id}'),
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFF059669),
-                          side: const BorderSide(color: Color(0xFFE1EBE5)),
-                          backgroundColor: Colors.white,
+                          foregroundColor: palette.success,
+                          side: BorderSide(color: palette.border),
+                          backgroundColor: palette.card,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
                             vertical: 2,
@@ -978,8 +996,8 @@ class _ReceiptModalSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
+      decoration: BoxDecoration(
+        color: context.abashyaka.card,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: EdgeInsets.fromLTRB(
@@ -998,7 +1016,7 @@ class _ReceiptModalSheet extends StatelessWidget {
               width: 40,
               height: 4,
               decoration: BoxDecoration(
-                color: const Color(0xFFCBD5E1),
+                color: context.abashyaka.border,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -1016,26 +1034,26 @@ class _ReceiptModalSheet extends StatelessWidget {
                     children: [
                       Text(
                         order.businessName,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
-                          color: Color(0xFF17352C),
+                          color: context.abashyaka.textPrimary,
                         ),
                       ),
                       const SizedBox(width: 6),
-                      const Icon(
+                      Icon(
                         Icons.verified_rounded,
                         size: 16,
-                        color: Color(0xFF2563EB),
+                        color: context.abashyaka.accent,
                       ),
                     ],
                   ),
                   const SizedBox(height: 3),
                   Text(
                     'Order #${order.id.length > 8 ? order.id.substring(0, 8).toUpperCase() : order.id.toUpperCase()}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
-                      color: Color(0xFF64748B),
+                      color: context.abashyaka.textSecondary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1047,16 +1065,18 @@ class _ReceiptModalSheet extends StatelessWidget {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFECFDF5),
+                  color: context.abashyaka.successSurface,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFA7F3D0)),
+                  border: Border.all(
+                    color: context.abashyaka.success.withValues(alpha: 0.25),
+                  ),
                 ),
                 child: Text(
                   order.statusDisplay.toUpperCase(),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFF059669),
+                    color: context.abashyaka.success,
                   ),
                 ),
               ),
@@ -1064,16 +1084,16 @@ class _ReceiptModalSheet extends StatelessWidget {
           ),
 
           const SizedBox(height: 16),
-          const Divider(color: Color(0xFFE2E8F0)),
+          Divider(color: context.abashyaka.border),
           const SizedBox(height: 12),
 
           // Itemized Table
           Text(
             'ITEMS BREAKDOWN (${order.items.length})',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w800,
-              color: Color(0xFF94A3B8),
+              color: context.abashyaka.textMuted,
               letterSpacing: 0.5,
             ),
           ),
@@ -1086,7 +1106,10 @@ class _ReceiptModalSheet extends StatelessWidget {
                 order.orderType == OrderType.tableReservation
                     ? 'Table reservation for ${order.tableGuests ?? 2} guests'
                     : 'Order package fulfillment',
-                style: const TextStyle(fontSize: 13, color: Color(0xFF334155)),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: context.abashyaka.textSecondary,
+                ),
               ),
             )
           else
@@ -1099,19 +1122,19 @@ class _ReceiptModalSheet extends StatelessWidget {
                     Expanded(
                       child: Text(
                         '${item.quantity}x ${item.name}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF1E293B),
+                          color: context.abashyaka.textPrimary,
                         ),
                       ),
                     ),
                     Text(
                       '₹${item.subtotal.toStringAsFixed(2)}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        color: Color(0xFF1E293B),
+                        color: context.abashyaka.textPrimary,
                       ),
                     ),
                   ],
@@ -1119,16 +1142,19 @@ class _ReceiptModalSheet extends StatelessWidget {
               ),
 
           const SizedBox(height: 12),
-          const Divider(color: Color(0xFFE2E8F0)),
+          Divider(color: context.abashyaka.border),
           const SizedBox(height: 10),
 
           // Total Calculation
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
+              Text(
                 'Item total',
-                style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: context.abashyaka.textSecondary,
+                ),
               ),
               Text(
                 '₹${order.itemTotal > 0 ? order.itemTotal.toStringAsFixed(2) : order.grandTotal.toStringAsFixed(2)}',
@@ -1143,18 +1169,21 @@ class _ReceiptModalSheet extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
+              Text(
                 'Delivery fee',
-                style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: context.abashyaka.textSecondary,
+                ),
               ),
               Text(
                 order.deliveryFee > 0
                     ? '₹${order.deliveryFee.toStringAsFixed(2)}'
                     : 'FREE',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF059669),
+                  color: context.abashyaka.success,
                 ),
               ),
             ],
@@ -1164,9 +1193,12 @@ class _ReceiptModalSheet extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
+                Text(
                   'Taxes & Charges',
-                  style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: context.abashyaka.textSecondary,
+                  ),
                 ),
                 Text(
                   '₹${order.tax.toStringAsFixed(2)}',
@@ -1179,26 +1211,26 @@ class _ReceiptModalSheet extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 8),
-          const Divider(color: Color(0xFFE2E8F0)),
+          Divider(color: context.abashyaka.border),
           const SizedBox(height: 8),
 
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
+              Text(
                 'Grand Total',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
-                  color: Color(0xFF17352C),
+                  color: context.abashyaka.textPrimary,
                 ),
               ),
               Text(
                 '₹${order.grandTotal.toStringAsFixed(2)}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w900,
-                  color: Color(0xFF059669),
+                  color: context.abashyaka.success,
                 ),
               ),
             ],
@@ -1208,24 +1240,24 @@ class _ReceiptModalSheet extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: const Color(0xFFF8FAF9),
+              color: context.abashyaka.cardElevated,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
+              border: Border.all(color: context.abashyaka.border),
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.payment_rounded,
                   size: 16,
-                  color: Color(0xFF059669),
+                  color: context.abashyaka.success,
                 ),
                 const SizedBox(width: 8),
                 Text(
                   'Payment: ${order.paymentMethod?.toUpperCase() ?? (order.paymentStatus == 'paid' ? 'PAID ONLINE' : 'CASH ON DELIVERY')}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: Color(0xFF334155),
+                    color: context.abashyaka.textSecondary,
                   ),
                 ),
               ],
@@ -1238,7 +1270,7 @@ class _ReceiptModalSheet extends StatelessWidget {
               Expanded(
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFF059669),
+                    foregroundColor: context.abashyaka.success,
                     side: const BorderSide(color: Color(0xFFB8F2DC)),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -1286,296 +1318,20 @@ class _ReceiptModalSheet extends StatelessWidget {
   }
 }
 
-class _FilterRow extends StatelessWidget {
-  const _FilterRow({
-    required this.label,
-    required this.values,
-    required this.selected,
-    required this.onSelected,
-  });
-  final String label;
-  final List<String> values;
-  final String selected;
-  final ValueChanged<String> onSelected;
-
-  @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    child: Row(
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: Text(
-            label,
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-              color: Color(0xFF17352C),
-            ),
-          ),
-        ),
-        for (final value in values)
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: ChoiceChip(
-              label: Text(
-                value,
-                style: TextStyle(
-                  fontWeight: selected == value
-                      ? FontWeight.w700
-                      : FontWeight.w500,
-                  fontSize: 12,
-                  color: selected == value
-                      ? Colors.white
-                      : const Color(0xFF17352C),
-                ),
-              ),
-              selected: selected == value,
-              selectedColor: const Color(0xFF059669),
-              backgroundColor: Colors.white,
-              side: BorderSide(
-                color: selected == value
-                    ? const Color(0xFF059669)
-                    : const Color(0xFFE1EBE5),
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              showCheckmark: false,
-              onSelected: (_) => onSelected(value),
-            ),
-          ),
-      ],
-    ),
-  );
-}
-
-/// Point 3: Engaging 2026 Empty Orders State with Discovery Recovery
-class _EmptyOrders extends ConsumerWidget {
-  const _EmptyOrders();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => Center(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              color: const Color(0xFFE6F9F1),
-              borderRadius: BorderRadius.circular(28),
-              border: Border.all(color: const Color(0xFFB8F2DC), width: 1.5),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF059669).withValues(alpha: 0.1),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: const Icon(
-              Icons.receipt_long_rounded,
-              size: 54,
-              color: Color(0xFF059669),
-            ),
-          ),
-          const SizedBox(height: 20),
-          const Text(
-            'No orders or bookings yet',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFF17352C),
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Your food deliveries, daily groceries, and appointments will appear here.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Color(0xFF64748B),
-              fontSize: 14,
-              height: 1.45,
-            ),
-          ),
-          const SizedBox(height: 28),
-
-          // Point 3: Discovery Recovery Buttons
-          _DiscoveryRecoveryCard(
-            icon: Icons.restaurant_rounded,
-            iconBg: const Color(0xFFFFEDD5),
-            iconColor: const Color(0xFFEA580C),
-            title: 'Explore Food & Meals',
-            subtitle: 'Order from trusted local kitchens',
-            onTap: () {
-              final location = ref.read(appLocationProvider);
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => PlatformCatalogScreen(
-                    vertical: 'food',
-                    city: location.cityName,
-                    locality: location.localityName,
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 12),
-          _DiscoveryRecoveryCard(
-            icon: Icons.local_grocery_store_rounded,
-            iconBg: const Color(0xFFDCFCE7),
-            iconColor: const Color(0xFF16A34A),
-            title: 'Browse Fresh Groceries',
-            subtitle: 'Daily essentials delivered in minutes',
-            onTap: () {
-              final location = ref.read(appLocationProvider);
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => PlatformCatalogScreen(
-                    vertical: 'grocery',
-                    city: location.cityName,
-                    locality: location.localityName,
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-class _DiscoveryRecoveryCard extends StatelessWidget {
-  final IconData icon;
-  final Color iconBg;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  const _DiscoveryRecoveryCard({
-    required this.icon,
-    required this.iconBg,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xFFE1EBE5)),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: iconColor, size: 22),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF17352C),
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF64748B),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(
-                Icons.arrow_forward_ios_rounded,
-                size: 14,
-                color: Color(0xFF94A3B8),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ErrorState extends StatelessWidget {
-  const _ErrorState({required this.message, required this.onRetry});
-  final String message;
-  final VoidCallback onRetry;
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.cloud_off_outlined,
-            size: 48,
-            color: Color(0xFFB45309),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Orders could not be loaded',
-            style: TextStyle(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 6),
-          Text(message, textAlign: TextAlign.center),
-          const SizedBox(height: 14),
-          FilledButton.icon(
-            onPressed: onRetry,
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF059669),
-            ),
-            icon: const Icon(Icons.refresh),
-            label: const Text('Try again'),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
 class _ErrorBanner extends StatelessWidget {
   const _ErrorBanner({required this.message, required this.onRetry});
   final String message;
   final VoidCallback onRetry;
   @override
   Widget build(BuildContext context) => Card(
-    color: const Color(0xFFFFF7E8),
+    color: Theme.of(context).colorScheme.errorContainer,
     margin: const EdgeInsets.only(bottom: 12),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(12),
-      side: const BorderSide(color: Color(0xFFFDE68A)),
+      side: BorderSide(color: context.abashyaka.border),
     ),
     child: ListTile(
+      textColor: Theme.of(context).colorScheme.onErrorContainer,
       title: const Text(
         'Could not refresh orders',
         style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),

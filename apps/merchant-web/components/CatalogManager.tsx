@@ -2,15 +2,18 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ProductItem, ServiceItem } from '../lib/types';
+import { CatalogPack, ProductItem, ProductWrite, ServiceItem } from '../lib/types';
 import { Plus, Search, Check, X, Package, Wrench, UploadCloud, Image as ImageIcon, Loader2, Pencil } from 'lucide-react';
-import { uploadMediaFile } from '../lib/api';
+import { uploadMerchantImage } from '../lib/api';
 
 interface CatalogManagerProps {
+  businessId: string;
+  allowPacks: boolean;
+  allowDietary: boolean;
   products: ProductItem[];
   services: ServiceItem[];
-  onAddProduct: (product: { name: string; description: string; price: number; stock_status: string; is_published: boolean; image_url?: string }) => void;
-  onUpdateProduct: (product: ProductItem, input: { name: string; description: string; price: number; stock_status: string; is_published: boolean; image_url?: string }) => void;
+  onAddProduct: (product: ProductWrite) => Promise<void>;
+  onUpdateProduct: (product: ProductItem, input: ProductWrite) => Promise<void>;
   onAddService: (service: { name: string; description: string; indicative_price_min: number; is_active: boolean }) => void;
   onUpdateService: (service: ServiceItem, input: { name: string; description: string; indicative_price_min: number; is_active: boolean }) => void;
   onToggleService: (service: ServiceItem) => void;
@@ -20,6 +23,9 @@ interface CatalogManagerProps {
 }
 
 export const CatalogManager: React.FC<CatalogManagerProps> = ({
+  businessId,
+  allowPacks,
+  allowDietary,
   products,
   services,
   onAddProduct,
@@ -36,6 +42,11 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
   const [isAddServiceOpen, setIsAddServiceOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductItem | null>(null);
+  const [packs, setPacks] = useState<CatalogPack[]>([]);
+  const [packsChanged, setPacksChanged] = useState(false);
+  const [finite, setFinite] = useState(false);
+  const [savingProduct, setSavingProduct] = useState(false);
+  const [productError, setProductError] = useState('');
   const [editingService, setEditingService] = useState<ServiceItem | null>(null);
 
   // New product form state
@@ -54,27 +65,50 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
 
   const filteredProducts = products.filter(
     (p) =>
-      p.name.toLowerCase().includes(searchQuery.toLowerCase())
+      [p.name, p.productCode, p.barcode].some(value => value?.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
   const filteredServices = services.filter((s) =>
     s.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const handleCreateProduct = (e: React.FormEvent) => {
+  const handleCreateProduct = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!newProductName || !newProductPrice) return;
-    const input = {
+    const form = new FormData(e.currentTarget);
+    const field = (name: string) => String(form.get(name) ?? '').trim();
+    const number = (name: string) => field(name) ? Number(field(name)) : null;
+    const input: ProductWrite = {
       name: newProductName,
       price: parseFloat(newProductPrice),
       stock_status: newProductStock,
-      is_published: editingProduct?.isPublished ?? true,
+      is_published: form.has('published'),
+      inventory_mode: finite ? 'finite' : 'untracked',
+      available_quantity: finite ? number('quantity') : null,
+      ...(field('unit') ? { unit_label: field('unit') } : {}),
+      mrp: number('mrp'),
+      gst_rate_bps: number('gst'),
+      barcode: field('barcode'),
+      grocery_category: field('grocery_category'),
+      ...(allowDietary ? { dietary_type: field('dietary_type') } : {}),
+      ...(packsChanged ? { packs, updated_at: editingProduct?.updatedAt } : {}),
       description: newProductDescription,
       image_url: uploadedImageUrl || editingProduct?.imageUrl,
     };
-    if (editingProduct) onUpdateProduct(editingProduct, input); else onAddProduct(input);
+    setProductError('');
+    setSavingProduct(true);
+    try {
+      if (editingProduct) await onUpdateProduct(editingProduct, input);
+      else await onAddProduct(input);
+    } catch (reason) {
+      setProductError(reason instanceof Error ? reason.message : 'Could not save the product.');
+      return;
+    } finally {
+      setSavingProduct(false);
+    }
     setEditingProduct(null);
     setNewProductName('');
+    setPacks([]); setPacksChanged(false); setFinite(false);
     setNewProductPrice('');
     setNewProductDescription('');
     setUploadedImageUrl('');
@@ -144,7 +178,11 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
 
           {activeTab === 'products' ? (
             <button
-              onClick={() => { setEditingProduct(null); setNewProductName(''); setNewProductPrice(''); setNewProductDescription(''); setUploadedImageUrl(''); setIsAddProductOpen(true); }}
+              onClick={() => {
+                setEditingProduct(null); setNewProductName(''); setNewProductPrice(''); setNewProductStock('in_stock');
+                setNewProductDescription(''); setUploadedImageUrl(''); setProductError(''); setUploadError(null);
+                setPacks([]); setPacksChanged(false); setFinite(false); setIsAddProductOpen(true);
+              }}
               className="flex items-center space-x-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-primary-dark transition-colors"
             >
               <Plus className="h-4 w-4" />
@@ -213,7 +251,7 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
                 >
                   {p.stockStatus === 'in_stock' ? 'Mark Out of Stock' : 'Mark In Stock'}
                 </button>
-                <button aria-label={`Edit ${p.name}`} onClick={() => { setEditingProduct(p); setNewProductName(p.name); setNewProductPrice(String(p.price)); setNewProductDescription(p.description); setNewProductStock(p.stockStatus); setUploadedImageUrl(p.imageUrl || ''); setIsAddProductOpen(true); }} className="ml-2 rounded-lg border border-borderMuted p-2 text-slateText-secondary hover:bg-blue-50 hover:text-primary"><Pencil size={14}/></button>
+                <button aria-label={`Edit ${p.name}`} onClick={() => { setEditingProduct(p); setPacks(p.packs ?? []); setPacksChanged(false); setFinite(p.inventoryMode === 'finite'); setNewProductName(p.name); setNewProductPrice(String(p.price)); setNewProductDescription(p.description); setNewProductStock(p.stockStatus); setUploadedImageUrl(p.imageUrl || ''); setIsAddProductOpen(true); }} className="ml-2 rounded-lg border border-borderMuted p-2 text-slateText-secondary hover:bg-blue-50 hover:text-primary"><Pencil size={14}/></button>
                 <button onClick={() => onDeleteProduct(p)} className="ml-2 rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50">Delete</button>
               </div>
             </div>
@@ -263,7 +301,7 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
       {/* Modal: Add Product */}
       {isAddProductOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-borderMuted bg-surface p-6 shadow-2xl">
+          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl border border-borderMuted bg-surface p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-borderMuted pb-3">
               <h3 className="text-sm font-bold text-slateText-main">{editingProduct ? 'Edit product' : 'Add Product to Store Catalog'}</h3>
               <button
@@ -275,6 +313,7 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
             </div>
 
             <form onSubmit={handleCreateProduct} className="mt-4 space-y-4">
+              {productError && <p role="alert" className="text-sm text-red-700">{productError}</p>}
               <div>
                 <label className="text-xs font-bold text-slateText-main">Product Title</label>
                 <input
@@ -289,11 +328,11 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-slateText-main">MRP Price (₹)</label>
+                  <label className="text-xs font-bold text-slateText-main">Selling price (₹)</label>
                   <input
                     type="number"
                     required
-                    placeholder="250"
+                    min={0} step="0.01" placeholder="250"
                     value={newProductPrice}
                     onChange={(e) => setNewProductPrice(e.target.value)}
                     className="mt-1 w-full rounded-xl border border-borderMuted bg-background px-3.5 py-2 text-xs text-slateText-main focus:border-primary focus:outline-none"
@@ -308,6 +347,7 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
                   >
                     <option value="in_stock">In stock</option>
                     <option value="out_of_stock">Out of stock</option>
+                    <option value="limited">Limited</option>
                     <option value="unknown">Not specified</option>
                   </select>
                 </div>
@@ -324,7 +364,46 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
                 />
               </div>
 
-              {/* MinIO Object Storage Photo Upload (Option 4) */}
+              {editingProduct?.productCode && <p className="text-xs text-slateText-secondary">Product code · {editingProduct.productCode}</p>}
+              <div className="grid gap-3 sm:grid-cols-2 [&_label]:text-xs [&_input:not([type=checkbox])]:block [&_input:not([type=checkbox])]:w-full [&_input:not([type=checkbox])]:rounded-lg [&_input:not([type=checkbox])]:border [&_input:not([type=checkbox])]:p-2">
+                <label>Unit<input name="unit" defaultValue={editingProduct?.unitLabel} maxLength={40} /></label>
+                <label>MRP (₹)<input name="mrp" type="number" min={0} step="0.01" defaultValue={editingProduct?.mrp} /></label>
+                <label>GST rate (basis points)<input name="gst" type="number" min={0} max={10000} defaultValue={editingProduct?.gstRateBps} /></label>
+                <label>Barcode<input name="barcode" defaultValue={editingProduct?.barcode} /></label>
+                <label>Grocery category<input name="grocery_category" defaultValue={editingProduct?.groceryCategory} /></label>
+                {allowDietary && <label>Dietary type <select name="dietary_type" defaultValue={editingProduct?.dietaryType ?? ''}>
+                  <option value="">Unspecified</option><option value="veg">Vegetarian</option>
+                  <option value="non_veg">Non-vegetarian</option><option value="egg">Egg</option><option value="vegan">Vegan</option>
+                </select></label>}
+                <label><input type="checkbox" checked={finite} onChange={(event) => setFinite(event.target.checked)} /> Track stock quantity</label>
+                {finite && <label>Available quantity<input name="quantity" type="number" min={0} max={1000000} required defaultValue={editingProduct?.availableQuantity ?? 0} /></label>}
+                <label><input type="checkbox" name="published" defaultChecked={editingProduct?.isPublished ?? true} /> Published</label>
+              </div>
+              {(allowPacks || packs.length > 0) && (
+                <fieldset className="space-y-2 rounded-xl border border-borderMuted p-3 text-xs">
+                  <legend className="font-semibold">Pack sizes</legend>
+                  {packs.map((pack, index) => {
+                    const update = (change: Partial<CatalogPack>) => {
+                      setPacksChanged(true);
+                      setPacks(items => items.map((item, i) => i === index ? { ...item, ...change } : item));
+                    };
+                    return <div key={pack.id ?? index} className="grid grid-cols-2 gap-2 [&_input]:block [&_input]:w-full [&_input]:rounded [&_input]:border [&_input]:p-1">
+                      <label>Pack size<input required maxLength={40} value={pack.unit_label} onChange={event => update({ unit_label: event.target.value })} /></label>
+                      <label>Pack price (₹)<input type="number" required min={0.01} step="0.01" value={pack.price} onChange={event => update({ price: Number(event.target.value) })} /></label>
+                      <label>Pack MRP (₹)<input type="number" min={0} step="0.01" value={pack.mrp ?? ''} onChange={event => update({ mrp: event.target.value ? Number(event.target.value) : null })} /></label>
+                      <label>Available packs<input type="number" min={0} max={1000000} value={pack.available_quantity ?? ''} onChange={event => update({ available_quantity: event.target.value ? Number(event.target.value) : null })} /></label>
+                      <label>Stock status<select value={pack.stock_status} onChange={event => update({ stock_status: event.target.value })}>
+                        <option value="in_stock">In stock</option><option value="out_of_stock">Out of stock</option><option value="limited">Limited</option><option value="unknown">Not specified</option>
+                      </select></label>
+                      <button type="button" className="text-rose-700" onClick={() => { setPacksChanged(true); setPacks(items => items.filter((_, i) => i !== index)); }}>Remove pack</button>
+                    </div>;
+                  })}
+                  <button type="button" disabled={packs.length >= 12} className="font-semibold text-primary" onClick={() => {
+                    setPacksChanged(true); setPacks(items => [...items, { unit_label: '', price: 0, stock_status: 'in_stock' }]);
+                  }}>Add a pack size</button>
+                </fieldset>
+              )}
+              {/* Product photo */}
               <div>
                 <label className="text-xs font-bold text-slateText-main">Product Photo (Direct MinIO Upload)</label>
                 <div className="mt-1.5 flex items-center gap-3">
@@ -359,7 +438,7 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
                           setIsUploadingImage(true);
                           setUploadError(null);
                           try {
-                            const res = await uploadMediaFile(file, 'product');
+                            const res = await uploadMerchantImage(businessId, 'product-image', file);
                             setUploadedImageUrl(res.url);
                           } catch (err: any) {
                             setUploadError(err.message || 'Upload failed');
@@ -394,9 +473,10 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
                 </button>
                 <button
                   type="submit"
+                  disabled={savingProduct || isUploadingImage}
                   className="rounded-xl bg-primary px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-primary-dark"
                 >
-                  {editingProduct ? 'Save product changes' : 'Publish to Store'}
+                  {editingProduct ? 'Save product changes' : 'Save product'}
                 </button>
               </div>
             </form>
@@ -407,7 +487,7 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
       {/* Modal: Add Service */}
       {isAddServiceOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-borderMuted bg-surface p-6 shadow-2xl">
+          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl border border-borderMuted bg-surface p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-borderMuted pb-3">
               <h3 className="text-sm font-bold text-slateText-main">{editingService ? 'Edit service' : 'Create Service Package'}</h3>
               <button

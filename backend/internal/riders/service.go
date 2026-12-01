@@ -305,7 +305,13 @@ func (s *Service) AdminList(w http.ResponseWriter, r *http.Request, _ string) {
 		fail(w, 400, "Invalid rider status filter.")
 		return
 	}
-	rows, err := queryMaps(r.Context(), s.db, `SELECT p.id,p.rider_code,p.user_id,p.display_name,p.vehicle_type,p.vehicle_details,p.address,p.onboarding_source,COALESCE(fe.executive_code,'') AS field_executive_code,COALESCE(fe.display_name,'') AS field_executive_name,p.status,p.review_notes,p.submitted_at,p.approved_at,p.created_at,u.phone_e164,COALESCE(ra.is_online AND ra.lease_expires_at > now(), false) AS is_online,ra.lease_expires_at AS availability_expires_at,ra.last_heartbeat_at FROM rider_profiles p JOIN users u ON u.id=p.user_id LEFT JOIN field_executives fe ON fe.id=p.field_executive_id LEFT JOIN rider_availability_sessions ra ON ra.rider_user_id=p.user_id WHERE ($1='' OR p.status=$1) ORDER BY p.updated_at DESC LIMIT 200`, status)
+	online := r.URL.Query().Get("online")
+	if online != "" && !oneOf(online, "true", "false") {
+		fail(w, 400, "Invalid online filter.")
+		return
+	}
+	rows, err := queryMaps(r.Context(), s.db, `SELECT p.id,p.rider_code,p.user_id,p.display_name,p.vehicle_type,p.vehicle_details,p.address,p.onboarding_source,COALESCE(fe.executive_code,'') AS field_executive_code,COALESCE(fe.display_name,'') AS field_executive_name,p.status,p.review_notes,p.submitted_at,p.approved_at,p.created_at,u.phone_e164,COALESCE(ra.is_online AND ra.lease_expires_at > now(), false) AS is_online,ra.lease_expires_at AS availability_expires_at,ra.last_heartbeat_at FROM rider_profiles p JOIN users u ON u.id=p.user_id LEFT JOIN field_executives fe ON fe.id=p.field_executive_id LEFT JOIN rider_availability_sessions ra ON ra.rider_user_id=p.user_id WHERE ($1='' OR p.status=$1)
+		AND (NOT $2::boolean OR (ra.is_online AND ra.lease_expires_at > now())) ORDER BY p.updated_at DESC LIMIT 200`, status, online == "true")
 	if err != nil {
 		fail(w, 500, "Unable to list rider applications.")
 		return

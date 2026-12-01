@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { ShieldCheck, RefreshCw, LogOut } from 'lucide-react';
+import { AdminRecordSearch, type AdminSearchRecord } from '@/components/AdminRecordSearch';
 
 interface AdminHeaderProps {
   compactOnNarrow?: boolean;
@@ -12,6 +13,7 @@ interface AdminHeaderProps {
   isRefreshing: boolean;
   onRefresh: () => void;
   onSignOut: () => void;
+  onSelectRecord: (record: AdminSearchRecord) => void;
 }
 
 export const AdminHeader: React.FC<AdminHeaderProps> = ({
@@ -23,9 +25,10 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
   isRefreshing,
   onRefresh,
   onSignOut,
+  onSelectRecord,
 }) => {
   return (
-    <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-[#E4E7EC] bg-white/95 px-6 backdrop-blur-sm shadow-xs">
+    <header className="sticky top-0 z-30 flex min-h-16 w-full flex-wrap items-center justify-between gap-2 border-b border-[#E4E7EC] bg-white/95 px-3 py-2 backdrop-blur-sm shadow-xs sm:px-6">
       {/* Left: Branding & System Status */}
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-2.5">
@@ -51,6 +54,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
 
       {/* Center/Right: Interactive Filters & Admin Identity */}
       <div className="flex items-center gap-3">
+        <AdminRecordSearch onSelect={onSelectRecord} />
         {/* City Filter Switcher */}
         <div className={`${compactOnNarrow ? 'hidden sm:flex' : 'flex'} items-center rounded-lg border border-[#E4E7EC] bg-[#F7F8FA] p-0.5 text-xs font-medium`}>
           {['All Cities', 'Cuttack', 'Jajpur'].map((city) => (

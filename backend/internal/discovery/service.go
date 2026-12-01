@@ -88,25 +88,26 @@ type BusinessHour struct {
 }
 
 type Product struct {
-	ID                 string   `json:"id"`
-	BusinessID         string   `json:"business_id"`
-	Name               string   `json:"name"`
-	Description        string   `json:"description,omitempty"`
-	Price              *float64 `json:"price,omitempty"`
-	Currency           string   `json:"currency"`
-	StockStatus        string   `json:"stock_status"`
-	InventoryMode      string   `json:"inventory_mode"`
-	AvailableQuantity  *int     `json:"available_quantity,omitempty"`
-	UnitLabel          string   `json:"unit_label,omitempty"`
-	MRP                *float64 `json:"mrp,omitempty"`
-	GSTRateBPS         *int     `json:"gst_rate_bps,omitempty"`
-	Barcode            string   `json:"barcode,omitempty"`
-	GroceryCategory    string   `json:"grocery_category,omitempty"`
-	IsPublished        bool     `json:"is_published"`
-	ImageURL           string   `json:"image_url,omitempty"`
-	DietaryType        string   `json:"dietary_type,omitempty"`
-	FoodCategory       string   `json:"food_category,omitempty"`
-	PreparationTimeMin int      `json:"preparation_time_min,omitempty"`
+	Packs              json.RawMessage `json:"packs,omitempty"`
+	ID                 string          `json:"id"`
+	BusinessID         string          `json:"business_id"`
+	Name               string          `json:"name"`
+	Description        string          `json:"description,omitempty"`
+	Price              *float64        `json:"price,omitempty"`
+	Currency           string          `json:"currency"`
+	StockStatus        string          `json:"stock_status"`
+	InventoryMode      string          `json:"inventory_mode"`
+	AvailableQuantity  *int            `json:"available_quantity,omitempty"`
+	UnitLabel          string          `json:"unit_label,omitempty"`
+	MRP                *float64        `json:"mrp,omitempty"`
+	GSTRateBPS         *int            `json:"gst_rate_bps,omitempty"`
+	Barcode            string          `json:"barcode,omitempty"`
+	GroceryCategory    string          `json:"grocery_category,omitempty"`
+	IsPublished        bool            `json:"is_published"`
+	ImageURL           string          `json:"image_url,omitempty"`
+	DietaryType        string          `json:"dietary_type,omitempty"`
+	FoodCategory       string          `json:"food_category,omitempty"`
+	PreparationTimeMin int             `json:"preparation_time_min,omitempty"`
 }
 
 type Offer struct {
@@ -280,8 +281,13 @@ func (s *Service) SearchBusinesses(w http.ResponseWriter, r *http.Request) {
 	}
 	categorySlug := strings.TrimSpace(r.URL.Query().Get("category_slug"))
 	city := strings.TrimSpace(r.URL.Query().Get("city"))
+	locality := strings.TrimSpace(r.URL.Query().Get("locality"))
 	if len(city) > 120 {
 		writeError(w, 400, "VALIDATION_ERROR", "City is too long.")
+		return
+	}
+	if len(locality) > 120 || (locality != "" && city == "") {
+		writeError(w, 400, "VALIDATION_ERROR", "A locality search requires its city.")
 		return
 	}
 	openNow := r.URL.Query().Get("open_now") == "true"
@@ -320,6 +326,11 @@ func (s *Service) SearchBusinesses(w http.ResponseWriter, r *http.Request) {
 		args = append(args, city)
 		argIdx++
 	}
+	if locality != "" {
+		where = append(where, fmt.Sprintf("lower(btrim(b.locality)) = lower($%d)", argIdx))
+		args = append(args, locality)
+		argIdx++
+	}
 	if q != "" {
 		where = append(where, fmt.Sprintf("(b.name ILIKE $%d OR b.description ILIKE $%d)", argIdx, argIdx))
 		args = append(args, "%"+q+"%")
@@ -335,8 +346,8 @@ func (s *Service) SearchBusinesses(w http.ResponseWriter, r *http.Request) {
 		argIdx += 3
 	}
 	if categorySlug != "" {
-		where = append(where, fmt.Sprintf("b.category_slug = $%d", argIdx))
-		args = append(args, categorySlug)
+		where = append(where, fmt.Sprintf("b.category_slug = ANY($%d::text[])", argIdx))
+		args = append(args, businessCategorySlugs(categorySlug))
 		argIdx++
 	}
 	if openNow {
@@ -574,10 +585,10 @@ func (s *Service) ListProducts(w http.ResponseWriter, r *http.Request) {
 	query := `
 		SELECT p.id, p.business_id, p.name, p.description, p.price, p.currency, p.stock_status, p.inventory_mode, p.available_quantity, p.is_published, p.image_url, p.updated_at,
 		       COALESCE(p.dietary_type, ''), COALESCE(p.food_category, ''), COALESCE(p.preparation_time_min, 20),
-		       COALESCE(p.unit_label, ''), p.mrp, COALESCE(p.barcode, ''), COALESCE(p.grocery_category, '')
+		       COALESCE(p.unit_label, ''), p.mrp, COALESCE(p.barcode, ''), COALESCE(p.grocery_category, ''), ` + publicProductPacks + `
 		FROM products p
 		JOIN businesses b ON b.id = p.business_id
-		WHERE p.business_id = $1 AND p.is_published = true AND b.status = 'approved'` + syntheticSQL + `
+		WHERE p.business_id = $1 AND p.is_published = true AND p.pack_parent_id IS NULL AND b.status = 'approved'` + syntheticSQL + `
 		ORDER BY p.updated_at DESC
 	`
 	rows, err := s.db.QueryxContext(r.Context(), query, id)
@@ -600,7 +611,7 @@ func (s *Service) ListProducts(w http.ResponseWriter, r *http.Request) {
 		if err := rows.Scan(&p.ID, &p.BusinessID, &p.Name, &desc, &price, &p.Currency,
 			&p.StockStatus, &p.InventoryMode, &available, &p.IsPublished, &image, &updated,
 			&dietary, &foodCategory, &prepTime,
-			&unitLabel, &mrp, &barcode, &groceryCategory); err != nil {
+			&unitLabel, &mrp, &barcode, &groceryCategory, &p.Packs); err != nil {
 			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to read products.")
 			return
 		}
@@ -741,6 +752,11 @@ func (s *Service) ListCityOffers(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "City must be Cuttack or Jajpur.")
 		return
 	}
+	locality := strings.TrimSpace(r.URL.Query().Get("locality"))
+	if len(locality) > 120 {
+		writeError(w, 400, "VALIDATION_ERROR", "Locality is too long.")
+		return
+	}
 	limit, _ := parsePagination(r)
 	now := time.Now()
 	syntheticSQL := ""
@@ -754,13 +770,14 @@ func (s *Service) ListCityOffers(w http.ResponseWriter, r *http.Request) {
 		FROM offers o
 		JOIN businesses b ON b.id = o.business_id
 		WHERE lower(b.city) = lower($1)
+          AND ($4='' OR lower(btrim(b.locality))=lower($4))
 		  AND b.status = 'approved'` + syntheticSQL + `
 		  AND o.status = 'published'
 		  AND o.starts_at <= $2 AND o.ends_at >= $2
 		ORDER BY o.starts_at DESC, o.created_at DESC
 		LIMIT $3
 	`
-	rows, err := s.db.QueryxContext(r.Context(), query, city, now, limit)
+	rows, err := s.db.QueryxContext(r.Context(), query, city, now, limit, locality)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to load current offers.")
 		return
@@ -814,6 +831,11 @@ func (s *Service) ListNewCatalogItems(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "City must be Cuttack or Jajpur.")
 		return
 	}
+	locality := strings.TrimSpace(r.URL.Query().Get("locality"))
+	if len(locality) > 120 {
+		writeError(w, 400, "VALIDATION_ERROR", "Locality is too long.")
+		return
+	}
 	kind := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("type")))
 	if kind == "" {
 		kind = "all"
@@ -857,8 +879,9 @@ func (s *Service) ListNewCatalogItems(w http.ResponseWriter, r *http.Request) {
 			FROM products p
 			JOIN businesses b ON b.id = p.business_id
 			LEFT JOIN categories c ON c.slug = b.category_slug
-			WHERE lower(b.city) = lower($1) AND b.status = 'approved'` + syntheticSQL + `
-			  AND p.is_published = true AND p.stock_status <> 'out_of_stock'
+			WHERE lower(b.city) = lower($1) AND ($5='' OR lower(btrim(b.locality))=lower($5)) AND b.status = 'approved'` + syntheticSQL + `
+			  AND p.is_published = true AND p.pack_parent_id IS NULL
+			  AND (p.has_packs OR p.stock_status <> 'out_of_stock')
 			  AND p.published_at IS NOT NULL AND $2 IN ('all', 'products')
 			UNION ALL
 			SELECT s.id AS item_id, 'service'::text AS item_type, b.id AS business_id,
@@ -869,12 +892,12 @@ func (s *Service) ListNewCatalogItems(w http.ResponseWriter, r *http.Request) {
 			FROM services s
 			JOIN businesses b ON b.id = s.business_id
 			LEFT JOIN categories c ON c.slug = b.category_slug
-			WHERE lower(b.city) = lower($1) AND b.status = 'approved'` + syntheticSQL + `
+			WHERE lower(b.city) = lower($1) AND ($5='' OR lower(btrim(b.locality))=lower($5)) AND b.status = 'approved'` + syntheticSQL + `
 			  AND s.is_active = true AND s.activated_at IS NOT NULL AND $2 IN ('all', 'services')
 		) catalog
 		ORDER BY published_at DESC, item_id DESC
 		LIMIT $3 OFFSET $4`
-	rows, err := s.db.QueryxContext(r.Context(), query, city, kind, limit+1, offset)
+	rows, err := s.db.QueryxContext(r.Context(), query, city, kind, limit+1, offset, locality)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to load new local products and services.")
 		return
@@ -977,12 +1000,12 @@ func (s *Service) Nearby(w http.ResponseWriter, r *http.Request) {
 		WHERE b.status = 'approved'` + syntheticSQL + `
 		  AND lower(b.city) IN ('cuttack','jajpur')
 		  AND ($5::text = '' OR lower(b.city) = lower($5))
-		  AND ($6::text = '' OR b.category_slug = $6)
+		  AND (COALESCE(cardinality($6::text[]), 0) = 0 OR b.category_slug = ANY($6::text[]))
 		  AND ST_DWithin(b.location, ST_SetSRID(ST_MakePoint($1, $2)::geography, 4326), $3)
 		ORDER BY distance_m ASC, b.name ASC
 		LIMIT $4
 	`
-	rows, err := s.db.QueryxContext(r.Context(), query, lng, lat, radiusM, limit, city, category)
+	rows, err := s.db.QueryxContext(r.Context(), query, lng, lat, radiusM, limit, city, businessCategorySlugs(category))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to load nearby businesses.")
 		return

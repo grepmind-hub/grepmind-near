@@ -17,6 +17,7 @@ type DeliveryException = { id: string; job_id: string; exception_type: string; r
 type RecoveryCase = { id:string; job_id:string; order_id:string; reference_code:string; assignment_id:string|null; rider_user_id:string|null; rider_name:string; incident_type:string; state:string; reason:string; opened_at:string; locality:string; district:string; execution_state:string; order_status:string; assignment_active:boolean; custody_transferred:boolean; partner_confirmed_no_handover:boolean; inventory_disposition:string; return_received_at:string|null; return_finalized_at:string|null; business_name:string };
 type RecoveryEvent = { id:string; actor_type:string; actor_name:string; event_type:string; reason:string; created_at:string };
 type OperationsAlert = { id:string; alert_type:string; severity:string; occurred_at:string; age_seconds:number; job_id:string; order_id:string; reference_code:string; locality:string; district:string; partner:string; assignment_id:string; custody_active:boolean; condition_state:string; recommended_action:string };
+const leaseTime = new Intl.DateTimeFormat('en-IN', { timeStyle: 'medium', timeZone: 'Asia/Kolkata' });
 
 export function DispatchBoardView() {
   const [jobs, setJobs] = useState<DispatchJob[]>([]);
@@ -46,6 +47,8 @@ export function DispatchBoardView() {
   const [alertsError, setAlertsError] = useState<string | null>(null);
   const [alertSeverity, setAlertSeverity] = useState('all');
   const [alertSearch, setAlertSearch] = useState('');
+  const filteredAlerts = alerts.filter((alert) => (alertSeverity === 'all' || alert.severity === alertSeverity) &&
+    [alert.reference_code, alert.partner, alert.locality, alert.district, alert.alert_type].some((value) => value?.toLowerCase().includes(alertSearch.trim().toLowerCase())));
 
   function reviewAlert(alert: OperationsAlert) {
     setSearch(alert.reference_code);
@@ -108,7 +111,14 @@ export function DispatchBoardView() {
       setRecoveryError(err?.response?.status === 409 ? 'Recovery state changed or custody is active. Refresh the queue and review the latest evidence.' : 'Recovery action was rejected. No successful change was confirmed.');
     } finally { setBusy(null); }
   }
-  useEffect(() => { void refresh(); const timer = setInterval(() => void refresh(), 15000); return () => clearInterval(timer); }, [refresh]);
+  useEffect(() => {
+    const initial = window.setTimeout(() => void refresh(), 0);
+    const timer = window.setInterval(() => void refresh(), 15000);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(timer);
+    };
+  }, [refresh]);
 
   async function loadRiders(jobId: string) {
     setBusy(jobId);
@@ -180,11 +190,17 @@ export function DispatchBoardView() {
     {disabled && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900"><b>Dispatch is disabled in this environment.</b><p className="mt-1">The API feature gate is off. No delivery jobs are being offered to riders.</p></div>}
     <section className="space-y-3" aria-labelledby="delivery-alerts-title">
       <div className="flex flex-wrap items-end justify-between gap-2"><div><p className="text-xs font-bold uppercase tracking-wider text-rose-700">Needs attention</p><h2 id="delivery-alerts-title" className="mt-1 text-xl font-bold text-[#172033]">Operational alerts</h2><p className="text-sm text-slate-600">Derived from persisted delivery and recovery state. Alerts require review and are never auto-resolved.</p></div><button onClick={() => void refresh()} className="min-h-10 rounded-lg border bg-white px-3 text-sm font-semibold">Refresh alerts</button></div>
-      <div className="grid gap-2 sm:grid-cols-[180px_1fr]"><label className="text-xs font-semibold text-slate-600">Severity<select value={alertSeverity} onChange={event=>setAlertSeverity(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border bg-white px-3 text-sm"><option value="all">All severities</option><option value="critical">Critical</option><option value="high">High</option></select></label><label className="text-xs font-semibold text-slate-600">Find by order, partner or locality<input value={alertSearch} onChange={event=>setAlertSearch(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border bg-white px-3 text-sm" /></label></div>
+      <div className="grid gap-2 sm:grid-cols-[180px_1fr]"><label className="text-xs font-semibold text-slate-600">Severity<select value={alertSeverity} onChange={event=>setAlertSeverity(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border bg-white px-3 text-sm"><option value="all">All severities</option><option value="critical">Critical</option><option value="high">High</option></select></label><label className="text-xs font-semibold text-slate-600">Find by order, partner, locality or rider<input value={alertSearch} onChange={event=>setAlertSearch(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border bg-white px-3 text-sm" /></label></div>
       {alertsError && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{alertsError}</div>}
       {!alertsError && loading && <div className="rounded-xl border bg-white p-4 text-sm text-slate-500">Loading operational alerts…</div>}
-      {!alertsError && !loading && alerts.filter(alert=>(alertSeverity==='all'||alert.severity===alertSeverity)&&[alert.reference_code,alert.partner,alert.locality,alert.district,alert.alert_type].some(value=>value.toLowerCase().includes(alertSearch.trim().toLowerCase()))).length === 0 && <div className="rounded-xl border border-dashed bg-white p-5 text-sm text-slate-500">{alerts.length ? 'No alerts match these filters.' : 'No unresolved delivery alerts.'}</div>}
-      {!alertsError && alerts.filter(alert=>(alertSeverity==='all'||alert.severity===alertSeverity)&&[alert.reference_code,alert.partner,alert.locality,alert.district,alert.alert_type].some(value=>value.toLowerCase().includes(alertSearch.trim().toLowerCase()))).map((alert) => <article key={alert.id} className={`rounded-xl border bg-white p-4 ${alert.severity === 'critical' ? 'border-rose-300' : 'border-amber-200'}`} data-alert-id={alert.id}>
+      {!alertsError && !loading && filteredAlerts.length === 0 && <div className="rounded-xl border border-dashed bg-white p-5 text-sm text-slate-500">{alerts.length ? 'No alerts match these filters.' : 'No unresolved delivery alerts.'}</div>}
+      {!alertsError && filteredAlerts.map((alert) => alert.alert_type === 'availability_lease_expiring'
+        ? <article key={alert.id} data-alert-id={alert.id} className="rounded-xl border border-amber-200 bg-white p-4">
+          <p className="text-xs font-bold uppercase text-amber-800">Rider availability lease expiring</p>
+          <h3 className="mt-1 font-semibold">{alert.reference_code} · {alert.partner}</h3>
+          <p className="text-sm text-slate-600">Expires at <time>{leaseTime.format(new Date(alert.occurred_at))} IST</time>. {alert.recommended_action}.</p>
+        </article>
+        : <article key={alert.id} className={`rounded-xl border bg-white p-4 ${alert.severity === 'critical' ? 'border-rose-300' : 'border-amber-200'}`} data-alert-id={alert.id}>
         <div className="flex flex-wrap justify-between gap-2"><div><p className={`text-xs font-bold uppercase ${alert.severity === 'critical' ? 'text-rose-700' : 'text-amber-800'}`}>{alert.severity} · {alert.alert_type.replaceAll('_',' ')}</p><h3 className="mt-1 font-semibold">{alert.reference_code} · {alert.partner}</h3><p className="text-sm text-slate-600">{alert.locality}, {alert.district} · {alert.condition_state.replaceAll('_',' ')}</p></div><span className="text-sm font-semibold text-slate-700">{Math.floor(alert.age_seconds / 60)} min open</span></div>
         <dl className="mt-3 grid gap-2 rounded-lg bg-slate-50 p-3 text-xs sm:grid-cols-2"><div><dt className="text-slate-500">Order / job</dt><dd className="break-all font-mono">{alert.order_id} · {alert.job_id}</dd></div><div><dt className="text-slate-500">Assignment / custody</dt><dd className="break-all font-mono">{alert.assignment_id || 'None'} · {alert.custody_active ? 'active custody' : 'not transferred'}</dd></div><div className="sm:col-span-2"><dt className="text-slate-500">Recommended review</dt><dd>{alert.recommended_action}</dd></div></dl>
         <button type="button" onClick={() => reviewAlert(alert)} className="mt-3 min-h-10 rounded-lg border border-[#2457D6] bg-white px-3 text-sm font-semibold text-[#2457D6]">Review delivery record</button>

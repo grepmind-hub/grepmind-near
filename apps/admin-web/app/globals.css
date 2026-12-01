@@ -7,6 +7,39 @@
 }
 
 @media print {
+  body:has(.field-performance) :not(:has(.field-performance)):not(.field-performance):not(.field-performance *) {
+    display: none !important;
+  }
+
+  body:has(.field-performance) :has(.field-performance) {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .field-performance .field-performance-controls {
+    display: none !important;
+  }
+
+  .merchant-application-dialog .document-preview-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .merchant-application-dialog .document-preview-frame {
+    width: 100% !important;
+    max-width: none !important;
+    aspect-ratio: auto !important;
+  }
+
+  .merchant-application-dialog .document-preview-frame img {
+    position: static;
+    width: 100% !important;
+    max-height: 55mm !important;
+    translate: none !important;
+    rotate: none !important;
+  }
+
   body:has(.merchant-application-dialog[open]) > :not(.merchant-application-dialog) {
     display: none !important;
   }

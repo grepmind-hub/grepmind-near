@@ -224,12 +224,12 @@ class _CustomerAddressesScreenState extends State<CustomerAddressesScreen> {
               itemBuilder: (context, index) {
                 final address = _addresses[index];
                 return Card(
-                  color: Colors.white,
+                  color: palette.card,
                   margin: const EdgeInsets.only(bottom: 12),
                   elevation: 0,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(18),
-                    side: const BorderSide(color: AppTheme.brandBorder),
+                    side: BorderSide(color: palette.border),
                   ),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(18),
@@ -253,9 +253,9 @@ class _CustomerAddressesScreenState extends State<CustomerAddressesScreen> {
                               Expanded(
                                 child: Text(
                                   address.label,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontWeight: FontWeight.w700,
-                                    color: AppTheme.brandText,
+                                    color: palette.textPrimary,
                                   ),
                                 ),
                               ),
@@ -266,18 +266,18 @@ class _CustomerAddressesScreenState extends State<CustomerAddressesScreen> {
                                     vertical: 3,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFE8F5E9),
+                                    color: palette.successSurface,
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                      color: AppTheme.emerald.withValues(
+                                      color: palette.success.withValues(
                                         alpha: 0.25,
                                       ),
                                     ),
                                   ),
-                                  child: const Text(
+                                  child: Text(
                                     'Default',
                                     style: TextStyle(
-                                      color: AppTheme.emeraldDark,
+                                      color: palette.success,
                                       fontWeight: FontWeight.w700,
                                       fontSize: 11,
                                     ),
@@ -288,24 +288,24 @@ class _CustomerAddressesScreenState extends State<CustomerAddressesScreen> {
                           const SizedBox(height: 8),
                           Text(
                             address.recipientName,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontWeight: FontWeight.w600,
-                              color: AppTheme.brandText,
+                              color: palette.textPrimary,
                             ),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             address.formatted,
-                            style: const TextStyle(
-                              color: AppTheme.brandTextMuted,
+                            style: TextStyle(
+                              color: palette.textSecondary,
                               fontSize: 13,
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             address.contactPhone,
-                            style: const TextStyle(
-                              color: AppTheme.secondaryText,
+                            style: TextStyle(
+                              color: palette.textSecondary,
                               fontSize: 12,
                             ),
                           ),

@@ -39,6 +39,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: PackageCheck,
       badge: pendingPlatformOrdersCount > 0 ? pendingPlatformOrdersCount : undefined,
     },
+    { id: 'profile', label: 'Store Profile', icon: ShieldCheck },
+    { id: 'claims', label: 'Stores & Claims', icon: ShieldCheck },
     {
       id: 'catalog',
       label: 'Catalog & Inventory',

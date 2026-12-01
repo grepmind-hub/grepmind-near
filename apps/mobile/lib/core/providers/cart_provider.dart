@@ -57,6 +57,7 @@ class CartState {
   final String? businessName;
   final Map<String, CartLine> lines;
   final bool isLoaded;
+  final bool pickupOnly;
   final bool isValidating;
   final String? validationError;
   final Map<String, Map<String, dynamic>> validationItems;
@@ -70,6 +71,7 @@ class CartState {
     this.businessName,
     this.lines = const {},
     this.isLoaded = false,
+    this.pickupOnly = false,
     this.isValidating = false,
     this.validationError,
     this.validationItems = const {},
@@ -148,6 +150,7 @@ class CartNotifier extends StateNotifier<CartState> {
     required String businessName,
     required Product product,
     bool replaceExisting = false,
+    int quantity = 1,
   }) async {
     await loadForUser(userId);
     if (product.businessId != businessId ||
@@ -162,24 +165,24 @@ class CartNotifier extends StateNotifier<CartState> {
         !replaceExisting) {
       return false;
     }
-    if ((state.lines[product.id]?.quantity ?? 0) >= 50) {
+    final currentQuantity = state.lines[product.id]?.quantity ?? 0;
+    if (quantity < 1 || quantity > 50 - currentQuantity) {
       return false;
     }
+    final nextQuantity = currentQuantity + quantity;
     _validationRevision++;
     if (product.inventoryMode == 'finite' &&
-        (product.availableQuantity ?? 0) <=
-            (state.lines[product.id]?.quantity ?? 0)) {
+        (product.availableQuantity ?? 0) < nextQuantity) {
       return false;
     }
     final lines = state.businessId != businessId
         ? <String, CartLine>{}
         : Map<String, CartLine>.from(state.lines);
-    final previous = lines[product.id];
     final minor = ((product.price! * 100).round());
     lines[product.id] = CartLine(
       productId: product.id,
       name: product.name,
-      quantity: (previous?.quantity ?? 0) + 1,
+      quantity: nextQuantity,
       priceHintMinor: minor,
       imageUrl: product.imageUrl,
     );
@@ -408,6 +411,7 @@ class CartNotifier extends StateNotifier<CartState> {
         lines: lines,
         isLoaded: true,
         validationItems: items,
+        pickupOnly: data['pickup_only'] == true,
         subtotalMinor: (data['item_subtotal_minor'] as num).toInt(),
         minimumOrderMinor: (data['minimum_order_minor'] as num).toInt(),
         currency: data['currency'] as String?,

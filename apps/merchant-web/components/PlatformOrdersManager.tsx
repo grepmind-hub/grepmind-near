@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { OrderTicket } from './OrderTicket';
 import { AlertTriangle, Check, ChevronDown, ChevronUp, Clock3, Loader2, PackageCheck, RefreshCw, Store, X } from 'lucide-react';
 import { confirmMerchantNoHandover, confirmMerchantReturn, fetchMerchantDeliveryDispatch, issueMerchantPickupCode, submitMerchantReturnDisposition, type MerchantDeliveryDispatchSummary, type MerchantPlatformOrder } from '../lib/api';
 
@@ -26,6 +27,7 @@ const statusLabel: Record<string, string> = {
 };
 
 export function PlatformOrdersManager({ businessId, orders, isLoading, error, busyOrderId, onRefresh, onAction }: Props) {
+  const [ticket, setTicket] = useState<MerchantPlatformOrder>();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<MerchantPlatformOrder | null>(null);
   const [reason, setReason] = useState('');
@@ -138,7 +140,7 @@ export function PlatformOrdersManager({ businessId, orders, isLoading, error, bu
           <button className="flex min-h-20 w-full items-center gap-3 p-4 text-left" aria-expanded={open} onClick={() => setExpanded(open ? null : order.id)}>
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-blue-50 text-primary"><PackageCheck size={21}/></span>
             <span className="min-w-0 flex-1">
-              <span className="flex flex-wrap items-center gap-2 font-semibold text-slateText-main">{order.vertical === 'food' ? 'Food order' : 'Grocery order'} <StatusPill status={order.status}/></span>
+              <span className="flex flex-wrap items-center gap-2 font-semibold text-slateText-main">{({ food: 'Food order', grocery: 'Grocery order', retail: 'Retail pickup order' })[order.vertical] ?? 'Order'} <StatusPill status={order.status}/></span>
               <span className="mt-1 block truncate text-xs text-slateText-secondary">{order.reference_code} · {order.delivery_locality}, {order.delivery_district}</span>
               <span className="mt-1 block text-xs text-slateText-muted">{new Date(order.created_at).toLocaleString()} · {order.items.length} line item{order.items.length === 1 ? '' : 's'}</span>
               {dispatch[order.id] && <span className="mt-1 block text-xs font-semibold text-teal-800">Delivery dispatch · {dispatch[order.id].dispatch_status.replaceAll('_',' ')}{dispatch[order.id].rider_assigned ? ' · rider assigned' : ''}</span>}
@@ -166,8 +168,10 @@ export function PlatformOrdersManager({ businessId, orders, isLoading, error, bu
               <div className="min-w-52 space-y-2">
                 {dispatch[order.id]?.execution_state === 'at_pickup' && order.status === 'ready_for_pickup' && <ActionButton disabled={dispatchBusy === order.id} onClick={() => void issuePickup(order.id, dispatch[order.id])} tone="primary"><Check size={16}/>{dispatchBusy === order.id ? 'Issuing…' : 'Issue pickup code'}</ActionButton>}
                 {dispatch[order.id]?.execution_state === 'return_in_progress' && <ActionButton disabled={dispatchBusy === order.id} onClick={() => void confirmReturn(order.id, dispatch[order.id])} tone="primary"><Check size={16}/>{dispatchBusy === order.id ? 'Confirming…' : 'Confirm return handover'}</ActionButton>}
+                <button type="button" className="block rounded-lg border border-borderMuted px-3 py-2 text-xs font-semibold" onClick={() => setTicket(order)}>View order ticket</button>
+                {ticket?.id === order.id && <OrderTicket order={ticket} onClose={() => setTicket(undefined)} />}
                 {order.status === 'placed' && <>
-                  <ActionButton disabled={busy} onClick={() => onAction(order, 'accept')} tone="primary"><Check size={16}/> Accept order</ActionButton>
+                  <ActionButton disabled={busy || (order.payment_method === 'upi' && order.payment_status !== 'paid') || (order.payment_method === 'cash_on_delivery' && !['due', 'collected'].includes(order.cod_collection_state || ''))} onClick={() => onAction(order, 'accept')} tone="primary"><Check size={16}/> Accept order</ActionButton>
                   <ActionButton disabled={busy} onClick={() => { setRejecting(order); setReason(''); }} tone="danger"><X size={16}/> Reject with reason</ActionButton>
                 </>}
                 {order.status === 'accepted' && <ActionButton disabled={busy} onClick={() => onAction(order, 'prepare')} tone="primary"><PackageCheck size={16}/> Start preparation</ActionButton>}

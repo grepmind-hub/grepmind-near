@@ -415,6 +415,12 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
                         _buildPublishedBadge(p.isPublished),
                       ],
                     ),
+                    if (p.productCode case final code?)
+                      Text(
+                        code,
+                        style: Theme.of(context).textTheme.labelSmall
+                            ?.copyWith(color: context.abashyaka.textSecondary),
+                      ),
                     if (p.description != null && p.description!.isNotEmpty) ...[
                       const SizedBox(height: 4),
                       Text(
@@ -986,7 +992,9 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w700,
-          color: isPublished ? AppTheme.primary : context.abashyaka.textSecondary,
+          color: isPublished
+              ? AppTheme.primary
+              : context.abashyaka.textSecondary,
         ),
       ),
     );
@@ -1071,7 +1079,16 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
     const customUnit = '__custom_unit__';
     const gstPresets = [0, 500, 1800, 4000];
     final profile = ref.read(merchantProfileProvider('')).profile;
-    final units = catalogUnits(profile?['category_slug'] as String?);
+    final category = profile?['category_slug'] as String?;
+    final units = catalogUnits(category);
+    final canEditPacks =
+        ref.read(merchantCatalogProvider).supportsPacks &&
+        (const {'grocery', 'supermarket', 'kirana'}.contains(category) ||
+            (product?.packs.isNotEmpty ?? false));
+    final packs = (product?.packs ?? const <Product>[])
+        .map(_MerchantPackDraft.new)
+        .toList();
+    bool changedPacks = false;
     final savedUnit = product?.unitLabel;
     String? selectedUnit = savedUnit == null || savedUnit.isEmpty
         ? null
@@ -1330,6 +1347,14 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
                     ],
                   ),
                   const SizedBox(height: 12),
+                  if (product?.productCode case final code?) ...[
+                    Text(
+                      'Product code · $code',
+                      style: Theme.of(modalCtx).textTheme.labelMedium
+                          ?.copyWith(color: modalCtx.abashyaka.textSecondary),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
 
                   // Name
                   const Text(
@@ -1567,6 +1592,10 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
                     ),
                     items: const [
                       DropdownMenuItem(
+                        value: 'unknown',
+                        child: Text('Stock status unknown'),
+                      ),
+                      DropdownMenuItem(
                         value: 'in_stock',
                         child: Text('In Stock'),
                       ),
@@ -1707,8 +1736,8 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
                                         currentImageUrl,
                                       ),
                                       errorWidget: const ColoredBox(
-                                        color: AbashyakaColors
-                                            .informationSurface,
+                                        color:
+                                            AbashyakaColors.informationSurface,
                                         child: Center(
                                           child: Text(
                                             'Image preview unavailable',
@@ -1998,6 +2027,105 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
                   ),
                   const SizedBox(height: 20),
 
+                  if (canEditPacks) ...[
+                    Text(
+                      'Pack sizes',
+                      style: Theme.of(modalCtx).textTheme.titleMedium,
+                    ),
+                    const Text('Each pack has its own price and stock.'),
+                    for (final pack in packs)
+                      Padding(
+                        key: ObjectKey(pack),
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            TextFormField(
+                              initialValue: pack.label,
+                              maxLength: 40,
+                              decoration: const InputDecoration(
+                                labelText: 'Pack size',
+                                hintText: '2 kg',
+                              ),
+                              onChanged: (value) {
+                                changedPacks = true;
+                                pack.label = value;
+                              },
+                            ),
+                            TextFormField(
+                              initialValue: pack.price,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              decoration: const InputDecoration(
+                                labelText: 'Selling price (₹)',
+                              ),
+                              onChanged: (value) {
+                                changedPacks = true;
+                                pack.price = value;
+                              },
+                            ),
+                            TextFormField(
+                              initialValue: pack.regular,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              decoration: const InputDecoration(
+                                labelText: 'Regular price (₹), optional',
+                              ),
+                              onChanged: (value) {
+                                changedPacks = true;
+                                pack.regular = value;
+                              },
+                            ),
+                            TextFormField(
+                              initialValue: pack.quantity,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Available packs, optional',
+                              ),
+                              onChanged: (value) => setModalState(() {
+                                changedPacks = true;
+                                pack.quantity = value;
+                              }),
+                            ),
+                            if (pack.quantity.trim().isEmpty)
+                              SwitchListTile(
+                                title: const Text('In stock'),
+                                value: pack.inStock,
+                                onChanged: (value) => setModalState(() {
+                                  changedPacks = true;
+                                  pack.inStock = value;
+                                }),
+                              ),
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: TextButton(
+                                onPressed: () => setModalState(() {
+                                  changedPacks = true;
+                                  packs.remove(pack);
+                                }),
+                                child: const Text('Remove pack size'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: packs.length == 12
+                          ? null
+                          : () => setModalState(() {
+                              changedPacks = true;
+                              packs.add(_MerchantPackDraft(null));
+                            }),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add pack size'),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+
                   // Submit button
                   SizedBox(
                     width: double.infinity,
@@ -2082,6 +2210,27 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
                                 );
                                 return;
                               }
+                              final List<Map<String, dynamic>>? packPayload;
+                              try {
+                                final labels = <String>{};
+                                packPayload = changedPacks
+                                    ? packs.map((pack) {
+                                        if (!labels.add(
+                                          pack.label.trim().toLowerCase(),
+                                        )) {
+                                          throw const FormatException(
+                                            'Pack size labels must be unique.',
+                                          );
+                                        }
+                                        return pack.serialize();
+                                      }).toList()
+                                    : null;
+                              } on FormatException catch (error) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(error.message)),
+                                );
+                                return;
+                              }
                               var imageUrl = currentImageUrl;
                               if (selectedImageBytes != null) {
                                 setModalState(() => isUploadingImage = true);
@@ -2125,6 +2274,12 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
                                           'image_url': imageUrl,
                                           'unit_label': ?unit,
                                           'mrp': mrp,
+                                          if (packPayload != null) ...{
+                                            'packs': packPayload,
+                                            'updated_at': product.updatedAt
+                                                ?.toUtc()
+                                                .toIso8601String(),
+                                          },
                                           if (supportsGst)
                                             'gst_rate_bps': gstEnabled
                                                 ? gstRate
@@ -2143,6 +2298,7 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
                                           imageUrl: imageUrl,
                                           unitLabel: unit,
                                           mrp: mrp,
+                                          packs: packPayload,
                                           gstRateBasisPoints: gstEnabled
                                               ? gstRate
                                               : null,
@@ -2517,5 +2673,51 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
         ],
       ),
     );
+  }
+}
+
+class _MerchantPackDraft {
+  _MerchantPackDraft(this.product)
+    : label = product?.unitLabel ?? '',
+      price = product?.price?.toStringAsFixed(2) ?? '',
+      regular = product?.mrp?.toStringAsFixed(2) ?? '',
+      quantity = product?.availableQuantity?.toString() ?? '',
+      inStock = product?.stockStatus != 'out_of_stock';
+
+  final Product? product;
+  String label, price, regular, quantity;
+  bool inStock;
+
+  Map<String, dynamic> serialize() {
+    final salePrice = double.tryParse(price.trim());
+    final regularPrice = double.tryParse(regular.trim());
+    final stock = int.tryParse(quantity.trim());
+    final money = RegExp(r'^\d{1,10}(\.\d{1,2})?$');
+    if (label.trim().isEmpty ||
+        label.trim().runes.length > 40 ||
+        !money.hasMatch(price.trim()) ||
+        salePrice == null ||
+        salePrice <= 0 ||
+        (regular.trim().isNotEmpty &&
+            (!money.hasMatch(regular.trim()) ||
+                regularPrice == null ||
+                regularPrice < salePrice)) ||
+        (quantity.trim().isNotEmpty &&
+            (stock == null || stock < 0 || stock > 1000000))) {
+      throw const FormatException(
+        'Check the pack label, prices and stock quantity.',
+      );
+    }
+    return {
+      if (product != null) ...{
+        'id': product!.id,
+        'updated_at': product!.updatedAt?.toUtc().toIso8601String(),
+      },
+      'unit_label': label.trim(),
+      'price': salePrice,
+      'mrp': regularPrice,
+      'stock_status': inStock ? 'in_stock' : 'out_of_stock',
+      'available_quantity': stock,
+    };
   }
 }

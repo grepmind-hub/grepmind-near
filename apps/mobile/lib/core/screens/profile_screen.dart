@@ -27,11 +27,8 @@ import 'package:grepmind_mobile/core/screens/rider_workspace_screen.dart';
 import 'package:grepmind_mobile/core/screens/rider_earnings_screen.dart';
 
 /// Cached Riverpod provider for customer delivery addresses, keyed by user ID.
-final customerAddressesProvider =
-    FutureProvider.autoDispose.family<List<CustomerAddress>, String>((
-      ref,
-      userId,
-    ) async {
+final customerAddressesProvider = FutureProvider.autoDispose
+    .family<List<CustomerAddress>, String>((ref, userId) async {
       try {
         final response = await apiClient.get('/customer/addresses');
         final rows = response.data['data'] as List<dynamic>? ?? const [];
@@ -114,8 +111,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             child: ScreenIllustrationCard(
               illustration: ScreenIllustration.customer,
               title: 'Sign in to view your profile',
-              subtitle:
-                  'Access your saved places, delivery addresses, and order history.',
+              subtitle: 'Access your saved places, delivery addresses, and order history.',
               icon: Icons.person_outline_rounded,
             ),
           ),
@@ -1151,9 +1147,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     if (isCustomer) {
       final style = OutlinedButton.styleFrom(
         minimumSize: const Size(0, AbashyakaSpacing.touchTargetMin),
-        foregroundColor: AbashyakaColors.error,
-        backgroundColor: AbashyakaColors.pureWhite,
-        side: const BorderSide(color: AbashyakaColors.error),
+        foregroundColor: Theme.of(context).colorScheme.onErrorContainer,
+        backgroundColor: context.abashyaka.card,
+        side: BorderSide(color: Theme.of(context).colorScheme.onErrorContainer),
       );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1170,7 +1166,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             label: const Text('Delete account'),
             style: TextButton.styleFrom(
               minimumSize: const Size(0, AbashyakaSpacing.touchTargetMin),
-              foregroundColor: AbashyakaColors.error,
+              foregroundColor: Theme.of(context).colorScheme.onErrorContainer,
             ),
           ),
         ],
@@ -1220,7 +1216,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      backgroundColor: AbashyakaColors.pureWhite,
+      backgroundColor: context.abashyaka.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -1683,9 +1679,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ),
             ),
             for (final option in const [
-              (ThemeMode.system, 'System default', Icons.brightness_auto_rounded),
-              (ThemeMode.light, 'Light (Pearl White)', Icons.light_mode_rounded),
-              (ThemeMode.dark, 'Dark (Midnight Slate)', Icons.dark_mode_rounded),
+              (
+                ThemeMode.system,
+                'System default',
+                Icons.brightness_auto_rounded,
+              ),
+              (
+                ThemeMode.light,
+                'Light (Pearl White)',
+                Icons.light_mode_rounded,
+              ),
+              (
+                ThemeMode.dark,
+                'Dark (Midnight Slate)',
+                Icons.dark_mode_rounded,
+              ),
             ])
               ListTile(
                 leading: Icon(
@@ -1795,7 +1803,7 @@ class NotificationSettingsScreen extends ConsumerWidget {
     final user = ref.watch(authProvider).user;
     final preferences = user?.notificationPreferences ?? const <String, bool>{};
     return Scaffold(
-      backgroundColor: AppTheme.background,
+      backgroundColor: context.abashyaka.canvas,
       appBar: AppBar(title: const Text('Notification settings')),
       body: ListView(
         padding: const EdgeInsets.all(kScreenPadding),
@@ -1875,7 +1883,7 @@ class PrivacySettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppTheme.background,
+    backgroundColor: context.abashyaka.canvas,
     appBar: AppBar(title: const Text('Privacy & data')),
     body: ListView(
       padding: const EdgeInsets.all(kScreenPadding),

@@ -1062,6 +1062,105 @@ paths:
                   meta:
                     $ref: '#/components/schemas/Meta'
 
+  /merchant/businesses/{id}/product-image:
+    post:
+      tags: [merchant]
+      summary: Upload an image for the selected merchant catalog
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '201': { description: Upload recorded, with a URL usable on a published product }
+        '401': { description: Authentication required }
+        '403': { description: Store owner or manager permission required }
+
+  /merchant/businesses/{id}/storefront:
+    post:
+      tags: [merchant]
+      summary: Replace the selected merchant storefront photo
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '201': { description: Storefront photo replaced and recorded in the audit log }
+        '401': { description: Authentication required }
+        '403': { description: Store owner permission required }
+
+  /auth/merchant-web/login:
+    post:
+      tags: [auth]
+      summary: Sign in with Admin-issued Merchant Web credentials
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, maxLength: 64 }
+                password: { type: string, format: password }
+                new_password: { type: string, format: password, minLength: 8, description: Required to replace a temporary password. Maximum 72 UTF-8 bytes. }
+      responses:
+        '200':
+          description: Merchant Web session or password_change_required without session tokens
+        '400': { description: Invalid request or new password }
+        '401': { description: Invalid, revoked, or expired credential }
+        '429': { description: Sign-in attempt limit exceeded }
+        '503': { description: Sign-in temporarily unavailable }
+
+  /admin/businesses/{id}/web-access:
+    get:
+      tags: [admin]
+      summary: List merchant members and Merchant Web credential status
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Owner and active staff credential status without passwords }
+        '401': { description: Authentication required }
+        '403': { description: Administrator access required }
+
+  /admin/businesses/{id}/web-access/{userId}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: Issue or reset credentials for an existing approved merchant member
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Username and one-time disclosure of a temporary password valid for 24 hours }
+        '401': { description: Authentication required }
+        '403': { description: Administrator access or approved merchant membership required }
+    delete:
+      tags: [admin]
+      summary: Revoke Merchant Web credentials and existing web sessions for this member
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Merchant Web access revoked }
+        '401': { description: Authentication required }
+        '403': { description: Administrator access or merchant membership required }
+
   /discovery/search:
     get:
       tags: [discovery]
@@ -1141,6 +1240,7 @@ paths:
       summary: Search businesses by query and filters
       tags: [discovery]
       parameters:
+        - {in: query, name: locality, description: Exact locality within the supplied city, schema: {type: string, maxLength: 120}}
         - in: query
           name: city
           description: Case-insensitive exact city filter, combined with category and optional radius.
@@ -1195,6 +1295,159 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /app-ui/home:
+    get:
+      summary: Get published Home configuration and active slides for the selected service area
+      tags: [discovery]
+      parameters:
+        - {in: query, name: locality_id, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Published configuration or null when using app defaults
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {$ref: '#/components/schemas/HomeUIConfiguration'}
+        '503': {description: Configuration temporarily unavailable}
+
+  /admin/app-ui/home:
+    get:
+      summary: Get the Home draft, published version, and previous version
+      tags: [admin]
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Current editor state
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HomeUIEditorResponse'}
+        '403': {description: Administrator access required}
+    put:
+      summary: Save a draft, publish Home, or restore the previous published version
+      tags: [admin]
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, action]
+              properties:
+                revision: {type: integer, format: int64, minimum: 0}
+                action: {type: string, enum: [save, publish, restore]}
+                config: {$ref: '#/components/schemas/HomeUIConfiguration'}
+      responses:
+        '200':
+          description: Updated editor state
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HomeUIEditorResponse'}
+        '400': {description: Invalid configuration, upload, service area, or destination}
+        '403': {description: Administrator access required}
+        '409': {description: Stale revision or missing previous publication}
+
+  /admin/app-ui/home/banner-images:
+    post:
+      summary: Upload a Home banner image to object storage
+      tags: [admin]
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary, description: JPEG PNG or WebP up to 10 MB}
+      responses:
+        '201': {description: Upload registered with its relative image URL}
+        '403': {description: Administrator access required}
+        '415': {description: Unsupported image type}
+
+  /home-banner-images/{filename}:
+    get:
+      summary: Load an uploaded Home banner asset
+      tags: [discovery]
+      parameters:
+        - {in: path, name: filename, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Image bytes}
+        '404': {description: Unknown image}
+
+  /grocery/products:
+    get:
+      summary: Browse published merchant-owned groceries in an approved locality
+      tags: [discovery]
+      parameters: &localShoppingParameters
+        - {in: query, name: city, required: true, schema: {type: string, maxLength: 100}}
+        - {in: query, name: locality, required: true, schema: {type: string, maxLength: 100}}
+        - {in: query, name: q, schema: {type: string, maxLength: 100}}
+        - {in: query, name: category, schema: {type: string, maxLength: 80}}
+        - {in: query, name: business_id, schema: {type: string, format: uuid}}
+        - {in: query, name: product_id, schema: {type: string, format: uuid}}
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 1000000, default: 0}}
+      responses:
+        '200':
+          description: Up to 24 grocery products and local filters
+          content:
+            application/json:
+              schema: &localShoppingResponse
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        product:
+                          $ref: '#/components/schemas/Product'
+                        business_name: {type: string}
+                        ordering_enabled: {type: boolean}
+                        delivery_enabled: {type: boolean}
+                  meta:
+                    type: object
+                    properties:
+                      request_id: {type: string}
+                      has_more: {type: boolean}
+                      next_offset: {type: integer}
+                      categories: {type: array, items: {type: string}}
+        '400': {description: Invalid grocery filter}
+  /food/products:
+    get:
+      summary: Browse published dishes from approved merchants in the selected locality
+      tags: [discovery]
+      parameters: *localShoppingParameters
+      responses:
+        '200':
+          description: Up to 24 dishes and local filters
+          content:
+            application/json:
+              schema: *localShoppingResponse
+        '400': {description: Invalid food filter}
+  /retail/products:
+    get:
+      summary: Browse published local products offered for shop pickup
+      tags: [discovery]
+      parameters:
+        - {in: query, name: vertical, required: true, schema: {type: string, enum: [shops, electronics, fashion, home_furniture]}}
+        - {in: query, name: city, required: true, schema: {type: string, maxLength: 100}}
+        - {in: query, name: locality, required: true, schema: {type: string, maxLength: 100}}
+        - {in: query, name: q, schema: {type: string, maxLength: 100}}
+        - {in: query, name: category, schema: {type: string, maxLength: 80}}
+        - {in: query, name: business_id, schema: {type: string, format: uuid}}
+        - {in: query, name: product_id, schema: {type: string, format: uuid}}
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 1000000, default: 0}}
+      responses:
+        '200':
+          description: Up to 24 products and local filters. Retail checkout supports pickup.
+          content:
+            application/json:
+              schema: *localShoppingResponse
+        '400': {description: Invalid retail category or filter}
   /businesses/{id}/products:
     get:
       summary: List published products
@@ -1270,7 +1523,7 @@ paths:
           application/json:
             schema: {$ref: '#/components/schemas/CreateCheckoutQuoteRequest'}
       responses:
-        '201': {description: Five-minute quote; stock remains unreserved}
+        '201': {description: Five-minute quote with sandbox_upi_available for the signed-in QA account; stock remains unreserved}
         '400': {description: Invalid fulfillment, address, products, or quantities}
         '403': {description: Customer role required}
         '409': {description: Ordering unavailable, merchant closed, insufficient stock, or minimum not met}
@@ -1324,6 +1577,7 @@ paths:
       description: Returns offers only when published, within their active date interval, and attached to an approved business in Cuttack or Jajpur.
       tags: [discovery]
       parameters:
+        - {in: query, name: locality, schema: {type: string, maxLength: 120}}
         - in: query
           name: city
           required: true
@@ -1352,6 +1606,7 @@ paths:
       description: Returns only published products and active services belonging to approved Cuttack or Jajpur businesses. Drafts, inactive services and out-of-stock products are excluded. Items are ordered by publish or activation time.
       tags: [discovery]
       parameters:
+        - {in: query, name: locality, schema: {type: string, maxLength: 120}}
         - in: query
           name: city
           required: true
@@ -2008,7 +2263,7 @@ paths:
       security: [{bearerAuth: []}]
       responses:
         '200':
-          description: Merchant product catalog with catalog GST capability metadata
+          description: Merchant product catalog with internal product codes and catalog capability metadata
           content:
             application/json:
               schema:
@@ -2016,12 +2271,13 @@ paths:
                 properties:
                   data:
                     type: array
-                    items: {$ref: '#/components/schemas/Product'}
+                    items: {$ref: '#/components/schemas/MerchantCatalogProduct'}
                   meta:
                     type: object
                     properties:
                       request_id: {type: string}
                       supports_catalog_gst: {type: boolean}
+                      supports_catalog_packs: {type: boolean}
         '404': {description: Business profile not found}
     post:
       summary: Create a product for the authenticated merchant's business
@@ -2033,7 +2289,20 @@ paths:
           application/json:
             schema: {$ref: '#/components/schemas/CreateProductRequest'}
       responses:
-        '201': {description: Product created}
+        '201':
+          description: Product created and assigned its internal code
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id: {type: string, format: uuid}
+                      product_code: {$ref: '#/components/schemas/InternalMerchantProductCode'}
+                      status: {type: string, enum: [created]}
+                  meta: {$ref: '#/components/schemas/Meta'}
         '400': {description: Invalid product name, price or stock status}
         '404': {description: Business profile not found}
 
@@ -2845,6 +3114,178 @@ paths:
         '404':
           description: Business not found
 
+  /admin/businesses/{id}/products:
+    get:
+      summary: List existing products owned by a merchant
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BusinessIdPath'
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 1000000, default: 0}}
+      responses:
+        '200':
+          description: One page of merchant products, including hidden listings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/AdminMerchantProduct'}
+                  meta:
+                    type: object
+                    properties:
+                      request_id: {type: string}
+                      offset: {type: integer}
+                      limit: {type: integer}
+                      has_more: {type: boolean}
+        '400': {description: Invalid merchant ID or page offset}
+        '401': {description: Authentication required}
+        '403': {description: Admin role required}
+        '404': {description: Merchant not found}
+
+    post:
+      summary: Add a product to the selected merchant's catalog and record who created it
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BusinessIdPath'
+        - {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}, description: Reuse this key to retry the same creation}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                packs: {type: array, maxItems: 12, items: {$ref: '#/components/schemas/MerchantProductPack'}}
+                dietary_type: {$ref: '#/components/schemas/AdminMerchantDietaryType'}
+                name: {type: string, minLength: 2, maxLength: 100}
+                description: {type: string, maxLength: 2000}
+                price: {type: number, minimum: 0, maximum: 9999999999.99, multipleOf: 0.01}
+                inventory_mode: {type: string, enum: [finite, untracked], default: untracked}
+                stock_status: {type: string, enum: [unknown, in_stock, out_of_stock, limited], description: Untracked inventory only}
+                available_quantity: {type: integer, minimum: 0, maximum: 1000000, description: Required for tracked inventory}
+                is_published: {type: boolean, default: false}
+                image_url: {type: string, description: URL returned by the image upload for this merchant}
+      responses:
+        '201':
+          description: Merchant product created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {$ref: '#/components/schemas/AdminMerchantProduct'}
+                  meta: {$ref: '#/components/schemas/Meta'}
+        '200': {description: The same creation succeeded earlier. Returns the current product.}
+        '400': {description: Malformed or invalid product creation}
+        '401': {description: Authentication required}
+        '403': {description: Admin role required}
+        '404': {description: Merchant not found}
+        '409': {description: The key was already used for another request or its product was removed}
+
+  /admin/businesses/{id}/product-image:
+    post:
+      summary: Upload a product image to MinIO for the selected merchant
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BusinessIdPath'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary, description: JPEG, PNG or WebP within the 10 MB upload limit}
+      responses:
+        '201':
+          description: Upload saved to MinIO. Pass the returned URL when creating the merchant product.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      url: {type: string}
+                      content_type: {type: string}
+        '400': {description: Invalid merchant ID or image}
+        '401': {description: Authentication required}
+        '403': {description: Admin role required}
+        '404': {description: Merchant not found}
+  /merchant-product-images/{id}/{filename}:
+    get:
+      summary: Read the image of a published merchant product
+      tags: [media]
+      parameters:
+        - $ref: '#/components/parameters/BusinessIdPath'
+        - {in: path, name: filename, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Product image
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+            image/png:
+              schema: {type: string, format: binary}
+            image/webp:
+              schema: {type: string, format: binary}
+        '404': {description: Published merchant product image not found}
+
+  /admin/businesses/{id}/products/{productId}:
+    patch:
+      summary: Edit an existing merchant product and record the admin change
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BusinessIdPath'
+        - {in: path, name: productId, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [updated_at]
+              properties:
+                packs: {type: array, maxItems: 12, items: {$ref: '#/components/schemas/MerchantProductPack'}}
+                updated_at: {type: string, format: date-time, description: Exact version returned by the catalog}
+                dietary_type: {$ref: '#/components/schemas/AdminMerchantDietaryType'}
+                name: {type: string, minLength: 2, maxLength: 100}
+                description: {type: string, maxLength: 2000}
+                price: {type: number, minimum: 0, maximum: 9999999999.99, multipleOf: 0.01}
+                stock_status: {type: string, enum: [unknown, in_stock, out_of_stock, limited], description: Untracked inventory only}
+                available_quantity: {type: integer, minimum: 0, maximum: 1000000, description: Tracked inventory only}
+                is_published: {type: boolean}
+      responses:
+        '200':
+          description: Current merchant product
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {$ref: '#/components/schemas/AdminMerchantProduct'}
+                  meta: {$ref: '#/components/schemas/Meta'}
+        '400': {description: Malformed or invalid product update}
+        '401': {description: Authentication required}
+        '403': {description: Admin role required}
+        '404': {description: Product not found for this merchant}
+        '409': {description: Product version changed}
+
   /admin/businesses/{id}/storefront:
     get:
       summary: Read a submitted storefront photo for Admin review
@@ -2867,6 +3308,46 @@ paths:
           description: Admin role required
         '404':
           description: Storefront photo not found
+    post:
+      summary: Upload or replace the storefront photo for a merchant
+      tags: [admin]
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/BusinessIdPath'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary, description: JPEG PNG or WebP up to 10 MB}
+      responses:
+        '201': {description: Storefront photo saved and attached to the merchant}
+        '400': {description: Invalid file or business ID}
+        '403': {description: Admin role required}
+        '404': {description: Merchant not found}
+        '415': {description: Unsupported image type}
+
+  /business-storefront-images/{id}/{filename}:
+    get:
+      summary: Load the current storefront photo for an approved business
+      tags: [discovery]
+      parameters:
+        - $ref: '#/components/parameters/BusinessIdPath'
+        - {in: path, name: filename, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Current storefront image
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+            image/png:
+              schema: {type: string, format: binary}
+            image/webp:
+              schema: {type: string, format: binary}
+        '404': {description: Image not found or the listing is unavailable}
 
   /admin/businesses/{id}/approve:
     post:
@@ -3417,7 +3898,7 @@ paths:
           required: true
           schema: {type: string, format: uuid}
       responses:
-        '200': {description: Server-authoritative payment projection and refund history; sandbox is explicitly identified}
+        '200': {description: Server-authoritative payment projection and refund history with sandbox_confirmation_available for authorized QA accounts}
         '403': {description: Active customer role required}
         '404': {description: Order not found for this customer}
 
@@ -4355,6 +4836,97 @@ paths:
       security: [{bearerAuth: []}]
       responses:
         '200': {description: Active Field Executive directory}
+  /admin/customer-hub:
+    get:
+      summary: List registered customers and their account fields
+      tags: [admin]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 1000000, default: 0}}
+        - {in: header, name: X-Admin-Customer-Search, description: Percent-encoded name or contact or customer ID, schema: {type: string, maxLength: 1440}}
+      responses:
+        '200': {description: Customer profiles with pagination metadata}
+        '400': {description: Invalid search or offset}
+        '401': {description: Authentication required}
+        '403': {description: Admin access required}
+  /admin/customer-hub/{id}:
+    get:
+      summary: Read a registered customer profile and activity summary
+      tags: [admin]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Profile with active order count, open service and report counts, and latest recorded activity}
+        '403': {description: Admin access required}
+        '404': {description: Customer not found}
+  /admin/customer-hub/{id}/{section}:
+    get:
+      summary: Read one registered customer's stored activity section
+      tags: [admin]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: section, required: true, schema: {type: string, enum: [orders, service-requests, reports, notifications, saved-businesses, searches, addresses]}}
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 1000000, default: 0}}
+        - {in: query, name: filter, schema: {type: string, enum: [open]}, description: Filter orders, service requests, or reports to open records}
+        - {in: query, name: status, schema: {type: string}, description: Exact stored status for orders or service requests or reports}
+        - {in: query, name: from, schema: {type: string, format: date}, description: Inclusive creation date in IST for orders or service requests or reports}
+        - {in: query, name: to, schema: {type: string, format: date}, description: Inclusive creation date in IST for orders or service requests or reports}
+      responses:
+        '200': {description: Customer activity rows with pagination metadata}
+        '400': {description: Invalid customer ID, section, pagination, or activity filters}
+        '401': {description: Authentication required}
+        '403': {description: Admin access required}
+        '404': {description: Customer not found}
+  /admin/customer-hub/{id}/orders/{orderId}:
+    get:
+      summary: Read the latest 100 fulfillment events for a customer's order
+      tags: [admin]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: orderId, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Order summary and recorded fulfillment history}
+        '403': {description: Admin access required}
+        '404': {description: Order not found for the selected customer}
+  /admin/customer-hub/{id}/orders/{orderId}/delivery:
+    get:
+      summary: Read delivery history, exceptions, and return receipt for a customer's order
+      tags: [admin]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: orderId, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Delivery state and latest events and exceptions, or null when a job does not exist}
+        '403': {description: Delivery operator permission required}
+        '404': {description: Order not found for the selected customer}
+  /admin/search:
+    get:
+      summary: Find Admin records by exact customer ID, email, phone, executive, merchant, rider, or order reference
+      tags: [admin]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: header, name: X-Admin-Search, required: true, schema: {type: string, maxLength: 254}}
+      responses:
+        '200': {description: Up to 30 Customer, Rider, Merchant, Field Executive, or order matches}
+        '400': {description: Invalid search term}
+        '403': {description: Admin access required}
+  /admin/field-executives/performance:
+    get:
+      summary: Read pending and approved Merchant and Rider counts for each Field Executive
+      description: Dates are inclusive in Asia/Kolkata and filter application creation dates. Counts reflect the stored current status.
+      tags: [admin-field-executives]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: query, name: from, schema: {type: string, format: date}}
+        - {in: query, name: to, schema: {type: string, format: date}}
+      responses:
+        '200': {description: Per-executive counts for the selected period}
+        '400': {description: Invalid date range}
+        '403': {description: Admin access required}
   /admin/field-executives:
     get:
       summary: List all Field Executives with onboarded rider and merchant counts
@@ -4395,6 +4967,7 @@ paths:
       security: [{bearerAuth: []}]
       parameters:
         - {in: query, name: status, schema: {type: string, enum: [draft, submitted, under_review, changes_requested, approved, rejected, suspended]}}
+        - {in: query, name: online, schema: {type: boolean}, description: When true only riders with a current availability lease are returned.}
       responses:
         '200': {description: Admin application queue}
         '403': {description: Admin access required}
@@ -4758,7 +5331,7 @@ paths:
       tags: [admin-riders]
       security: [{bearerAuth: []}]
       responses:
-        '200': {description: Bounded alert list with severity, age, locality, partner, order/job references, custody state and recommended review action}
+        '200': {description: Bounded alert list including stalled deliveries and online rider leases expiring within 60 seconds. Lease alerts identify the rider and expiry time.}
         '403': {description: Delivery operator permission required}
         '503': {description: Dispatch disabled}
   /admin/delivery-recovery-cases/{caseId}/events:
@@ -5659,6 +6232,131 @@ components:
         longitude: {type: number, minimum: -180, maximum: 180}
         is_default: {type: boolean, default: false}
 
+    HomeUIEditorResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            revision: {type: integer, format: int64}
+            draft: {$ref: '#/components/schemas/HomeUIConfiguration'}
+            published: {$ref: '#/components/schemas/HomeUIConfiguration'}
+            previous: {$ref: '#/components/schemas/HomeUIConfiguration'}
+    HomeUIConfiguration:
+      type: object
+      nullable: true
+      required: [sections, categories, slides, autoplay_seconds]
+      properties:
+        sections:
+          type: array
+          minItems: 6
+          maxItems: 6
+          items:
+            type: object
+            required: [key, visible, limit, hide_empty]
+            properties:
+              key: {type: string, enum: [slides, doctors, offers, new, open, services]}
+              visible: {type: boolean}
+              limit: {type: integer, minimum: 1, maximum: 20}
+              hide_empty: {type: boolean}
+        categories:
+          type: array
+          maxItems: 18
+          items:
+            type: object
+            required: [key, label]
+            properties:
+              key: {type: string}
+              label: {type: string, maxLength: 24}
+        slides:
+          type: array
+          maxItems: 20
+          items: {$ref: '#/components/schemas/HomeUISlide'}
+        autoplay_seconds:
+          description: Zero enables swipe-only playback.
+          oneOf:
+            - {type: integer, enum: [0]}
+            - {type: integer, minimum: 4, maximum: 30}
+    HomeUISlide:
+      type: object
+      required: [id, image_url, alt, size, fit, placement, starts_at, ends_at, locality_ids, target_kind, target_id, paused, sponsored]
+      properties:
+        id: {type: string, format: uuid}
+        image_url: {type: string, description: Relative URL issued by the Home banner upload endpoint}
+        alt: {type: string, minLength: 1, maxLength: 160}
+        size: {type: string, enum: [compact, standard]}
+        fit: {type: string, enum: [cover, contain]}
+        placement: {type: string, enum: [home, below_categories]}
+        starts_at: {type: string, format: date-time}
+        ends_at: {type: string, format: date-time}
+        locality_ids:
+          type: array
+          maxItems: 100
+          nullable: true
+          items: {type: string, format: uuid}
+          description: Empty targets all approved areas. Omitted as null in public results.
+        target_kind: {type: string, enum: [none, doctors, category, merchant, product, offer]}
+        target_id: {type: string}
+        business_id: {type: string, format: uuid, readOnly: true}
+        grocery_product: {type: boolean, readOnly: true}
+        paused: {type: boolean}
+        sponsored: {type: boolean}
+    MerchantProductPack:
+      type: object
+      required: [unit_label, price]
+      properties:
+        id: {type: string, format: uuid, description: Existing pack ID when updating}
+        unit_label: {type: string, minLength: 1, maxLength: 40}
+        price: {type: number, minimum: 0.01, maximum: 9999999999.99}
+        mrp: {type: number, nullable: true}
+        stock_status: {type: string, enum: [unknown, in_stock, out_of_stock, limited]}
+        available_quantity: {type: integer, minimum: 0, maximum: 1000000, nullable: true}
+        updated_at: {type: string, format: date-time, description: Required when sending an existing pack ID}
+        business_id: {type: string, format: uuid, readOnly: true}
+        name: {type: string, readOnly: true}
+        currency: {type: string, readOnly: true}
+        inventory_mode: {type: string, enum: [untracked, finite], readOnly: true}
+        is_published: {type: boolean, readOnly: true}
+    InternalMerchantProductCode:
+      type: string
+      readOnly: true
+      example: AM-1001-1
+      description: Stable code assigned when a merchant listing is created. Visible only to its merchant and administrators.
+
+    MerchantCatalogProduct:
+      allOf:
+        - $ref: '#/components/schemas/Product'
+        - type: object
+          properties:
+            product_code: {$ref: '#/components/schemas/InternalMerchantProductCode'}
+
+    AdminMerchantDietaryType:
+      type: string
+      enum: ['', veg, non_veg, egg, vegan]
+      description: Dietary label for Food and Dining. Use an empty string to clear it.
+
+    AdminMerchantProduct:
+      type: object
+      required: [id, name, description, price, currency, stock_status, inventory_mode, available_quantity, is_published, updated_at]
+      properties:
+        packs:
+          type: array
+          maxItems: 12
+          description: Grocery pack sizes in display order. On updates an empty array removes the pack sizes.
+          items: {$ref: '#/components/schemas/MerchantProductPack'}
+        id: {type: string, format: uuid}
+        product_code: {$ref: '#/components/schemas/InternalMerchantProductCode'}
+        dietary_type: {$ref: '#/components/schemas/AdminMerchantDietaryType'}
+        name: {type: string}
+        description: {type: string}
+        price: {type: number, nullable: true}
+        currency: {type: string}
+        image_url: {type: string}
+        stock_status: {type: string, enum: [unknown, in_stock, out_of_stock, limited]}
+        inventory_mode: {type: string, enum: [finite, untracked]}
+        available_quantity: {type: integer, nullable: true}
+        is_published: {type: boolean}
+        updated_at: {type: string, format: date-time}
     Meta:
       type: object
       properties:
@@ -5990,6 +6688,11 @@ components:
     Product:
       type: object
       properties:
+        packs:
+          type: array
+          maxItems: 12
+          description: Grocery pack sizes in display order. On updates an empty array removes the pack sizes.
+          items: {$ref: '#/components/schemas/MerchantProductPack'}
         id:
           type: string
           format: uuid
@@ -6049,6 +6752,13 @@ components:
       type: object
       required: [name]
       properties:
+        dietary_type:
+          $ref: '#/components/schemas/AdminMerchantDietaryType'
+        packs:
+          type: array
+          maxItems: 12
+          description: Grocery pack sizes in display order. On updates an empty array removes the pack sizes.
+          items: {$ref: '#/components/schemas/MerchantProductPack'}
         name:
           type: string
           minLength: 2
@@ -6099,6 +6809,14 @@ components:
     UpdateProductRequest:
       type: object
       properties:
+        dietary_type:
+          $ref: '#/components/schemas/AdminMerchantDietaryType'
+        updated_at: {type: string, format: date-time, description: Required to change pack sizes}
+        packs:
+          type: array
+          maxItems: 12
+          description: Grocery pack sizes in display order. On updates an empty array removes the pack sizes.
+          items: {$ref: '#/components/schemas/MerchantProductPack'}
         name:
           type: string
         description:

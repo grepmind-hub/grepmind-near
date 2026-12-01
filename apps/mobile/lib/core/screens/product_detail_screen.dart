@@ -38,14 +38,14 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         : '₹3,499';
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: context.abashyaka.card,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: context.abashyaka.card,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(
+          icon: Icon(
             Icons.arrow_back_ios_new_rounded,
-            color: AppTheme.mainText,
+            color: context.abashyaka.textPrimary,
             size: 20,
           ),
           onPressed: () => Navigator.pop(context),
@@ -56,12 +56,17 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               _isFavorited
                   ? Icons.favorite_rounded
                   : Icons.favorite_border_rounded,
-              color: _isFavorited ? AppTheme.error : AppTheme.mainText,
+              color: _isFavorited
+                  ? AppTheme.error
+                  : context.abashyaka.textPrimary,
             ),
             onPressed: () => setState(() => _isFavorited = !_isFavorited),
           ),
           IconButton(
-            icon: const Icon(Icons.share_outlined, color: AppTheme.mainText),
+            icon: Icon(
+              Icons.share_outlined,
+              color: context.abashyaka.textPrimary,
+            ),
             onPressed: () {},
           ),
         ],
@@ -77,7 +82,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   Container(
                     width: double.infinity,
                     height: 260,
-                    color: const Color(0xFFF8F9FA),
+                    color: context.abashyaka.cardElevated,
                     child: Center(
                       child: p.imageUrl != null && p.imageUrl!.isNotEmpty
                           ? PremiumNetworkImage(
@@ -97,10 +102,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         // Title
                         Text(
                           p.name,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w800,
-                            color: AppTheme.mainText,
+                            color: context.abashyaka.textPrimary,
                             letterSpacing: -0.3,
                           ),
                         ),
@@ -120,12 +125,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            const Text(
+                            Text(
                               '4.8 (94 reviews)',
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: AppTheme.secondaryText,
+                                color: context.abashyaka.textSecondary,
                               ),
                             ),
                           ],
@@ -137,19 +142,19 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                           children: [
                             Text(
                               priceStr,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 26,
                                 fontWeight: FontWeight.w800,
-                                color: AppTheme.mainText,
+                                color: context.abashyaka.textPrimary,
                               ),
                             ),
                             const SizedBox(width: 10),
                             Text(
                               mrpStr,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 16,
                                 decoration: TextDecoration.lineThrough,
-                                color: AppTheme.hintText,
+                                color: context.abashyaka.textMuted,
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -159,18 +164,18 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFE6FFFA),
+                                color: context.abashyaka.accentSurface,
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
-                                  color: const Color(0xFF38B2AC),
+                                  color: context.abashyaka.border,
                                 ),
                               ),
-                              child: const Text(
+                              child: Text(
                                 '29% OFF',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
-                                  color: Color(0xFF0F766E),
+                                  color: context.abashyaka.accent,
                                 ),
                               ),
                             ),
@@ -178,7 +183,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         ),
                         const SizedBox(height: 20),
 
-                        const Divider(height: 1, color: Color(0xFFE4E7EC)),
+                        Divider(height: 1, color: context.abashyaka.border),
                         const SizedBox(height: 16),
 
                         // Features & Highlights checklist matching Screen 12
@@ -203,25 +208,25 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         ),
 
                         const SizedBox(height: 24),
-                        const Divider(height: 1, color: Color(0xFFE4E7EC)),
+                        Divider(height: 1, color: context.abashyaka.border),
                         const SizedBox(height: 16),
 
                         // Seller Store Card
-                        const Text(
+                        Text(
                           'Sold & verified by',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
-                            color: AppTheme.secondaryText,
+                            color: context.abashyaka.textSecondary,
                           ),
                         ),
                         const SizedBox(height: 10),
                         Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF8F9FA),
+                            color: context.abashyaka.cardElevated,
                             borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: const Color(0xFFE4E7EC)),
+                            border: Border.all(color: context.abashyaka.border),
                           ),
                           child: Row(
                             children: [
@@ -229,12 +234,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                                 width: 44,
                                 height: 44,
                                 decoration: BoxDecoration(
-                                  color: AppTheme.primaryContainer,
+                                  color: context.abashyaka.accentSurface,
                                   borderRadius: BorderRadius.circular(10),
                                 ),
-                                child: const Icon(
+                                child: Icon(
                                   Icons.storefront_rounded,
-                                  color: AppTheme.primary,
+                                  color: context.abashyaka.accent,
                                   size: 24,
                                 ),
                               ),
@@ -246,10 +251,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                                     Text(
                                       biz?.name ??
                                           'Shree Hardware & Electricals',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w700,
-                                        color: AppTheme.mainText,
+                                        color: context.abashyaka.textPrimary,
                                       ),
                                     ),
                                     const SizedBox(height: 2),
@@ -257,18 +262,18 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                                       biz?.displayAddress.isNotEmpty == true
                                           ? biz!.displayAddress
                                           : 'Location not provided',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 12,
-                                        color: AppTheme.secondaryText,
+                                        color: context.abashyaka.textSecondary,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
                               IconButton(
-                                icon: const Icon(
+                                icon: Icon(
                                   Icons.phone_rounded,
-                                  color: AppTheme.primary,
+                                  color: context.abashyaka.accent,
                                 ),
                                 onPressed: () => _makeCall(
                                   biz?.phoneE164 ?? '+919876543210',
@@ -280,21 +285,21 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
                         const SizedBox(height: 20),
                         // Description
-                        const Text(
+                        Text(
                           'Product Overview',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
-                            color: AppTheme.mainText,
+                            color: context.abashyaka.textPrimary,
                           ),
                         ),
                         const SizedBox(height: 8),
                         Text(
                           p.description?.isNotEmpty == true ? p.description! : 'High performance industrial grade copper core motor. Engineered for durability with dual speed gearbox, variable speed trigger and integrated LED work light.',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
                             height: 1.5,
-                            color: AppTheme.secondaryText,
+                            color: context.abashyaka.textSecondary,
                           ),
                         ),
                         const SizedBox(height: 96),
@@ -310,7 +315,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: context.abashyaka.card,
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.06),
@@ -328,21 +333,21 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                           _makeCall(biz?.phoneE164 ?? '+919876543210'),
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 14),
-                        side: const BorderSide(
-                          color: AppTheme.emerald,
+                        side: BorderSide(
+                          color: context.abashyaka.accent,
                           width: 1.5,
                         ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(
                             Icons.call_rounded,
                             size: 18,
-                            color: AppTheme.emerald,
+                            color: context.abashyaka.accent,
                           ),
                           SizedBox(width: 8),
                           Flexible(
@@ -351,7 +356,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
-                                color: AppTheme.emerald,
+                                color: context.abashyaka.accent,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -423,19 +428,19 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           width: 28,
           height: 28,
           decoration: BoxDecoration(
-            color: const Color(0xFFF2F4F7),
+            color: context.abashyaka.cardElevated,
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Icon(icon, size: 16, color: AppTheme.primary),
+          child: Icon(icon, size: 16, color: context.abashyaka.accent),
         ),
         const SizedBox(width: 12),
         Expanded(
           child: Text(
             text,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w500,
-              color: AppTheme.mainText,
+              color: context.abashyaka.textPrimary,
             ),
           ),
         ),
@@ -444,15 +449,19 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   }
 
   Widget _placeholder() {
-    return const Column(
+    return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(Icons.hardware_rounded, size: 72, color: Color(0xFF9AA5B1)),
+        Icon(
+          Icons.hardware_rounded,
+          size: 72,
+          color: context.abashyaka.textMuted,
+        ),
         SizedBox(height: 8),
         Text(
           'Cordless Drill Machine 18V',
           style: TextStyle(
-            color: Color(0xFF9AA5B1),
+            color: context.abashyaka.textMuted,
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),

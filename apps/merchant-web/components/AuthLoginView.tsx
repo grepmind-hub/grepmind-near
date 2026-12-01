@@ -1,268 +1,110 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { BrandLogo } from './BrandLogo';
-import { 
-  ShieldCheck, 
-  Phone, 
-  ArrowRight, 
-  KeyRound, 
-  CheckCircle2, 
-  AlertCircle, 
-  Lock, 
-  Sparkles,
-  Building2,
-  ChevronRight
-} from 'lucide-react';
-import { MerchantSession } from '../lib/types';
 import { setMerchantTokens } from '../lib/api';
+import type { MerchantSession } from '../lib/types';
 
-interface AuthLoginViewProps {
-  onLoginSuccess: (session: MerchantSession, isNewUser?: boolean) => void;
-}
+export function AuthLoginView({ onLoginSuccess }: {
+  onLoginSuccess: (session: MerchantSession) => void;
+}) {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
 
-export const AuthLoginView: React.FC<AuthLoginViewProps> = ({ onLoginSuccess }) => {
-  const [phone, setPhone] = useState('+91 ');
-  const [step, setStep] = useState<'phone' | 'otp'>('phone');
-  const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
-  const [challengeId, setChallengeId] = useState('');
-  const [resendSeconds, setResendSeconds] = useState(0);
-  const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
-
-  useEffect(() => {
-    if (step !== 'otp' || resendSeconds <= 0) return;
-    const timer = window.setTimeout(() => setResendSeconds((value) => Math.max(0, value - 1)), 1000);
-    return () => window.clearTimeout(timer);
-  }, [resendSeconds, step]);
-
-  const handleSendOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanPhone = phone.trim();
-    if (cleanPhone.length < 10) {
-      setErrorMessage('Please enter a valid mobile number (e.g., +91 98765 43210).');
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError('');
+    if (changingPassword && newPassword !== confirmation) {
+      setError('The new passwords must match.');
       return;
     }
-
-    await requestOtp(cleanPhone);
-  };
-
-  const requestOtp = async (cleanPhone: string) => {
-    setIsLoading(true);
-    setErrorMessage('');
-
+    setPending(true);
     try {
-      const response = await fetch('/api/v1/auth/otp/request', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({phone_e164:cleanPhone.replace(/\s+/g,'')}) });
-      if (!response.ok) throw new Error('Unable to request a verification code.');
+      const response = await fetch('/api/v1/auth/merchant-web/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username, password, ...(changingPassword ? { new_password: newPassword } : {}),
+        }),
+      });
       const result = await response.json();
-      setChallengeId(typeof result?.data?.challenge_id === 'string' ? result.data.challenge_id : '');
-      setStep('otp');
-      setOtpDigits(['', '', '', '', '', '']);
-      setResendSeconds(60);
-    } catch (_) { setErrorMessage('Unable to request a verification code.'); }
-    finally {setIsLoading(false);}
-  };
-
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const enteredCode = otpDigits.join('');
-    if (enteredCode.length !== 6) {
-      setErrorMessage('Please enter all 6 digits of the OTP.');
-      return;
+      if (!response.ok) {
+        throw new Error(result.error?.message || 'Could not sign in. Try again.');
+      }
+      if (result.data.password_change_required) {
+        setChangingPassword(true);
+        return;
+      }
+      const { access_token, refresh_token, user } = result.data;
+      setMerchantTokens(access_token, refresh_token);
+      onLoginSuccess({
+        userId: user.id, name: user.display_name || 'Merchant', phone: user.phone_e164,
+        role: 'merchant', token: access_token, refreshToken: refresh_token,
+      });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not sign in. Try again.');
+    } finally {
+      setPending(false);
     }
+  }
 
-    setIsLoading(true);
-    setErrorMessage('');
-
-    try {
-      const cleanPhone = phone.replace(/\s+/g, '');
-      const response=await fetch('/api/v1/auth/otp/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone_e164:cleanPhone,otp_code:enteredCode,...(challengeId ? {challenge_id:challengeId} : {})})});
-      if(!response.ok) throw new Error('Verification failed');
-      const {data}=await response.json();
-      setMerchantTokens(data.access_token, data.refresh_token);
-      const session: MerchantSession = {
-        userId: data.user.id,
-        name: data.user.display_name || 'Merchant',
-        phone: cleanPhone,
-        role: 'merchant',
-        token: data.access_token,
-        refreshToken: data.refresh_token,
-      };
-      onLoginSuccess(session);
-    } catch (_) {setErrorMessage('Invalid or expired verification code.');}
-    finally {setIsLoading(false);}
-  };
-
+  const inputClass = 'mt-1.5 w-full rounded-xl border border-borderMuted bg-background px-3 py-2.5 text-sm';
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-slate-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-        
-        {/* Left Column: Brand & Security Isolation Guarantee */}
-        <div className="lg:col-span-5 space-y-6">
-          <div className="flex items-center space-x-3">
-            <BrandLogo size={48} className="rounded-xl shadow-lg" alt="" />
-            <div>
-              <div className="flex items-center space-x-2">
-                <span className="text-lg font-black tracking-tight text-slateText-main">
-                  Abashyaka
-                </span>
-                <span className="rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary">
-                  Merchant
-                </span>
-              </div>
-              <p className="text-xs text-slateText-secondary">Storefront & Trade Management</p>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <h1 className="text-2xl font-black text-slateText-main tracking-tight leading-snug">
-              Sign in to your Merchant Workspace
-            </h1>
-            <p className="text-xs text-slateText-secondary leading-relaxed">
-              Manage your storefront catalog, accept live customer bookings, adjust service radius, and delegate operations to staff.
-            </p>
-          </div>
-
-          {/* Merchant-Level Isolation Guarantee Card */}
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 shadow-sm space-y-2">
-            <div className="flex items-center space-x-2 text-emerald-800">
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              <span className="text-xs font-bold">Strict Tenant Isolation Active</span>
-            </div>
-            <p className="text-[11px] text-emerald-900/80 leading-relaxed">
-              Every merchant workspace is strictly sandboxed. You will <strong>only</strong> see customer bookings, products, inventory, and analytics belonging exclusively to your registered store.
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-borderMuted bg-surface p-3.5 text-xs text-slateText-secondary flex items-center space-x-3">
-            <Lock className="h-4 w-4 text-slateText-muted shrink-0" />
-            <span>Passwordless access secured with time-limited Phone OTP.</span>
-          </div>
-        </div>
-
-        {/* Right Column: Authentication Form Card */}
-        <div className="lg:col-span-7 rounded-3xl border border-borderMuted bg-surface p-7 shadow-xl">
-          {errorMessage && (
-            <div className="mb-5 flex items-center space-x-2.5 rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-700">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
-
-          {step === 'phone' ? (
-            <div className="space-y-5">
-              <div>
-                <h2 className="text-base font-bold text-slateText-main">Enter Your Mobile Number</h2>
-                <p className="text-xs text-slateText-secondary mt-0.5">
-                  We will send a 6-digit verification code to your phone
-                </p>
-              </div>
-
-              <form onSubmit={handleSendOtp} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-slateText-main mb-1.5">
-                    Mobile Number (with +91)
-                  </label>
-                  <div className="relative">
-                    <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slateText-muted" />
-                    <input
-                      type="tel"
-                      required
-                      placeholder="+91 98765 43210"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      className="w-full rounded-xl border border-borderMuted bg-background pl-10 pr-3.5 py-3 text-sm font-semibold text-slateText-main placeholder:text-slateText-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  className="w-full flex items-center justify-center space-x-2 rounded-xl bg-primary py-3 text-xs font-bold text-white hover:bg-primary/90 transition-all shadow-md shadow-primary/20 disabled:opacity-50"
-                >
-                  {isLoading ? (
-                    <span>Sending Code...</span>
-                  ) : (
-                    <>
-                      <span>Get Verification Code</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </>
-                  )}
-                </button>
-              </form>
-
-            </div>
+    <main className="grid min-h-screen place-items-center bg-background p-4">
+      <section className="w-full max-w-md rounded-2xl border border-borderMuted bg-surface p-6 shadow-card sm:p-8">
+        <BrandLogo size={44} className="mb-4 rounded-xl" />
+        <h1 className="text-2xl font-bold text-slateText-main">
+          {changingPassword ? 'Set your password' : 'Sign in to Merchant Web'}
+        </h1>
+        <p className="mt-2 text-sm text-slateText-secondary">
+          {changingPassword
+            ? 'Choose a new password with at least 8 characters.'
+            : 'Use the credentials issued by your Abashyaka team.'}
+        </p>
+        <form onSubmit={submit} className="mt-6 space-y-4" aria-busy={pending}>
+          <label className="block text-sm font-semibold">
+            Username
+            <input className={inputClass} autoComplete="username" value={username} required
+              maxLength={64} readOnly={changingPassword} onChange={e => setUsername(e.target.value)} />
+          </label>
+          {changingPassword ? (
+            <>
+              <label className="block text-sm font-semibold">
+                New password
+                <input className={inputClass} type="password" autoComplete="new-password" required
+                  minLength={8} maxLength={72} value={newPassword} onChange={e => setNewPassword(e.target.value)} />
+              </label>
+              <label className="block text-sm font-semibold">
+                Confirm new password
+                <input className={inputClass} type="password" autoComplete="new-password" required
+                  minLength={8} maxLength={72} value={confirmation} onChange={e => setConfirmation(e.target.value)} />
+              </label>
+            </>
           ) : (
-            <div className="space-y-5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-base font-bold text-slateText-main">Enter 6-Digit OTP</h2>
-                  <p className="text-xs text-slateText-secondary mt-0.5">
-                    Code sent to <strong className="text-slateText-main">{phone}</strong>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setStep('phone')}
-                  className="text-xs font-bold text-primary hover:underline"
-                >
-                  Change
-                </button>
-              </div>
-
-              <form onSubmit={handleVerifyOtp} className="space-y-5">
-                <div className="flex justify-center">
-                  <input
-                    id="merchant-otp"
-                    aria-label="Six-digit verification code"
-                    type="text"
-                    autoComplete="one-time-code"
-                    inputMode="numeric"
-                    pattern="[0-9]{6}"
-                    maxLength={6}
-                    value={otpDigits.join('')}
-                    onChange={(e) => setOtpDigits(e.target.value.replace(/\D/g, '').slice(0, 6).split('').concat(Array(6).fill('')).slice(0, 6))}
-                    className="h-14 w-full max-w-sm rounded-xl border border-borderMuted bg-background text-center text-xl font-bold tracking-[.45em] text-slateText-main focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 shadow-sm"
-                  />
-                </div>
-
-                <div className="rounded-xl bg-blue-50/70 border border-blue-200/60 p-3 text-xs text-blue-900 flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
-                    <span>Enter the verification code you received.</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setOtpDigits(['', '', '', '', '', ''])}
-                    className="font-bold text-primary hover:underline text-[11px]"
-                  >
-                    Clear
-                  </button>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isLoading || otpDigits.join('').length !== 6}
-                  className="w-full flex items-center justify-center space-x-2 rounded-xl bg-primary py-3 text-xs font-bold text-white hover:bg-primary/90 transition-all shadow-md shadow-primary/20 disabled:opacity-50"
-                >
-                  {isLoading ? (
-                    <span>Verifying Code...</span>
-                  ) : (
-                    <>
-                      <span>Verify & Access Workspace</span>
-                      <ChevronRight className="h-4 w-4" />
-                    </>
-                  )}
-                </button>
-                <button type="button" disabled={isLoading || resendSeconds > 0} onClick={() => requestOtp(phone.trim())} className="min-h-11 w-full text-xs font-bold text-primary disabled:text-slateText-muted">
-                  {resendSeconds > 0 ? `Resend code in 00:${String(resendSeconds).padStart(2, '0')}` : 'Resend code'}
-                </button>
-              </form>
-            </div>
+            <label className="block text-sm font-semibold">
+              Password
+              <input className={inputClass} type="password" autoComplete="current-password" required
+                maxLength={72} value={password} onChange={e => setPassword(e.target.value)} />
+            </label>
           )}
-        </div>
-      </div>
-    </div>
+          {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+          <button type="submit" disabled={pending}
+            className="w-full rounded-xl bg-primary px-4 py-3 text-sm font-bold text-white disabled:opacity-60">
+            {changingPassword ? 'Save password and sign in' : 'Sign in'}
+          </button>
+          {changingPassword && (
+            <button type="button" disabled={pending}
+              onClick={() => { setChangingPassword(false); setPassword(''); setNewPassword(''); setConfirmation(''); setError(''); }}
+              className="text-sm font-semibold text-primary">Back to sign in</button>
+          )}
+        </form>
+        {!changingPassword && <p className="mt-5 text-sm text-slateText-secondary">Need access or a reset? Contact the Abashyaka team.</p>}
+      </section>
+    </main>
   );
-};
+}

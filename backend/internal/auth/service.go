@@ -34,13 +34,13 @@ type sessionClaims struct {
 // OTPDelivery is a server-generated challenge handed to a delivery transport.
 // The code must never be echoed through the authentication HTTP response.
 type OTPDelivery struct {
-	ChallengeID   string
-	PhoneE164     string
-	Purpose       string
-	Code          string
-	CreatedAt     time.Time
-	ExpiresAt     time.Time
-	RunID         string
+	ChallengeID    string
+	PhoneE164      string
+	Purpose        string
+	Code           string
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+	RunID          string
 	InstallationID string
 }
 
@@ -50,11 +50,12 @@ type OTPDeliveryProvider interface {
 }
 
 type Service struct {
-	db          *database.DB
-	cfg         *config.Config
-	now         func() time.Time
-	otpProvider OTPDeliveryProvider
-	otpLimits   *otpRateLimiter
+	db                *database.DB
+	cfg               *config.Config
+	now               func() time.Time
+	otpProvider       OTPDeliveryProvider
+	otpLimits         *otpRateLimiter
+	merchantWebLimits *otpRateLimiter
 }
 
 func NewService(db *database.DB, cfg *config.Config) *Service {
@@ -72,7 +73,10 @@ func NewService(db *database.DB, cfg *config.Config) *Service {
 // NewServiceWithOTPProvider allows staging to inject a reviewed delivery
 // adapter without tying authentication to a specific paid SMS vendor.
 func NewServiceWithOTPProvider(db *database.DB, cfg *config.Config, provider OTPDeliveryProvider) *Service {
-	return &Service{db: db, cfg: cfg, now: time.Now, otpProvider: provider, otpLimits: newOTPRateLimiter()}
+	return &Service{
+		db: db, cfg: cfg, now: time.Now, otpProvider: provider,
+		otpLimits: newOTPRateLimiter(), merchantWebLimits: newOTPRateLimiter(),
+	}
 }
 
 // ConfigSecret returns the JWT secret for middleware use.
@@ -92,7 +96,28 @@ func (s *Service) Now() time.Time { return s.now() }
 // ValidateAccessToken checks JWT claims and, for application sessions, verifies
 // that the backing session has not expired or been revoked.
 func (s *Service) ValidateAccessToken(ctx context.Context, token string) (*jwt.RegisteredClaims, error) {
+	return s.validateAccessToken(ctx, token, false)
+}
+
+func (s *Service) validateAccessToken(ctx context.Context, token string, allowMerchantWeb bool) (*jwt.RegisteredClaims, error) {
 	claims, err := s.parseSessionToken(token)
+	if err == nil && claims.VerifyAudience(merchantWebAudience, true) {
+		if !allowMerchantWeb || claims.SessionID == "" || s.db == nil {
+			return nil, errInvalidToken
+		}
+		var active bool
+		err = s.db.GetContext(ctx, &active, `
+			SELECT EXISTS (SELECT 1 FROM sessions x JOIN merchant_web_credentials c
+				ON c.user_id=x.user_id AND c.version=x.merchant_web_version
+				WHERE x.id=$1 AND x.user_id=$2 AND x.revoked_at IS NULL AND x.expires_at>$3
+				AND c.revoked_at IS NULL AND c.temporary_until IS NULL
+				AND `+merchantWebEligibleSQL+`)
+		`, claims.SessionID, claims.Subject, s.now())
+		if err != nil || !active {
+			return nil, errInvalidToken
+		}
+		return &claims.RegisteredClaims, nil
+	}
 	if err != nil || claims.SessionID == "" {
 		if err != nil {
 			return nil, err
@@ -164,6 +189,10 @@ func (s *Service) issueLoginTokens(ctx context.Context, userID, userAgent, ipAdd
 }
 
 func (s *Service) issueTokensTx(ctx context.Context, tx *sqlx.Tx, userID, userAgent, ipAddress string) (string, string, error) {
+	return s.issueScopedTokensTx(ctx, tx, userID, userAgent, ipAddress, "")
+}
+
+func (s *Service) issueScopedTokensTx(ctx context.Context, tx *sqlx.Tx, userID, userAgent, ipAddress, merchantWebVersion string) (string, string, error) {
 	now := s.now()
 	sessionID := uuid.NewString()
 	accessClaims := sessionClaims{
@@ -172,6 +201,9 @@ func (s *Service) issueTokensTx(ctx context.Context, tx *sqlx.Tx, userID, userAg
 			Subject: userID, IssuedAt: jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(s.cfg.JWTAccessTTL)), Issuer: "grepmind-near",
 		},
+	}
+	if merchantWebVersion != "" {
+		accessClaims.Audience = jwt.ClaimStrings{merchantWebAudience}
 	}
 	accessToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims).SignedString([]byte(s.cfg.JWTSecret))
 	if err != nil {
@@ -188,6 +220,12 @@ func (s *Service) issueTokensTx(ctx context.Context, tx *sqlx.Tx, userID, userAg
 	`, sessionID, userID, hashToken(refreshToken), refreshExpires, limitStoredValue(userAgent, 512), limitStoredValue(ipAddress, 64))
 	if err != nil {
 		return "", "", err
+	}
+	if merchantWebVersion != "" {
+		_, err = tx.ExecContext(ctx, `UPDATE sessions SET merchant_web_version=$1 WHERE id=$2`, merchantWebVersion, sessionID)
+		if err != nil {
+			return "", "", err
+		}
 	}
 	return accessToken, refreshToken, nil
 }
@@ -210,12 +248,13 @@ func (s *Service) rotateRefreshToken(ctx context.Context, token, userAgent, ipAd
 	}
 	defer tx.Rollback()
 	var sessionID, userID string
+	var merchantWebVersion string
 	var revokedAt sql.NullTime
 	var expiresAt time.Time
 	err = tx.QueryRowxContext(ctx, `
-		SELECT id::text, user_id::text, revoked_at, expires_at
+		SELECT id::text, user_id::text, revoked_at, expires_at, COALESCE(to_jsonb(sessions)->>'merchant_web_version','')
 		FROM sessions WHERE refresh_token_hash = $1 FOR UPDATE
-	`, hashToken(token)).Scan(&sessionID, &userID, &revokedAt, &expiresAt)
+	`, hashToken(token)).Scan(&sessionID, &userID, &revokedAt, &expiresAt, &merchantWebVersion)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", errInvalidToken
 	}
@@ -225,6 +264,15 @@ func (s *Service) rotateRefreshToken(ctx context.Context, token, userAgent, ipAd
 	if revokedAt.Valid || !expiresAt.After(s.now()) {
 		return "", "", errInvalidToken
 	}
+	if merchantWebVersion != "" {
+		var active bool
+		err = tx.GetContext(ctx, &active, `SELECT EXISTS(SELECT 1 FROM merchant_web_credentials c
+			WHERE c.user_id=$1 AND c.version=$2 AND c.revoked_at IS NULL AND c.temporary_until IS NULL
+			AND `+merchantWebEligibleSQL+`)`, userID, merchantWebVersion)
+		if err != nil || !active {
+			return "", "", errInvalidToken
+		}
+	}
 	result, err := tx.ExecContext(ctx, `UPDATE sessions SET revoked_at = $1 WHERE id = $2 AND revoked_at IS NULL`, s.now(), sessionID)
 	if err != nil {
 		return "", "", err
@@ -233,7 +281,7 @@ func (s *Service) rotateRefreshToken(ctx context.Context, token, userAgent, ipAd
 	if err != nil || changed != 1 {
 		return "", "", errInvalidToken
 	}
-	access, refresh, err := s.issueTokensTx(ctx, tx, userID, userAgent, ipAddress)
+	access, refresh, err := s.issueScopedTokensTx(ctx, tx, userID, userAgent, ipAddress, merchantWebVersion)
 	if err != nil {
 		return "", "", err
 	}

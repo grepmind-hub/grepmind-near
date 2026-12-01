@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grepmind_mobile/core/models/customer_address.dart';
@@ -15,8 +16,10 @@ class CheckoutReviewScreen extends ConsumerStatefulWidget {
     super.key,
     required this.businessId,
     required this.businessName,
+    this.initialDelivery = true,
   });
   final String businessId, businessName;
+  final bool initialDelivery;
 
   @override
   ConsumerState<CheckoutReviewScreen> createState() =>
@@ -26,7 +29,9 @@ class CheckoutReviewScreen extends ConsumerStatefulWidget {
 class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
   CustomerAddress? _address;
   Map<String, dynamic>? _quote;
-  bool _delivery = true, _quoting = false, _submitting = false;
+  late bool _delivery;
+  late final bool _pickupOnly;
+  bool _quoting = false, _submitting = false;
   bool _submissionUncertain = false;
   String _paymentMethod = 'cash_on_delivery';
   String? _error, _quoteIdempotencyKey;
@@ -35,6 +40,8 @@ class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
   @override
   void initState() {
     super.initState();
+    _pickupOnly = ref.read(cartProvider).pickupOnly;
+    _delivery = widget.initialDelivery && !_pickupOnly;
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadDefaultAddress());
   }
 
@@ -130,6 +137,9 @@ class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
       }
       setState(() {
         _quote = Map<String, dynamic>.from(response.data['data'] as Map);
+        if (!kDebugMode || _quote?['sandbox_upi_available'] != true) {
+          _paymentMethod = 'cash_on_delivery';
+        }
         _quoteIdempotencyKey = _key();
         _quoting = false;
         _submissionUncertain = false;
@@ -246,7 +256,7 @@ class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
   Widget build(BuildContext context) {
     final cart = ref.watch(cartProvider);
     return Scaffold(
-      backgroundColor: AppTheme.background,
+      backgroundColor: context.abashyaka.canvas,
       appBar: AppBar(title: const Text('Review order')),
       body: ListView(
         padding: const EdgeInsets.all(16),
@@ -257,44 +267,51 @@ class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
                 ?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 12),
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(
-                value: true,
-                label: Text('Delivery'),
-                icon: Icon(Icons.delivery_dining_outlined),
-              ),
-              ButtonSegment(
-                value: false,
-                label: Text('Takeaway'),
-                icon: Icon(Icons.shopping_bag_outlined),
-              ),
-            ],
-            selected: {_delivery},
-            onSelectionChanged: (value) {
-              setState(() {
-                _delivery = value.first;
-                _quote = null;
-                _error = null;
-              });
-              if (!_delivery || _address != null) {
-                _refreshQuote();
-              }
-            },
-          ),
+          if (_pickupOnly)
+            const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.storefront_outlined),
+              title: Text('Pickup from shop'),
+            )
+          else
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(
+                  value: true,
+                  label: Text('Delivery'),
+                  icon: Icon(Icons.delivery_dining_outlined),
+                ),
+                ButtonSegment(
+                  value: false,
+                  label: Text('Takeaway'),
+                  icon: Icon(Icons.shopping_bag_outlined),
+                ),
+              ],
+              selected: {_delivery},
+              onSelectionChanged: (value) {
+                setState(() {
+                  _delivery = value.first;
+                  _quote = null;
+                  _error = null;
+                });
+                if (!_delivery || _address != null) {
+                  _refreshQuote();
+                }
+              },
+            ),
           if (_delivery) ...[
             const SizedBox(height: 12),
             Card(
-              color: Colors.white,
+              color: context.abashyaka.card,
               elevation: 0,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: AppTheme.brandBorder),
+                side: BorderSide(color: context.abashyaka.border),
               ),
               child: ListTile(
-                leading: const Icon(
+                leading: Icon(
                   Icons.location_on_outlined,
-                  color: AppTheme.emerald,
+                  color: context.abashyaka.accent,
                 ),
                 title: Text(_address?.label ?? 'Choose delivery address'),
                 subtitle: Text(
@@ -308,7 +325,7 @@ class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
           ],
           const SizedBox(height: 18),
           Card(
-            color: Colors.white,
+            color: context.abashyaka.card,
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -354,7 +371,7 @@ class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
             ),
           if (_quote != null)
             Card(
-              color: Colors.white,
+              color: context.abashyaka.card,
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -372,8 +389,8 @@ class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
                           padding: const EdgeInsets.only(top: 10),
                           child: Text(
                             'Merchant minimum: ${_money(_amount('minimum_order_minor'))}',
-                            style: const TextStyle(
-                              color: AppTheme.secondaryText,
+                            style: TextStyle(
+                              color: context.abashyaka.textSecondary,
                             ),
                           ),
                         ),
@@ -383,16 +400,16 @@ class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
                       (_quote?['tax_message'] ??
                               'Prices and availability are verified by the merchant server.')
                           .toString(),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: AppTheme.secondaryText,
+                        color: context.abashyaka.textSecondary,
                       ),
                     ),
                     Text(
                       'Quote valid until ${_quote?['expires_at'] ?? ''}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: AppTheme.secondaryText,
+                        color: context.abashyaka.textSecondary,
                       ),
                     ),
                   ],
@@ -410,45 +427,55 @@ class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
               ),
             ),
             const SizedBox(height: 4),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment<String>(
-                  value: 'cash_on_delivery',
-                  label: Text('Cash on Delivery'),
-                  icon: Icon(Icons.payments_outlined),
-                ),
-                ButtonSegment<String>(
-                  value: 'upi',
-                  label: Text('UPI (Sandbox)'),
-                  icon: Icon(Icons.qr_code_2_rounded),
-                ),
-              ],
-              selected: {_paymentMethod},
-              onSelectionChanged: _submitting
-                  ? null
-                  : (selected) =>
-                        setState(() => _paymentMethod = selected.first),
-            ),
+            if (kDebugMode && _quote?['sandbox_upi_available'] == true)
+              SegmentedButton<String>(
+                segments: [
+                  ButtonSegment<String>(
+                    value: 'cash_on_delivery',
+                    label: Text(
+                      _pickupOnly ? 'Pay at pickup' : 'Cash on Delivery',
+                    ),
+                    icon: const Icon(Icons.payments_outlined),
+                  ),
+                  const ButtonSegment<String>(
+                    value: 'upi',
+                    label: Text('UPI (Sandbox)'),
+                    icon: Icon(Icons.qr_code_2_rounded),
+                  ),
+                ],
+                selected: {_paymentMethod},
+                onSelectionChanged: _submitting
+                    ? null
+                    : (selected) =>
+                          setState(() => _paymentMethod = selected.first),
+              ),
             const SizedBox(height: 8),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.payments_outlined, color: AppTheme.emerald),
+              leading: Icon(
+                Icons.payments_outlined,
+                color: context.abashyaka.accent,
+              ),
               title: Text(
                 _paymentMethod == 'upi'
                     ? 'Pay via Sandbox UPI on next step'
+                    : _pickupOnly
+                    ? 'Pay at pickup (QA)'
                     : 'Cash on Delivery (QA)',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               subtitle: Text(
                 _paymentMethod == 'upi'
-                    ? 'After submitting your order, tap Start sandbox payment on the tracking screen.'
+                    ? 'After submitting, start sandbox payment and confirm it on the order details screen.'
+                    : _pickupOnly
+                    ? 'The merchant will review your pickup order.'
                     : 'Order is submitted for merchant acceptance; synthetic COD is recorded at handover.',
               ),
             ),
           ],
           if (_error != null)
             Card(
-              color: const Color(0xFFFFF3F0),
+              color: Theme.of(context).colorScheme.errorContainer,
               child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Row(
@@ -456,7 +483,9 @@ class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
                     Expanded(
                       child: Text(
                         _error!,
-                        style: const TextStyle(color: Color(0xFF9D2B20)),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onErrorContainer,
+                        ),
                       ),
                     ),
                     TextButton(

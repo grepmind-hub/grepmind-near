@@ -37,8 +37,9 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
       final response = await apiClient.get(
         '/businesses',
         queryParameters: {
-          'category_slug': 'medical',
+          'category_slug': 'doctors',
           'city': location.cityName,
+          'locality': location.localityName,
           'limit': 20,
         },
       );

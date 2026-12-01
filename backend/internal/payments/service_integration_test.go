@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
+	"grepmind-near/backend/internal/platformfulfillment"
 	"grepmind-near/backend/pkg/database"
 	"grepmind-near/backend/pkg/logger"
 )
@@ -916,4 +917,83 @@ func TestSandboxPaymentWebhookAndLedgerPostGISAcceptance(t *testing.T) {
 	if earnings != 0 {
 		t.Fatalf("sandbox payment created %d rider earnings", earnings)
 	}
+	t.Run("merchant catalog UPI requires an allowlisted customer and records a verified capture", func(t *testing.T) {
+		t.Setenv("APP_ENV", "test")
+		t.Setenv("PAYMENT_SANDBOX_QA_USER_IDS", "")
+		merchantOrder := uuid.NewString()
+		merchantID := uuid.NewString()
+		if _, err := db.Exec(`INSERT INTO users(id,phone_e164,status) VALUES($1,$2,'active')`, merchantID, "+91"+strings.ReplaceAll(uuid.NewString(), "-", "")[:10]); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO user_roles(user_id,role) VALUES($1,'merchant')`, merchantID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`UPDATE businesses SET owner_user_id=$1 WHERE id=$2`, merchantID, businessID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO customer_orders(id,customer_user_id,business_id,order_type,status,fulfillment_type,payment_method,payment_status,item_total,grand_total,currency,reference_code,order_source)
+			VALUES($1,$2,$3,'food_delivery','placed','takeaway','upi','not_collected',129.50,129.50,'INR',$4,'merchant_catalog')`,
+			merchantOrder, customerID, businessID, "QA-MERCHANT-"+merchantOrder); err != nil {
+			t.Fatal(err)
+		}
+		assertState := func(eligible, simulation bool, status string) {
+			t.Helper()
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/orders/"+merchantOrder+"/payment", nil)
+			req.SetPathValue("id", merchantOrder)
+			rec := httptest.NewRecorder()
+			svc.GetPaymentState(rec, req, customerID)
+			var result struct {
+				Data struct {
+					Eligible   bool   `json:"eligible"`
+					Simulation bool   `json:"sandbox_confirmation_available"`
+					Status     string `json:"payment_status"`
+				}
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != 200 ||
+				result.Data.Eligible != eligible || result.Data.Simulation != simulation || result.Data.Status != status {
+				t.Fatalf("unexpected payment state: HTTP %d %s", rec.Code, rec.Body.String())
+			}
+		}
+		simulate := func() *httptest.ResponseRecorder {
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/orders/"+merchantOrder+"/sandbox-payment-outcomes", strings.NewReader(`{"status":"succeeded"}`))
+			req.SetPathValue("id", merchantOrder)
+			rec := httptest.NewRecorder()
+			svc.SimulatePaymentOutcome(rec, req, customerID)
+			return rec
+		}
+		fulfillment := platformfulfillment.NewService(&database.DB{DB: db})
+		accept := func() *httptest.ResponseRecorder {
+			req := httptest.NewRequest(http.MethodPost, "/merchant/businesses/"+businessID+"/platform-orders/"+merchantOrder+"/accept", nil)
+			req.SetPathValue("businessId", businessID)
+			req.SetPathValue("orderId", merchantOrder)
+			rec := httptest.NewRecorder()
+			fulfillment.Accept(rec, req, merchantID)
+			return rec
+		}
+		assertState(false, false, "not_collected")
+		if svc.MerchantSandboxAvailable(context.Background(), customerID) || simulate().Code != 404 {
+			t.Fatal("sandbox confirmation was available to an account outside the allowlist")
+		}
+		t.Setenv("PAYMENT_SANDBOX_QA_USER_IDS", customerID)
+		if !svc.MerchantSandboxAvailable(context.Background(), customerID) {
+			t.Fatal("sandbox UPI was unavailable to the allowlisted customer")
+		}
+		assertState(true, true, "not_collected")
+		createIntent(merchantOrder)
+		attemptID, _, _ := createSession(merchantOrder, uuid.NewString())
+		if got := accept(); got.Code != 409 || !strings.Contains(got.Body.String(), "PAYMENT_NOT_VERIFIED") {
+			t.Fatalf("merchant acceptance was not blocked before verification: HTTP %d %s", got.Code, got.Body.String())
+		}
+		if got := simulate(); got.Code != 200 {
+			t.Fatalf("sandbox confirmation failed: HTTP %d %s", got.Code, got.Body.String())
+		}
+		assertState(false, true, "paid")
+		if got := accept(); got.Code != 200 {
+			t.Fatalf("merchant could not accept after verification: HTTP %d %s", got.Code, got.Body.String())
+		}
+		var captures int
+		if err := db.Get(&captures, `SELECT count(*) FROM financial_journals WHERE source_type='sandbox_payment_capture' AND source_id=$1`, attemptID); err != nil || captures != 1 {
+			t.Fatalf("expected one capture journal, got %d: %v", captures, err)
+		}
+	})
 }

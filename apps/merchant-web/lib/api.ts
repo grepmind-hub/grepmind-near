@@ -1,3 +1,5 @@
+import type { ProductWrite } from './types';
+
 // Same-origin authenticated API client for merchant workspace data.
 export interface UploadedMedia {
   id: string;
@@ -24,11 +26,12 @@ export interface RealtimeNotification {
 }
 
 export interface MerchantPlatformOrder {
+  fulfillment_type?: string;
   id: string;
   business_id: string;
   reference_code: string;
   status: 'placed' | 'accepted' | 'preparing' | 'ready_for_pickup' | 'rejected' | 'cancelled';
-  vertical: 'food' | 'grocery';
+  vertical: 'food' | 'grocery' | 'retail';
   delivery_locality: string;
   delivery_district: string;
   special_instructions?: string;
@@ -156,6 +159,14 @@ export async function uploadMediaFile(
   return merchantApi<UploadedMedia>('/media/upload', { method: 'POST', body: formData });
 }
 
+export function uploadMerchantImage(businessId: string, purpose: 'product-image' | 'storefront', file: File) {
+  const form = new FormData();
+  form.append('file', file);
+  return merchantApi<UploadedMedia>(`/merchant/businesses/${encodeURIComponent(businessId)}/${purpose}`, {
+    method: 'POST', body: form,
+  });
+}
+
 export async function fetchNotifications(businessId?: string): Promise<RealtimeNotification[]> {
   const query = businessId ? `?business_id=${encodeURIComponent(businessId)}` : '';
   return merchantApi<RealtimeNotification[]>(`/notifications${query}`);
@@ -233,6 +244,7 @@ export async function logoutMerchant(): Promise<void> {
 export interface MerchantProfile {
   id: string; name: string; slug: string; category_slug?: string; category_name?: string;
   description?: string; address_text?: string; locality?: string; city?: string; phone_e164?: string;
+  can_edit_profile?: boolean;
   cover_photo_url?: string; status: string; verification_status: string;
   latitude?: number; longitude?: number;
   accepts_requests?: boolean; service_radius_m?: number;
@@ -269,7 +281,7 @@ export async function saveMerchantCoverage(businessId: string, serviceRadiusM: n
   });
 }
 
-export async function createMerchantProduct(businessId: string, input: { name: string; description: string; price: number; stock_status: string; is_published: boolean; image_url?: string }) {
+export async function createMerchantProduct(businessId: string, input: ProductWrite) {
   return merchantApi(`/merchant/products?business_id=${encodeURIComponent(businessId)}`, { method: 'POST', body: JSON.stringify(input) });
 }
 
@@ -277,7 +289,7 @@ export async function setMerchantProductStock(businessId: string, id: string, st
   await merchantApi(`/merchant/products/${encodeURIComponent(id)}?business_id=${encodeURIComponent(businessId)}`, { method: 'PATCH', body: JSON.stringify({ stock_status: status }) });
 }
 
-export async function updateMerchantProduct(businessId: string, id: string, input: { name: string; description: string; price: number; stock_status: string; is_published: boolean; image_url?: string }) {
+export async function updateMerchantProduct(businessId: string, id: string, input: ProductWrite) {
   await merchantApi(`/merchant/products/${encodeURIComponent(id)}?business_id=${encodeURIComponent(businessId)}`, { method: 'PATCH', body: JSON.stringify(input) });
 }
 

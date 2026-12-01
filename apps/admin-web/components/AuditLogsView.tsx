@@ -8,6 +8,39 @@ interface AuditLogsViewProps {
   logs: AuditLog[];
 }
 
+const productAuditLabels = {
+  name: 'Name',
+  description: 'Description',
+  price: 'Price',
+  stock_status: 'Stock status',
+  available_quantity: 'Quantity',
+  is_published: 'Customer visibility',
+  image_url: 'Product image',
+} as const;
+
+function auditDetails(log: AuditLog) {
+  const created = log.action === 'merchant_catalog.product_created';
+  if ((!created && log.action !== 'merchant_catalog.product_updated') || !log.reason) {
+    return log.reason || 'Verified administrative action';
+  }
+  try {
+    const { before, after } = JSON.parse(log.reason) as {
+      before?: Record<string, unknown>;
+      after: Record<string, unknown>;
+    };
+    return <ul className="space-y-1 break-words">
+      {Object.entries(productAuditLabels).map(([field, label]) => {
+        if (created ? after[field] == null || after[field] === '' : before?.[field] === after[field]) return null;
+        const oldValue = field === 'is_published' ? before?.[field] ? 'Published' : 'Hidden' : String(before?.[field] ?? '—');
+        const newValue = field === 'is_published' ? after[field] ? 'Published' : 'Hidden' : String(after[field] ?? '—');
+        return <li key={field}><span className="font-semibold">{label}</span> {created ? newValue : `${oldValue} → ${newValue}`}</li>;
+      })}
+    </ul>;
+  } catch {
+    return log.reason;
+  }
+}
+
 export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ logs }) => {
   return (
     <div className="space-y-6">
@@ -45,7 +78,7 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ logs }) => {
                   <div className="text-[10px] text-[#98A2B3] font-mono">{log.target_id}</div>
                 </td>
                 <td className="py-3 px-4 text-[#475467]">
-                  {log.reason || 'Verified administrative action'}
+                  {auditDetails(log)}
                 </td>
                 <td className="py-3 px-4 text-[#667085] whitespace-nowrap font-mono text-[11px]">
                   {log.actor_phone || '+91 00000 00000'}

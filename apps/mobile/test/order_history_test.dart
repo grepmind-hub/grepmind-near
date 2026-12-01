@@ -124,10 +124,47 @@ void main() {
               ),
             ),
           ],
-          child: MaterialApp(home: OrderTrackingScreen(orderId: order.id)),
+          child: Builder(
+            builder: (context) => MaterialApp(
+              theme: AppTheme.lightTheme(context),
+              darkTheme: AppTheme.darkTheme(context),
+              themeMode: source == 'merchant_catalog'
+                  ? ThemeMode.dark
+                  : ThemeMode.light,
+              home: OrderTrackingScreen(orderId: order.id),
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
+      final palette = source == 'merchant_catalog'
+          ? AbashyakaPalette.dark
+          : AbashyakaPalette.light;
+      expect(
+        tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
+        palette.canvas,
+      );
+      expect(
+        tester.widget<AppBar>(find.byType(AppBar)).backgroundColor,
+        palette.card,
+      );
+      final merchantName = find.text(order.businessName);
+      expect(
+        tester.widget<Text>(merchantName).style?.color,
+        palette.textPrimary,
+      );
+      expect(
+        find.ancestor(
+          of: merchantName,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Container &&
+                widget.decoration is BoxDecoration &&
+                (widget.decoration! as BoxDecoration).color == palette.card,
+          ),
+        ),
+        findsOneWidget,
+      );
       final action = find.text('Show delivery verification code');
       expect(action, findsNothing);
       executionState = 'en_route';
@@ -171,6 +208,28 @@ void main() {
       ..add(
         InterceptorsWrapper(
           onRequest: (options, handler) {
+            if (options.path == '/customer/requests') {
+              handler.resolve(
+                Response(
+                  requestOptions: options,
+                  data: {
+                    'data': {
+                      'requests': [
+                        {
+                          'id': 'request-1',
+                          'business_id': 'business-2',
+                          'business_name': 'Local repair',
+                          'service_name': 'AC repair',
+                          'status': 'requested',
+                          'created_at': '2026-11-27T00:00:00Z',
+                        },
+                      ],
+                    },
+                  },
+                ),
+              );
+              return;
+            }
             loads++;
             handler.resolve(
               Response(
@@ -212,7 +271,7 @@ void main() {
         ],
         child: Builder(
           builder: (context) => MaterialApp(
-            theme: AppTheme.lightTheme(context),
+            theme: AppTheme.darkTheme(context),
             home: const OrderHistoryScreen(),
           ),
         ),
@@ -228,6 +287,25 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('QA Restaurant · Active'), findsOneWidget);
     expect(loads, 2);
+    await tester.scrollUntilVisible(
+      find.text('AC repair'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('AC repair'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('History'),
+      -180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('History'));
+    await tester.pumpAndSettle();
+    expect(find.text('QA Restaurant · Active'), findsNothing);
+    expect(find.text('AC repair'), findsNothing);
+    expect(
+      find.text('No completed or cancelled activity yet.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('order list uses type labels and opens exact order details', (

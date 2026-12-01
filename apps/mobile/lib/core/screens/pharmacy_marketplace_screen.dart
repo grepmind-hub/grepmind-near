@@ -50,6 +50,7 @@ class _PharmacyMarketplaceScreenState
         queryParameters: {
           'category_slug': 'medical',
           'city': location.cityName,
+          'locality': location.localityName,
           'limit': 20,
         },
       );

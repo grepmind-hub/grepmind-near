@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"grepmind-near/backend/internal/discovery"
 	"log"
 	"net/http"
 	"strconv"
@@ -57,6 +58,7 @@ type order struct {
 	BusinessID          string        `json:"business_id" db:"business_id"`
 	ReferenceCode       string        `json:"reference_code" db:"reference_code"`
 	Status              string        `json:"status" db:"status"`
+	FulfillmentType     string        `json:"fulfillment_type" db:"fulfillment_type"`
 	Vertical            string        `json:"vertical" db:"platform_vertical"`
 	Locality            string        `json:"delivery_locality" db:"delivery_locality"`
 	District            string        `json:"delivery_district" db:"delivery_district"`
@@ -70,11 +72,11 @@ type order struct {
 	StatusEvents        []statusEvent `json:"status_events" db:"-"`
 }
 
-const orderColumns = `SELECT o.id::text,o.business_id::text,o.reference_code,o.status,COALESCE(o.platform_vertical, CASE WHEN o.order_type='food_delivery' THEN 'food' ELSE 'grocery' END) AS platform_vertical,
+const orderColumns = `SELECT o.id::text,o.business_id::text,o.reference_code,o.status,COALESCE(o.fulfillment_type,'') AS fulfillment_type,COALESCE(o.platform_vertical, CASE WHEN b.category_slug IN (` + discovery.RetailProductSlugsSQL + `) THEN 'retail' WHEN o.order_type='food_delivery' THEN 'food' ELSE 'grocery' END) AS platform_vertical,
 	COALESCE(l.name,'') AS delivery_locality,COALESCE(d.name,'') AS delivery_district,COALESCE(o.customer_notes,'') AS customer_notes,COALESCE(o.payment_status,'not_collected') AS payment_status,COALESCE(o.payment_method,'') AS payment_method,
 	CASE WHEN EXISTS(SELECT 1 FROM cod_collections c WHERE c.order_id=o.id) THEN 'collected' WHEN EXISTS(SELECT 1 FROM cod_obligations ob WHERE ob.order_id=o.id) THEN 'due' ELSE 'not_applicable' END AS cod_collection_state,
 	o.created_at::text AS created_at,o.updated_at::text AS updated_at
-	FROM customer_orders o
+	FROM customer_orders o JOIN businesses b ON b.id=o.business_id
 	LEFT JOIN platform_delivery_localities l ON l.id=o.delivery_locality_id
 	LEFT JOIN platform_districts d ON d.id=l.district_id`
 
@@ -119,7 +121,7 @@ func (s *Service) List(w http.ResponseWriter, r *http.Request, userID string) {
 	result := make([]order, 0)
 	for rows.Next() {
 		var value order
-		if err := rows.Scan(&value.ID, &value.BusinessID, &value.ReferenceCode, &value.Status, &value.Vertical, &value.Locality, &value.District, &value.SpecialInstructions, &value.PaymentStatus, &value.PaymentMethod, &value.CODCollectionState, &value.CreatedAt, &value.UpdatedAt); err != nil {
+		if err := rows.Scan(&value.ID, &value.BusinessID, &value.ReferenceCode, &value.Status, &value.FulfillmentType, &value.Vertical, &value.Locality, &value.District, &value.SpecialInstructions, &value.PaymentStatus, &value.PaymentMethod, &value.CODCollectionState, &value.CreatedAt, &value.UpdatedAt); err != nil {
 			writeError(w, 500, "INTERNAL_ERROR", "Unable to read assigned orders.")
 			return
 		}
@@ -196,13 +198,13 @@ func (s *Service) transition(w http.ResponseWriter, r *http.Request, userID, tar
 		writeError(w, 404, "NOT_FOUND", "Platform order not found.")
 		return
 	}
-	var customerID, previous, lockedReference, lockedVertical, lockedLocality, lockedDistrict, lockedNotes, lockedPayment, lockedMethod, lockedCODState, lockedCreated, lockedUpdated string
+	var customerID, previous, lockedReference, lockedFulfillment, lockedVertical, lockedLocality, lockedDistrict, lockedNotes, lockedPayment, lockedMethod, lockedCODState, lockedCreated, lockedUpdated string
 	changed := false
 	err := s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
 		if !lockBusinessAccess(r.Context(), tx, userID, businessID) {
 			return fail(403, "FORBIDDEN", "Active membership in this business is required.")
 		}
-		if err := tx.QueryRowxContext(r.Context(), orderColumns+` WHERE o.id=$1 AND o.business_id=$2 AND o.order_source IN ('platform_catalog', 'merchant_catalog') FOR UPDATE OF o`, orderID, businessID).Scan(&orderID, &businessID, &lockedReference, &previous, &lockedVertical, &lockedLocality, &lockedDistrict, &lockedNotes, &lockedPayment, &lockedMethod, &lockedCODState, &lockedCreated, &lockedUpdated); err != nil {
+		if err := tx.QueryRowxContext(r.Context(), orderColumns+` WHERE o.id=$1 AND o.business_id=$2 AND o.order_source IN ('platform_catalog', 'merchant_catalog') FOR UPDATE OF o`, orderID, businessID).Scan(&orderID, &businessID, &lockedReference, &previous, &lockedFulfillment, &lockedVertical, &lockedLocality, &lockedDistrict, &lockedNotes, &lockedPayment, &lockedMethod, &lockedCODState, &lockedCreated, &lockedUpdated); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return fail(404, "NOT_FOUND", "Platform order not found.")
 			}

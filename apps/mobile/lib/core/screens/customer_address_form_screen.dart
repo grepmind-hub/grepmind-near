@@ -142,7 +142,7 @@ class _CustomerAddressFormScreenState extends State<CustomerAddressFormScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppTheme.background,
+    backgroundColor: context.abashyaka.canvas,
     appBar: AppBar(
       title: Text(widget.address == null ? 'Add address' : 'Edit address'),
     ),
@@ -238,14 +238,17 @@ class _CustomerAddressFormScreenState extends State<CustomerAddressFormScreen> {
           ),
           _field('state', 'State'),
           Card(
-            color: Colors.white,
+            color: context.abashyaka.card,
             elevation: 0,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
-              side: const BorderSide(color: AppTheme.brandBorder),
+              side: BorderSide(color: context.abashyaka.border),
             ),
             child: ListTile(
-              leading: const Icon(Icons.map_outlined, color: AppTheme.emerald),
+              leading: Icon(
+                Icons.map_outlined,
+                color: context.abashyaka.accent,
+              ),
               title: Text(
                 _pin == null ? 'Add map pin (optional)' : 'Map pin saved',
                 style: const TextStyle(fontWeight: FontWeight.w600),

@@ -8,8 +8,8 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grepmind_mobile/core/constants/app_constants.dart';
-import 'package:grepmind_mobile/core/data/category_listings_data.dart';
 import 'package:grepmind_mobile/core/models/business.dart';
+import 'package:grepmind_mobile/core/data/category_listings_data.dart';
 import 'package:grepmind_mobile/core/network/api_client.dart';
 import 'package:grepmind_mobile/core/notifications/notification_manager.dart';
 
@@ -515,6 +515,7 @@ class BusinessesNotifier extends StateNotifier<BusinessesState> {
     int? radiusM,
     String? categorySlug,
     String? city,
+    String? locality,
     bool? openNow,
     bool? availableNow,
     String sort = 'relevance',
@@ -535,12 +536,13 @@ class BusinessesNotifier extends StateNotifier<BusinessesState> {
           'lat': lat,
           'lng': lng,
           'radius_m': radiusM ?? 5000,
-          'category_slug': categorySlug,
           'city': city,
+          'locality': ?locality,
+          if (locality != null && categorySlug != null) 'category_slug': categorySlug,
           'open_now': openNow,
           'available_now': availableNow,
           'sort': sort,
-          'limit': AppConstants.defaultLimit,
+          'limit': categorySlug == null ? AppConstants.defaultLimit : 50,
           'cursor': state.cursor,
         },
       );
@@ -553,37 +555,19 @@ class BusinessesNotifier extends StateNotifier<BusinessesState> {
               ?.map((e) => Business.fromJson(e as Map<String, dynamic>))
               .toList() ??
           const [];
+      final matchingItems = items.where((item) => CategoryListingsData.matchesCategory(item.categorySlug, categorySlug)).toList();
       final meta = data['meta'] as Map<String, dynamic>?;
 
-      var resolvedItems = items;
-      if (resolvedItems.isEmpty) {
-        resolvedItems = CategoryListingsData.getListingsForCategory(
-          categorySlug,
-          query: query,
-          maxRadiusM: radiusM,
-          sortBy: sort,
-        );
-      }
 
       state = state.copyWith(
-        items: reset ? resolvedItems : [...state.items, ...resolvedItems],
+        items: reset ? matchingItems : [...state.items, ...matchingItems],
         isLoading: false,
         cursor: meta?['next_cursor'] as String?,
-        hasMore: resolvedItems.length >= AppConstants.defaultLimit,
+        hasMore: (meta?['next_cursor'] as String?)?.isNotEmpty ?? false,
       );
     } catch (e) {
       if (!mounted || requestSequence != _requestSequence) return;
-      final fallback = CategoryListingsData.getListingsForCategory(
-        categorySlug,
-        query: query,
-        maxRadiusM: radiusM,
-        sortBy: sort,
-      );
-      if (fallback.isNotEmpty) {
-        state = state.copyWith(items: fallback, isLoading: false, error: null);
-      } else {
-        state = state.copyWith(isLoading: false, error: e.toString());
-      }
+      state = state.copyWith(isLoading: false, error: e.toString());
     }
   }
 
@@ -625,33 +609,16 @@ class BusinessesNotifier extends StateNotifier<BusinessesState> {
           const [];
       final meta = data['meta'] as Map<String, dynamic>?;
 
-      var resolvedItems = items;
-      if (resolvedItems.isEmpty) {
-        resolvedItems = CategoryListingsData.getListingsForCategory(
-          categorySlug,
-          maxRadiusM: radiusM,
-          sortBy: 'distance',
-        );
-      }
 
       state = state.copyWith(
-        items: reset ? resolvedItems : [...state.items, ...resolvedItems],
+        items: reset ? items : [...state.items, ...items],
         isLoading: false,
         cursor: meta?['next_cursor'] as String?,
-        hasMore: resolvedItems.length >= AppConstants.defaultLimit,
+        hasMore: items.length >= AppConstants.defaultLimit,
       );
     } catch (e) {
       if (!mounted || requestSequence != _requestSequence) return;
-      final fallback = CategoryListingsData.getListingsForCategory(
-        categorySlug,
-        maxRadiusM: radiusM,
-        sortBy: 'distance',
-      );
-      if (fallback.isNotEmpty) {
-        state = state.copyWith(items: fallback, isLoading: false, error: null);
-      } else {
-        state = state.copyWith(isLoading: false, error: e.toString());
-      }
+      state = state.copyWith(isLoading: false, error: e.toString());
     }
   }
 
@@ -771,47 +738,7 @@ class BusinessDetailNotifier extends StateNotifier<BusinessDetailState> {
         isLoading: false,
       );
     } catch (e) {
-      // Offline / Local showcase fallback: look up in CategoryListingsData.allListings
-      final localBiz = CategoryListingsData.allListings.cast<Business?>().firstWhere(
-        (b) => b?.id == businessId,
-        orElse: () => null,
-      );
-      if (localBiz != null) {
-        final detail = BusinessDetail(
-          id: localBiz.id,
-          name: localBiz.name,
-          categorySlug: localBiz.categorySlug,
-          categoryName: localBiz.categoryName,
-          addressText: localBiz.addressText,
-          locality: localBiz.locality,
-          city: localBiz.city,
-          distanceM: localBiz.distanceM,
-          status: localBiz.status,
-          verificationStatus: localBiz.verificationStatus,
-          phoneE164: localBiz.phoneE164,
-          isOpenNow: localBiz.isOpenNow,
-          acceptsRequests: localBiz.acceptsRequests,
-          rating: localBiz.rating,
-          reviewCount: localBiz.reviewCount,
-          deliveryEnabled: localBiz.deliveryEnabled,
-          tableBookingEnabled: localBiz.tableBookingEnabled,
-          description: localBiz.description,
-          latitude: localBiz.latitude,
-          longitude: localBiz.longitude,
-          amenities: const ['Verified Listing', 'Instant Response', 'Local Guarantee'],
-        );
-        state = state.copyWith(
-          detail: detail,
-          products: const [],
-          services: const [],
-          offers: const [],
-          businessHours: const [],
-          isLoading: false,
-          error: null,
-        );
-      } else {
-        state = state.copyWith(isLoading: false, error: e.toString());
-      }
+      state = state.copyWith(isLoading: false, error: e.toString());
     }
   }
 
@@ -855,7 +782,6 @@ class FavoritesNotifier extends StateNotifier<FavoritesState> {
   FavoritesNotifier() : super(const FavoritesState());
 
   Future<void> load() async {
-    debugPrint('FAVORITES_LOAD: starting load');
     state = state.copyWith(isLoading: true);
     try {
       final res = await apiClient
@@ -867,25 +793,11 @@ class FavoritesNotifier extends StateNotifier<FavoritesState> {
               ?.map((e) => Business.fromJson(e as Map<String, dynamic>))
               .toList() ??
           const [];
-      // If API returns items, use them; in showcase / empty account, seed with authentic local places
-      final items = apiItems.isNotEmpty
-          ? apiItems
-          : CategoryListingsData.allListings.take(3).toList();
-      debugPrint('FAVORITES_LOAD: success, items=${items.length}');
-      state = state.copyWith(items: items, isLoading: false, error: null);
+      if (!mounted) return;
+      state = state.copyWith(items: apiItems, isLoading: false);
     } catch (e) {
-      debugPrint('FAVORITES_LOAD: catch error=$e, currentItems=${state.items.length}');
-      // Offline / Local showcase fallback: preserve existing items or initialize with curated favorites
-      if (state.items.isEmpty) {
-        final sampleFavorites = CategoryListingsData.allListings.take(3).toList();
-        state = state.copyWith(
-          items: sampleFavorites,
-          isLoading: false,
-          error: null,
-        );
-      } else {
-        state = state.copyWith(isLoading: false, error: null);
-      }
+      if (!mounted) return;
+      state = state.copyWith(isLoading: false, error: e.toString());
     }
   }
 
@@ -910,26 +822,6 @@ class FavoritesNotifier extends StateNotifier<FavoritesState> {
       }
       return favorited;
     } catch (_) {
-      // Offline / showcase fallback: toggle in-memory so bookmarks work seamlessly
-      final exists = state.items.any((b) => b.id == businessId);
-      if (exists) {
-        state = state.copyWith(
-          items: state.items.where((b) => b.id != businessId).toList(),
-          error: null,
-        );
-        return false;
-      } else {
-        final matches = CategoryListingsData.allListings.where(
-          (b) => b.id == businessId,
-        );
-        if (matches.isNotEmpty) {
-          state = state.copyWith(
-            items: [matches.first, ...state.items],
-            error: null,
-          );
-          return true;
-        }
-      }
       return null;
     }
   }
@@ -953,13 +845,8 @@ class FavoritesNotifier extends StateNotifier<FavoritesState> {
       state = state.copyWith(isLoading: false);
       return true;
     } catch (_) {
-      // Offline / showcase fallback: clear local state directly
-      state = state.copyWith(
-        items: const [],
-        isLoading: false,
-        error: null,
-      );
-      return true;
+      state = state.copyWith(isLoading: false);
+      return false;
     }
   }
 }
@@ -1436,6 +1323,7 @@ class MerchantCatalogState {
   final String selectedProductFilter;
   final String selectedServiceFilter;
   final bool supportsGst;
+  final bool supportsPacks;
 
   const MerchantCatalogState({
     this.products = const [],
@@ -1446,6 +1334,7 @@ class MerchantCatalogState {
     this.selectedProductFilter = 'all',
     this.selectedServiceFilter = 'all',
     this.supportsGst = false,
+    this.supportsPacks = false,
   });
 
   MerchantCatalogState copyWith({
@@ -1458,6 +1347,7 @@ class MerchantCatalogState {
     String? selectedProductFilter,
     String? selectedServiceFilter,
     bool? supportsGst,
+    bool? supportsPacks,
   }) {
     return MerchantCatalogState(
       products: products ?? this.products,
@@ -1470,6 +1360,7 @@ class MerchantCatalogState {
       selectedServiceFilter:
           selectedServiceFilter ?? this.selectedServiceFilter,
       supportsGst: supportsGst ?? this.supportsGst,
+      supportsPacks: supportsPacks ?? this.supportsPacks,
     );
   }
 
@@ -1546,7 +1437,12 @@ class MerchantCatalogNotifier extends StateNotifier<MerchantCatalogState> {
 
       final prodsList =
           (prodsData['data'] as List<dynamic>?)
-              ?.map((e) => Product.fromJson(e as Map<String, dynamic>))
+              ?.map(
+                (e) => Product.fromJson(
+                  e as Map<String, dynamic>,
+                  merchantCatalog: true,
+                ),
+              )
               .toList() ??
           [];
       final srvsList =
@@ -1562,6 +1458,8 @@ class MerchantCatalogNotifier extends StateNotifier<MerchantCatalogState> {
             (prodsData['meta']
                 as Map<String, dynamic>?)?['supports_catalog_gst'] ==
             true,
+        supportsPacks:
+            (prodsData['meta'] as Map<String, dynamic>?)?['supports_catalog_packs'] == true,
         isLoading: false,
       );
     } catch (e) {
@@ -1581,6 +1479,7 @@ class MerchantCatalogNotifier extends StateNotifier<MerchantCatalogState> {
     String? unitLabel,
     double? mrp,
     int? gstRateBasisPoints,
+    List<Map<String, dynamic>>? packs,
   }) async {
     try {
       await apiClient.post(
@@ -1597,6 +1496,7 @@ class MerchantCatalogNotifier extends StateNotifier<MerchantCatalogState> {
           'unit_label': ?unitLabel,
           'mrp': ?mrp,
           'gst_rate_bps': ?gstRateBasisPoints,
+          'packs': ?packs,
         },
       );
       await loadCatalog();

@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"grepmind-near/backend/internal/discovery"
 
 	"grepmind-near/backend/pkg/database"
 )
@@ -23,14 +24,27 @@ import (
 type OrderStatusPublisher func(ctx context.Context, customerID, businessID, orderID, status string)
 
 type Service struct {
-	db                 *database.DB
-	publishOrderStatus OrderStatusPublisher
+	db                  *database.DB
+	publishOrderStatus  OrderStatusPublisher
+	sandboxUPIAvailable func(context.Context, string) bool
 }
 
 func NewService(db *database.DB) *Service { return &Service{db: db} }
 
+// A listed pack group is a display record. The chosen pack is the orderable row.
+const orderableMerchantProduct = ` FROM products p LEFT JOIN products parent
+	ON parent.id=p.pack_parent_id AND parent.business_id=p.business_id
+	WHERE p.id=$1 AND p.business_id=$2 AND NOT p.has_packs AND NOT p.pack_archived
+	AND (p.pack_parent_id IS NULL OR (parent.is_published AND parent.has_packs))`
+
+const merchantOrderProductName = `CASE WHEN p.pack_parent_id IS NULL THEN p.name ELSE concat(parent.name, ' · ', p.unit_label) END`
+
 func (s *Service) SetOrderStatusPublisher(publisher OrderStatusPublisher) {
 	s.publishOrderStatus = publisher
+}
+
+func (s *Service) SetSandboxUPIAvailability(check func(context.Context, string) bool) {
+	s.sandboxUPIAvailable = check
 }
 
 type cartValidationItem struct {
@@ -65,9 +79,9 @@ func (s *Service) ValidateCart(w http.ResponseWriter, r *http.Request, userID st
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "Orderable business not found.")
 		return
 	}
-	// This cart release supports established food, dining and grocery workflows.
-	// Category names do not implicitly grant commerce capability.
-	if !enabled || (category != "restaurant" && category != "cafe" && category != "grocery" && category != "supermarket" && category != "bakery") {
+	pickupOnly := discovery.RetailProductCategory(category) != ""
+	if !discovery.MerchantProductOrderingEnabled(category, enabled) ||
+		(pickupOnly && !discovery.RetailPickupAvailable(r.Context(), s.db, businessID)) {
 		writeError(w, http.StatusConflict, "ORDERING_UNAVAILABLE", "This business does not currently support product ordering.")
 		return
 	}
@@ -90,7 +104,7 @@ func (s *Service) ValidateCart(w http.ResponseWriter, r *http.Request, userID st
 		var priceText sql.NullString
 		var published bool
 		var quantity sql.NullInt64
-		err := s.db.QueryRowxContext(r.Context(), `SELECT name,currency,price::text,stock_status,inventory_mode,available_quantity,is_published FROM products WHERE id=$1 AND business_id=$2`, requested.ProductID, businessID).Scan(&name, &currency, &priceText, &stockStatus, &inventoryMode, &quantity, &published)
+		err := s.db.QueryRowxContext(r.Context(), `SELECT `+merchantOrderProductName+`,p.currency,p.price::text,p.stock_status,p.inventory_mode,p.available_quantity,p.is_published`+orderableMerchantProduct, requested.ProductID, businessID).Scan(&name, &currency, &priceText, &stockStatus, &inventoryMode, &quantity, &published)
 		item := map[string]interface{}{"product_id": requested.ProductID, "quantity": requested.Quantity, "available": false, "reason": "unavailable"}
 		if err == nil && published && priceText.Valid && stockStatus != "out_of_stock" {
 			minor, validPrice := decimalToMinor(priceText.String)
@@ -111,7 +125,7 @@ func (s *Service) ValidateCart(w http.ResponseWriter, r *http.Request, userID st
 	if subtotalMinor < minimumMinor {
 		valid = false
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"data": map[string]interface{}{"business_id": businessID, "business_name": businessName, "items": items, "item_subtotal_minor": subtotalMinor, "minimum_order_minor": minimumMinor, "currency": "INR", "valid": valid, "minimum_met": subtotalMinor >= minimumMinor}, "meta": map[string]interface{}{"request_id": "cart-validation"}})
+	writeJSON(w, http.StatusOK, map[string]interface{}{"data": map[string]interface{}{"business_id": businessID, "business_name": businessName, "items": items, "item_subtotal_minor": subtotalMinor, "minimum_order_minor": minimumMinor, "currency": "INR", "valid": valid, "minimum_met": subtotalMinor >= minimumMinor, "pickup_only": pickupOnly}, "meta": map[string]interface{}{"request_id": "cart-validation"}})
 }
 
 func nullableInt(value sql.NullInt64) interface{} {
@@ -433,8 +447,8 @@ func (s *Service) CreateOrder(w http.ResponseWriter, r *http.Request, userID str
 				return checkoutError(409, "QUOTE_MISMATCH", "Checkout fulfillment changed. Refresh the quote.")
 			}
 			business, err := loadQuoteBusiness(tx, businessID)
-			if err != nil || !business.DeliveryEnabled || (business.Category != "restaurant" && business.Category != "cafe" && business.Category != "grocery" && business.Category != "supermarket" && business.Category != "bakery") {
-				return checkoutError(409, "ORDERING_UNAVAILABLE", "This business does not currently support food ordering.")
+			if err != nil || !s.productCheckoutAvailable(r.Context(), tx, businessID, business, quoteFulfillment) {
+				return checkoutError(409, "ORDERING_UNAVAILABLE", "This business does not support that fulfillment option.")
 			}
 			open, err := isBusinessOpen(tx, businessID, time.Now())
 			if err != nil {
@@ -507,7 +521,7 @@ func (s *Service) CreateOrder(w http.ResponseWriter, r *http.Request, userID str
 				seenProducts[requested.ProductID] = true
 				var productName, dietary, priceText, inventoryMode, stockStatus string
 				var available sql.NullInt64
-				err := tx.QueryRowx(`SELECT name,price::text,COALESCE(dietary_type,''),inventory_mode,available_quantity,stock_status FROM products WHERE id=$1 AND business_id=$2 AND is_published=true FOR UPDATE`, requested.ProductID, businessID).Scan(&productName, &priceText, &dietary, &inventoryMode, &available, &stockStatus)
+				err := tx.QueryRowx(`SELECT `+merchantOrderProductName+`,p.price::text,COALESCE(p.dietary_type,''),p.inventory_mode,p.available_quantity,p.stock_status`+orderableMerchantProduct+` AND p.is_published FOR UPDATE OF p`, requested.ProductID, businessID).Scan(&productName, &priceText, &dietary, &inventoryMode, &available, &stockStatus)
 				if errors.Is(err, sql.ErrNoRows) || (err == nil && stockStatus == "out_of_stock") {
 					return checkoutError(409, "ITEM_UNAVAILABLE", "A cart item is no longer available. Refresh the cart.")
 				}
@@ -1105,7 +1119,7 @@ func restoreOrderInventory(tx *sqlx.Tx, orderID string) error {
 	return nil
 }
 
-const orderSelect = `SELECT o.id,o.business_id,b.name business_name,COALESCE(b.locality,'') business_locality,COALESCE(b.phone_e164,'') business_phone,COALESCE(b.cover_photo_url,'') business_cover_url,o.order_type,o.order_source,COALESCE(o.platform_vertical,'') platform_vertical,COALESCE(o.delivery_locality_id::text,'') delivery_locality_id,o.status,COALESCE(o.fulfillment_type,'') fulfillment_type,COALESCE(o.delivery_address,'') delivery_address,COALESCE(o.delivery_address_id::text,'') delivery_address_id,COALESCE(o.delivery_address_snapshot::text,'') delivery_address_snapshot,COALESCE(o.customer_notes,'') customer_notes,o.item_total,o.delivery_fee,o.tax_amount,o.grand_total,o.currency,COALESCE(o.payment_status,'not_collected') payment_status,COALESCE(o.payment_method,'') payment_method,o.eta_minutes,o.reservation_at,o.reservation_end_at,o.guest_count,COALESCE(o.seating_area,'') seating_area,COALESCE(o.room_product_id::text,'') room_product_id,o.reference_code,o.created_at,o.updated_at FROM customer_orders o JOIN businesses b ON b.id=o.business_id`
+const orderSelect = `SELECT o.id,o.business_id,b.name business_name,COALESCE(b.locality,'') business_locality,COALESCE(b.phone_e164,'') business_phone,COALESCE(b.cover_photo_url,'') business_cover_url,o.order_type,o.order_source,COALESCE(o.platform_vertical,CASE WHEN o.order_source='merchant_catalog' AND o.order_type='food_delivery' AND b.category_slug IN (` + discovery.RetailProductSlugsSQL + `) THEN 'retail' ELSE '' END) platform_vertical,COALESCE(o.delivery_locality_id::text,'') delivery_locality_id,o.status,COALESCE(o.fulfillment_type,'') fulfillment_type,COALESCE(o.delivery_address,'') delivery_address,COALESCE(o.delivery_address_id::text,'') delivery_address_id,COALESCE(o.delivery_address_snapshot::text,'') delivery_address_snapshot,COALESCE(o.customer_notes,'') customer_notes,o.item_total,o.delivery_fee,o.tax_amount,o.grand_total,o.currency,COALESCE(o.payment_status,'not_collected') payment_status,COALESCE(o.payment_method,'') payment_method,o.eta_minutes,o.reservation_at,o.reservation_end_at,o.guest_count,COALESCE(o.seating_area,'') seating_area,COALESCE(o.room_product_id::text,'') room_product_id,o.reference_code,o.created_at,o.updated_at FROM customer_orders o JOIN businesses b ON b.id=o.business_id`
 
 func (s *Service) loadOrder(ctx context.Context, id, userID string, merchant bool) (*orderResponse, error) {
 	q := orderSelect + ` WHERE o.id=$1 AND o.customer_user_id=$2`

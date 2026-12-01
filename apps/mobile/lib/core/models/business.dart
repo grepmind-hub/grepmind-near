@@ -775,6 +775,7 @@ class BusinessHour extends Equatable {
 
 class Product extends Equatable {
   final String id;
+  final String? productCode;
   final String businessId;
   final String name;
   final String? description;
@@ -794,9 +795,11 @@ class Product extends Equatable {
   final int? gstRateBasisPoints;
   final String? barcode;
   final String? groceryCategory;
+  final List<Product> packs;
 
   const Product({
     required this.id,
+    this.productCode,
     required this.businessId,
     required this.name,
     this.description,
@@ -816,11 +819,16 @@ class Product extends Equatable {
     this.gstRateBasisPoints,
     this.barcode,
     this.groceryCategory,
+    this.packs = const [],
   });
 
-  factory Product.fromJson(Map<String, dynamic> json) {
+  factory Product.fromJson(
+    Map<String, dynamic> json, {
+    bool merchantCatalog = false,
+  }) {
     return Product(
       id: json['id'] as String,
+      productCode: merchantCatalog ? json['product_code'] as String? : null,
       businessId: json['business_id'] as String? ?? '',
       name: json['name'] as String? ?? '',
       description: json['description'] as String?,
@@ -842,6 +850,10 @@ class Product extends Equatable {
       gstRateBasisPoints: (json['gst_rate_bps'] as num?)?.toInt(),
       barcode: json['barcode'] as String?,
       groceryCategory: json['grocery_category'] as String?,
+      packs: (json['packs'] as List? ?? const [])
+          .cast<Map<String, dynamic>>()
+          .map(Product.fromJson)
+          .toList(growable: false),
     );
   }
 
@@ -865,6 +877,7 @@ class Product extends Equatable {
   @override
   List<Object?> get props => [
     id,
+    productCode,
     businessId,
     name,
     description,
@@ -884,6 +897,7 @@ class Product extends Equatable {
     gstRateBasisPoints,
     barcode,
     groceryCategory,
+    packs,
   ];
 }
 

@@ -1,6 +1,7 @@
 export interface Business {
   id: string;
   ownerPhone?: string;
+  description?: string;
   name: string;
   category: string;
   categorySlug: string;
@@ -20,6 +21,7 @@ export interface Business {
 }
 
 export interface ServiceRequest {
+  slotId?: string;
   id: string;
   businessId: string;
   customerName: string;
@@ -33,7 +35,47 @@ export interface ServiceRequest {
   createdAt: string;
 }
 
+export interface CatalogPack {
+  id?: string;
+  unit_label: string;
+  price: number;
+  mrp?: number | null;
+  available_quantity?: number | null;
+  stock_status: string;
+  updated_at?: string;
+}
+
+export interface ProductWrite {
+  dietary_type?: string;
+  name: string;
+  description: string;
+  price: number;
+  stock_status: string;
+  is_published: boolean;
+  image_url?: string;
+  inventory_mode: string;
+  available_quantity: number | null;
+  unit_label?: string;
+  mrp: number | null;
+  gst_rate_bps: number | null;
+  barcode: string;
+  grocery_category: string;
+  updated_at?: string;
+  packs?: CatalogPack[];
+}
+
 export interface ProductItem {
+  dietaryType?: string;
+  productCode?: string;
+  inventoryMode?: string;
+  availableQuantity?: number;
+  unitLabel?: string;
+  mrp?: number;
+  gstRateBps?: number;
+  barcode?: string;
+  groceryCategory?: string;
+  updatedAt?: string;
+  packs?: CatalogPack[];
   id: string;
   businessId: string;
   name: string;

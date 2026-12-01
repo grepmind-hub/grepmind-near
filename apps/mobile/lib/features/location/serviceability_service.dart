@@ -1,5 +1,18 @@
 import 'package:grepmind_mobile/core/network/api_client.dart';
 
+/// Approved pilot locality centers from the serviceability configuration.
+({double latitude, double longitude})? configuredLocalityCenter(
+  String district,
+  String locality,
+) => switch ((district.trim().toLowerCase(), locality.trim().toLowerCase())) {
+  ('jajpur', 'chhatia') => (latitude: 20.6105, longitude: 86.0270),
+  ('cuttack', 'kuanpal') => (latitude: 20.5348, longitude: 86.0827),
+  ('cuttack', 'jagatpur') => (latitude: 20.5100, longitude: 85.9200),
+  ('cuttack', 'tangi') => (latitude: 20.5800, longitude: 85.9800),
+  ('jajpur', 'chandikhol') => (latitude: 20.6900, longitude: 86.1500),
+  _ => null,
+};
+
 class ServiceabilityCapabilities {
   final bool foodDelivery;
   final bool groceryDelivery;
@@ -142,6 +155,7 @@ class ServiceabilityService {
                 ?.map((e) => e.toString())
                 .toList() ??
             [];
+        final center = configuredLocalityCenter(dName, name);
         results.add(
           LocalitySummary(
             id: id,
@@ -149,8 +163,9 @@ class ServiceabilityService {
             districtName: dName,
             deliveryEnabled: deliveryEnabled,
             pinCodes: pinCodes,
-            latitude: (loc['latitude'] as num?)?.toDouble(),
-            longitude: (loc['longitude'] as num?)?.toDouble(),
+            latitude: (loc['latitude'] as num?)?.toDouble() ?? center?.latitude,
+            longitude:
+                (loc['longitude'] as num?)?.toDouble() ?? center?.longitude,
           ),
         );
       }

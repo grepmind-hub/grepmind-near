@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { BrandLogo } from './BrandLogo';
 import { AlertCircle, Loader2, MapPin, UploadCloud } from 'lucide-react';
-import { createMerchantBusiness, merchantApi, uploadMediaFile } from '../lib/api';
+import { createMerchantBusiness, merchantApi, uploadMerchantImage } from '../lib/api';
 
 type Category = { slug: string; name: string };
 type Day = { weekday: number; opens_at: string; closes_at: string; is_closed: boolean };
@@ -13,7 +13,8 @@ export function NewStoreOnboardingModal({ userPhone, onStoreCreated, onCancel }:
   const [categories, setCategories] = useState<Category[]>([]);
   const [name, setName] = useState(''); const [description, setDescription] = useState(''); const [categorySlug, setCategorySlug] = useState('');
   const [locality, setLocality] = useState(''); const [city, setCity] = useState(''); const [address, setAddress] = useState(''); const [postalCode, setPostalCode] = useState('');
-  const [coordinates, setCoordinates] = useState<{ latitude: number; longitude: number } | null>(null); const [coverPhoto, setCoverPhoto] = useState('');
+  const [coordinates, setCoordinates] = useState<{ latitude: number; longitude: number } | null>(null); const [coverPhoto, setCoverPhoto] = useState<File>();
+  const [registeredId, setRegisteredId] = useState('');
   const [hours, setHours] = useState<Day[]>(dayNames.map((_, weekday) => ({ weekday, opens_at: '', closes_at: '', is_closed: true })));
   const [error, setError] = useState(''); const [saving, setSaving] = useState(false);
 
@@ -29,9 +30,11 @@ export function NewStoreOnboardingModal({ userPhone, onStoreCreated, onCancel }:
     if (hours.some(day => !day.is_closed && (!day.opens_at || !day.closes_at))) { setError('Choose opening and closing times for every open day.'); return; }
     setSaving(true);
     try {
-      await createMerchantBusiness({ name, description, category_slug: categorySlug, phone_e164: userPhone.replace(/\s/g, ''), whatsapp_e164: userPhone.replace(/\s/g, ''), address_text: address, locality, city, postal_code: postalCode, ...coordinates, cover_photo_url: coverPhoto, hours: hours.map(day => ({ ...day, opens_at: day.is_closed ? null : `${day.opens_at}:00`, closes_at: day.is_closed ? null : `${day.closes_at}:00` })) });
+      const businessId = registeredId || (await createMerchantBusiness({ name, description, category_slug: categorySlug, phone_e164: userPhone.replace(/\s/g, ''), whatsapp_e164: userPhone.replace(/\s/g, ''), address_text: address, locality, city, postal_code: postalCode, ...coordinates, hours: hours.map(day => ({ ...day, opens_at: day.is_closed ? null : `${day.opens_at}:00`, closes_at: day.is_closed ? null : `${day.closes_at}:00` })) })).id as string;
+      setRegisteredId(businessId);
+      if (coverPhoto) await uploadMerchantImage(businessId, 'storefront', coverPhoto);
       await onStoreCreated();
-    } catch (e) { setError(e instanceof Error ? e.message : 'The business could not be registered.'); }
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save the application.'); }
     finally { setSaving(false); }
   };
 
@@ -44,8 +47,8 @@ export function NewStoreOnboardingModal({ userPhone, onStoreCreated, onCancel }:
       <label className="text-sm font-semibold sm:col-span-2">Street address<input required minLength={5} maxLength={240} value={address} onChange={e => setAddress(e.target.value)} className="mt-1.5 min-h-11 w-full rounded-xl border border-borderMuted bg-background px-3"/></label><label className="text-sm font-semibold">PIN code<input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={postalCode} onChange={e => setPostalCode(e.target.value)} className="mt-1.5 min-h-11 w-full rounded-xl border border-borderMuted bg-background px-3"/></label><label className="text-sm font-semibold">Business description<textarea maxLength={2000} value={description} onChange={e => setDescription(e.target.value)} className="mt-1.5 min-h-11 w-full rounded-xl border border-borderMuted bg-background px-3 py-2"/></label></div>
       <div className="rounded-2xl border border-borderMuted bg-blue-50/50 p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Business map pin</h2><p className="mt-1 text-xs text-slateText-secondary">GPS is used to verify the listing city and show the store nearby.</p>{coordinates && <p className="mt-2 text-xs font-medium text-emerald-700">Location captured · {coordinates.latitude.toFixed(5)}, {coordinates.longitude.toFixed(5)}</p>}</div><button type="button" onClick={useLocation} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-primary/20 bg-white px-4 text-sm font-semibold text-primary"><MapPin size={16}/>Use current location</button></div></div>
       <div className="rounded-2xl border border-borderMuted p-4"><h2 className="font-semibold">Weekly operating hours · Asia/Kolkata</h2><div className="mt-3 grid gap-2">{hours.map((day, index) => <div key={day.weekday} className="grid items-center gap-2 sm:grid-cols-[120px_1fr] sm:gap-4"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!day.is_closed} onChange={e => updateDay(index, { is_closed: !e.target.checked, opens_at: e.target.checked ? '09:00' : '', closes_at: e.target.checked ? '18:00' : '' })}/>{dayNames[index]}</label>{day.is_closed ? <span className="text-sm text-slateText-muted">Closed</span> : <div className="flex items-center gap-2"><input required type="time" value={day.opens_at} onChange={e => updateDay(index, { opens_at: e.target.value })} className="min-h-10 rounded-lg border border-borderMuted px-2"/><span>to</span><input required type="time" value={day.closes_at} onChange={e => updateDay(index, { closes_at: e.target.value })} className="min-h-10 rounded-lg border border-borderMuted px-2"/></div>}</div>)}</div></div>
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-borderMuted p-4"><div><p className="text-sm font-semibold">Storefront photo (optional)</p><p className="mt-1 text-xs text-slateText-secondary">Upload an image owned by this account.</p></div><label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-borderMuted bg-white px-4 text-sm font-semibold"><UploadCloud size={16}/> {coverPhoto ? 'Photo added' : 'Upload photo'}<input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={async e => { const file=e.target.files?.[0]; if(!file)return; try { const media=await uploadMediaFile(file,'storefront'); setCoverPhoto(media.url); setError(''); } catch(err) { setError(err instanceof Error ? err.message : 'Upload failed.'); } }}/></label></div>
-      <div className="flex justify-end gap-3 border-t border-borderMuted pt-4"><button type="button" onClick={onCancel} className="min-h-11 rounded-xl border border-borderMuted px-4 text-sm font-semibold">Sign out</button><button disabled={saving || !categories.length} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-white shadow-sm hover:bg-primary-dark disabled:opacity-60">{saving && <Loader2 size={16} className="animate-spin"/>}{saving ? 'Submitting…' : 'Submit for review'}</button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-borderMuted p-4"><div><p className="text-sm font-semibold">Storefront photo (optional)</p><p className="mt-1 text-xs text-slateText-secondary">Upload an image owned by this account.</p></div><label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-borderMuted bg-white px-4 text-sm font-semibold"><UploadCloud size={16}/> {coverPhoto ? 'Photo added' : 'Upload photo'}<input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={e => setCoverPhoto(e.target.files?.[0])}/></label></div>
+      <div className="flex justify-end gap-3 border-t border-borderMuted pt-4"><button type="button" onClick={onCancel} className="min-h-11 rounded-xl border border-borderMuted px-4 text-sm font-semibold">Cancel</button><button disabled={saving || !categories.length} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-white shadow-sm hover:bg-primary-dark disabled:opacity-60">{saving && <Loader2 size={16} className="animate-spin"/>}{saving ? 'Submitting…' : 'Submit for review'}</button></div>
     </form>
   </div></div>;
 }

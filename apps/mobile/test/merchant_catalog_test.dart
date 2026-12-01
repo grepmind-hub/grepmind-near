@@ -1,9 +1,61 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:grepmind_mobile/core/models/business.dart';
+import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/screens/merchant_catalog_screen.dart';
+import 'package:grepmind_mobile/core/theme/app_theme.dart';
+
+class _CatalogWithProductCode extends MerchantCatalogNotifier {
+  @override
+  Future<void> loadCatalog() async {
+    state = MerchantCatalogState(
+      products: [
+        Product.fromJson(const {
+          'id': 'rice',
+          'name': 'Basmati Rice',
+          'product_code': 'AM-1001-1',
+        }, merchantCatalog: true),
+      ],
+    );
+  }
+}
 
 void main() {
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('shows the internal code when editing in ${mode.name}', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            merchantCatalogProvider.overrideWith(
+              (_) => _CatalogWithProductCode(),
+            ),
+          ],
+          child: Builder(
+            builder: (context) => MaterialApp(
+              theme: AppTheme.lightTheme(context),
+              darkTheme: AppTheme.darkTheme(context),
+              themeMode: mode,
+              home: const MerchantCatalogScreen(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('AM-1001-1'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('edit_product_btn_rice')));
+      await tester.pumpAndSettle();
+      final code = find.text('Product code · AM-1001-1');
+      expect(code, findsOneWidget);
+      expect(
+        tester.widget<Text>(code).style?.color,
+        tester.element(code).abashyaka.textSecondary,
+      );
+    });
+  }
+
   testWidgets(
     'MerchantCatalogScreen renders Products and Services tabs cleanly',
     (tester) async {

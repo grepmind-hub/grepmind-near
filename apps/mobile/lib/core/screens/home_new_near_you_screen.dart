@@ -7,8 +7,13 @@ import 'package:grepmind_mobile/core/screens/business_detail_screen.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
 
 class HomeNewNearYouScreen extends StatefulWidget {
-  const HomeNewNearYouScreen({super.key, required this.city});
+  const HomeNewNearYouScreen({
+    super.key,
+    required this.city,
+    this.locality = '',
+  });
   final String city;
+  final String locality;
 
   @override
   State<HomeNewNearYouScreen> createState() => _HomeNewNearYouScreenState();
@@ -45,6 +50,7 @@ class _HomeNewNearYouScreenState extends State<HomeNewNearYouScreen> {
         '/catalog/new-arrivals',
         queryParameters: {
           'city': widget.city,
+          'locality': widget.locality,
           'type': _filter,
           'limit': _pageSize,
           'offset': offset,
@@ -101,88 +107,93 @@ class _HomeNewNearYouScreenState extends State<HomeNewNearYouScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
             child: Text(
-              'Recently published in ${widget.city}',
+              'Recently published in ${widget.locality.isEmpty ? widget.city : widget.locality}',
               style: Theme.of(context).textTheme.bodyMedium
                   ?.copyWith(color: palette.textSecondary),
             ),
           ),
-        SizedBox(
-          height: 48,
-          child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            scrollDirection: Axis.horizontal,
-            children: [
-              _filterChip('all', 'All'),
-              const SizedBox(width: 8),
-              _filterChip('products', 'Products'),
-              const SizedBox(width: 8),
-              _filterChip('services', 'Services'),
-            ],
+          SizedBox(
+            height: 48,
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              scrollDirection: Axis.horizontal,
+              children: [
+                _filterChip('all', 'All'),
+                const SizedBox(width: 8),
+                _filterChip('products', 'Products'),
+                const SizedBox(width: 8),
+                _filterChip('services', 'Services'),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: _loading
-              ? const Center(child: CircularProgressIndicator())
-              : _error != null && _items.isEmpty
-              ? _message(
-                  Icons.wifi_off_rounded,
-                  _error!,
-                  action: TextButton(
-                    onPressed: () => _load(reset: true),
-                    child: const Text('Retry'),
-                  ),
-                )
-              : _items.isEmpty
-              ? _message(
-                  Icons.auto_awesome_outlined,
-                  'Nothing new here yet',
-                  subtitle: 'Newly published products and active services will appear when local businesses add them.',
-                )
-              : RefreshIndicator(
-                  onRefresh: () => _load(reset: true),
-                  child: NotificationListener<ScrollNotification>(
-                    onNotification: (notification) {
-                      if (notification.metrics.extentAfter < 320 &&
-                          _hasMore &&
-                          !_loadingMore) {
-                        _load(reset: false);
-                      }
-                      return false;
-                    },
-                    child: ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                      itemCount: _items.length + (_loadingMore ? 1 : 0),
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) {
-                        if (index == _items.length) {
-                          return const Padding(
-                            padding: EdgeInsets.all(16),
-                            child: Center(
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          );
+          const SizedBox(height: 8),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null && _items.isEmpty
+                ? _message(
+                    Icons.wifi_off_rounded,
+                    _error!,
+                    action: TextButton(
+                      onPressed: () => _load(reset: true),
+                      child: const Text('Retry'),
+                    ),
+                  )
+                : _items.isEmpty
+                ? _message(
+                    Icons.auto_awesome_outlined,
+                    'Nothing new here yet',
+                    subtitle: 'Newly published products and active services will appear when local businesses add them.',
+                  )
+                : RefreshIndicator(
+                    onRefresh: () => _load(reset: true),
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: (notification) {
+                        if (notification.metrics.extentAfter < 320 &&
+                            _hasMore &&
+                            !_loadingMore) {
+                          _load(reset: false);
                         }
-                        final item = _items[index];
-                        return _CatalogArrivalTile(
-                          item: item,
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => BusinessDetailScreen(
-                                businessId: item.businessId,
+                        return false;
+                      },
+                      child: ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                        itemCount: _items.length + (_loadingMore ? 1 : 0),
+                        separatorBuilder: (_, _) => const SizedBox(height: 12),
+                        itemBuilder: (context, index) {
+                          if (index == _items.length) {
+                            return const Padding(
+                              padding: EdgeInsets.all(16),
+                              child: Center(
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            );
+                          }
+                          final item = _items[index];
+                          return _CatalogArrivalTile(
+                            item: item,
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => BusinessDetailScreen(
+                                  businessId: item.businessId,
+                                  catalogProductId: item.type == 'product'
+                                      ? item.id
+                                      : null,
+                                ),
                               ),
                             ),
-                          ),
-                        );
-                      },
+                          );
+                        },
+                      ),
                     ),
                   ),
-                ),
-        ),
-      ],
-    ),
-  );
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _filterChip(String value, String label) {
@@ -200,9 +211,7 @@ class _HomeNewNearYouScreenState extends State<HomeNewNearYouScreen> {
         fontWeight: FontWeight.w700,
       ),
       shape: StadiumBorder(
-        side: BorderSide(
-          color: selected ? AppTheme.primary : palette.border,
-        ),
+        side: BorderSide(color: selected ? AppTheme.primary : palette.border),
       ),
     );
   }
@@ -317,18 +326,16 @@ class _CatalogArrivalTile extends StatelessWidget {
                       item.businessName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: palette.textSecondary,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: palette.textSecondary),
                     ),
                     const SizedBox(height: 3),
                     Text(
                       '${item.categoryName} · ${item.locality?.isNotEmpty == true ? item.locality : item.city}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: palette.textSecondary,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: palette.textSecondary),
                     ),
                     if (price != null) ...[
                       const SizedBox(height: 5),

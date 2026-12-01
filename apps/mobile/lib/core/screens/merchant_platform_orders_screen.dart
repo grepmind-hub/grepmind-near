@@ -432,9 +432,7 @@ class _MerchantPlatformOrdersScreenState
           Container(
             decoration: BoxDecoration(
               color: palette.card,
-              border: Border(
-                bottom: BorderSide(color: palette.border),
-              ),
+              border: Border(bottom: BorderSide(color: palette.border)),
             ),
             child: TabBar(
               controller: _tabController,
@@ -495,186 +493,188 @@ class _MerchantPlatformOrdersScreenState
                         ),
                         const SizedBox(width: 12),
                         Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Partner Fulfillment Orders',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: context.abashyaka.textPrimary,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Partner Fulfillment Orders',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: context.abashyaka.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${_orders.length} total orders · ${_countForTab(1)} awaiting response',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AbashyakaColors.success,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${_orders.length} total orders · ${_countForTab(1)} awaiting response',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AbashyakaColors.success,
-                            fontWeight: FontWeight.w600,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.card,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: palette.border),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.circle,
+                                size: 8,
+                                color: AbashyakaColors.success,
+                              ),
+                              SizedBox(width: 5),
+                              Text(
+                                'Store Open',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AbashyakaColors.success,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: palette.card,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: palette.border,
-                      ),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.circle,
-                          size: 8,
-                          color: AbashyakaColors.success,
-                        ),
-                        SizedBox(width: 5),
-                        Text(
-                          'Store Open',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: AbashyakaColors.success,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
 
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: const BorderSide(color: AbashyakaColors.error),
-                ),
-                color: AbashyakaColors.errorSurface,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    children: [
-                      Text(
-                        _error!,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: AbashyakaColors.error),
+                  if (_error != null) ...[
+                    const SizedBox(height: 8),
+                    Card(
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: const BorderSide(color: AbashyakaColors.error),
                       ),
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: _refresh,
-                        icon: const Icon(Icons.refresh, size: 16),
-                        label: const Text('Retry'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-
-            if (_dispatchError != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Card(
-                  elevation: 0,
-                  color: AbashyakaColors.warningSurface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: const BorderSide(
-                      color: AbashyakaColors.warningSurface,
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.warning_amber_rounded,
-                          size: 18,
-                          color: AbashyakaColors.warning,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _dispatchError!,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AbashyakaColors.warning,
-                              fontWeight: FontWeight.w500,
+                      color: AbashyakaColors.errorSurface,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          children: [
+                            Text(
+                              _error!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: AbashyakaColors.error,
+                              ),
                             ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-            if (_loading && _orders.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(40),
-                child: Center(
-                  child: CircularProgressIndicator(color: AppTheme.emerald),
-                ),
-              ),
-
-            if (!_loading && _error == null && activeTabOrders.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 64),
-                child: Column(
-                  children: [
-                    Container(
-                      width: 72,
-                      height: 72,
-                      decoration: const BoxDecoration(
-                        color: AbashyakaColors.verifiedSurface,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.inventory_2_outlined,
-                        size: 36,
-                        color: AppTheme.emerald,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'No assigned platform orders',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: context.abashyaka.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 24),
-                      child: Text(
-                        'New orders will appear after Abashyaka assigns your business to fulfill the complete basket.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: context.abashyaka.textSecondary,
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              onPressed: _refresh,
+                              icon: const Icon(Icons.refresh, size: 16),
+                              label: const Text('Retry'),
+                            ),
+                          ],
                         ),
                       ),
                     ),
                   ],
-                ),
-              ),
 
-            // Order cards in current tab
-            for (final order in activeTabOrders) _orderCard(order),
+                  if (_dispatchError != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Card(
+                        elevation: 0,
+                        color: AbashyakaColors.warningSurface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: const BorderSide(
+                            color: AbashyakaColors.warningSurface,
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.warning_amber_rounded,
+                                size: 18,
+                                color: AbashyakaColors.warning,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _dispatchError!,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AbashyakaColors.warning,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  if (_loading && _orders.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(40),
+                      child: Center(
+                        child: CircularProgressIndicator(
+                          color: AppTheme.emerald,
+                        ),
+                      ),
+                    ),
+
+                  if (!_loading && _error == null && activeTabOrders.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 64),
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 72,
+                            height: 72,
+                            decoration: const BoxDecoration(
+                              color: AbashyakaColors.verifiedSurface,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.inventory_2_outlined,
+                              size: 36,
+                              color: AppTheme.emerald,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            'No assigned platform orders',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: context.abashyaka.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 24),
+                            child: Text(
+                              'New orders will appear after Abashyaka assigns your business to fulfill the complete basket.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: context.abashyaka.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                  // Order cards in current tab
+                  for (final order in activeTabOrders) _orderCard(order),
                 ],
               ),
             ),
@@ -732,7 +732,10 @@ class _MerchantPlatformOrdersScreenState
     final confirmingPickup = _confirmingPickupOrder == order['id'];
     final dispatch = _dispatchByOrder[order['id']];
     final isGrocery = order['vertical'] == 'grocery';
-    final vertical = isGrocery ? 'Grocery order' : 'Food order';
+    final isRetail = order['vertical'] == 'retail';
+    final vertical = isRetail
+        ? 'Shop order'
+        : (isGrocery ? 'Grocery order' : 'Food order');
     final fulfillment = switch (order['fulfillment_type']) {
       'delivery' => 'Delivery',
       'takeaway' || 'pickup' => 'Customer pickup',
@@ -849,9 +852,9 @@ class _MerchantPlatformOrdersScreenState
             alignment: Alignment.centerRight,
             child: TextButton.icon(
               icon: const Icon(Icons.receipt_outlined, size: 14),
-              label: const Text(
-                'Kitchen Ticket',
-                style: TextStyle(fontSize: 12),
+              label: Text(
+                isRetail ? 'Order ticket' : 'Kitchen Ticket',
+                style: const TextStyle(fontSize: 12),
               ),
               onPressed: () => _showKitchenTicketModal(order),
             ),
@@ -1535,7 +1538,10 @@ class _PickupCodeDialogState extends State<_PickupCodeDialog> {
       children: [
         Text(
           'Share this code only with the assigned rider collecting ${widget.reference}.',
-          style: TextStyle(fontSize: 13, color: context.abashyaka.textSecondary),
+          style: TextStyle(
+            fontSize: 13,
+            color: context.abashyaka.textSecondary,
+          ),
         ),
         const SizedBox(height: 18),
         Container(

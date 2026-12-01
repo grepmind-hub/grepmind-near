@@ -23,12 +23,14 @@ class SearchResultsScreen extends ConsumerStatefulWidget {
   final String? initialQuery;
   final String? initialCategory;
   final String? categoryName;
+  final bool selectedLocalityOnly;
 
   const SearchResultsScreen({
     super.key,
     this.initialQuery,
     this.initialCategory,
     this.categoryName,
+    this.selectedLocalityOnly = false,
   });
 
   @override
@@ -85,9 +87,14 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
         .read(businessesProvider.notifier)
         .search(
           query: q,
-          lat: location.latitude,
-          lng: location.longitude,
+          lat: widget.selectedLocalityOnly || location.latitude == 0
+              ? null
+              : location.latitude,
+          lng: widget.selectedLocalityOnly || location.longitude == 0
+              ? null
+              : location.longitude,
           city: location.cityName,
+          locality: widget.selectedLocalityOnly ? location.localityName : null,
           radiusM: _radiusM,
           categorySlug: _selectedCategory,
           openNow: _isOpenNow ? true : null,
@@ -116,7 +123,7 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
   void _showRadiusSheet() {
     showModalBottomSheet(
       context: context,
-      backgroundColor: AbashyakaColors.pureWhite,
+      backgroundColor: context.abashyaka.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -128,28 +135,31 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 8,
+                ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.radar_rounded,
-                      color: AbashyakaColors.signatureTeal,
+                      color: context.abashyaka.accent,
                       size: 22,
                     ),
                     const SizedBox(width: 10),
-                    const Text(
+                    Text(
                       'Search Radius',
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
-                        color: AbashyakaColors.premiumObsidian,
+                        color: context.abashyaka.textPrimary,
                         letterSpacing: -0.3,
                       ),
                     ),
                   ],
                 ),
               ),
-              const Divider(height: 1, color: AbashyakaColors.softGrey),
+              Divider(height: 1, color: context.abashyaka.border),
               const SizedBox(height: 8),
               ...[1000, 2000, 5000, 10000, 20000].map((r) {
                 final km = r ~/ 1000;
@@ -159,16 +169,16 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
                   leading: Icon(
                     isSel ? Icons.radio_button_checked : Icons.radio_button_off,
                     color: isSel
-                        ? AbashyakaColors.signatureTeal
-                        : AbashyakaColors.disabledText,
+                        ? context.abashyaka.accent
+                        : context.abashyaka.textMuted,
                   ),
                   title: Text(
                     'Within $km km',
                     style: TextStyle(
                       fontWeight: isSel ? FontWeight.w700 : FontWeight.w500,
                       color: isSel
-                          ? AbashyakaColors.signatureTeal
-                          : AbashyakaColors.graphiteCharcoal,
+                          ? context.abashyaka.accent
+                          : context.abashyaka.textSecondary,
                     ),
                   ),
                   onTap: () {
@@ -188,7 +198,7 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
   void _showSortSheet() {
     showModalBottomSheet(
       context: context,
-      backgroundColor: AbashyakaColors.pureWhite,
+      backgroundColor: context.abashyaka.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -200,32 +210,47 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 8,
+                ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.swap_vert_rounded,
-                      color: AbashyakaColors.signatureTeal,
+                      color: context.abashyaka.accent,
                       size: 22,
                     ),
                     const SizedBox(width: 10),
-                    const Text(
+                    Text(
                       'Sort Results By',
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
-                        color: AbashyakaColors.premiumObsidian,
+                        color: context.abashyaka.textPrimary,
                         letterSpacing: -0.3,
                       ),
                     ),
                   ],
                 ),
               ),
-              const Divider(height: 1, color: AbashyakaColors.softGrey),
+              Divider(height: 1, color: context.abashyaka.border),
               const SizedBox(height: 8),
-              _buildSortOption('distance', 'Nearest First (Distance)', Icons.near_me_outlined),
-              _buildSortOption('relevance', 'Best Match (Relevance)', Icons.auto_awesome_outlined),
-              _buildSortOption('rating', 'Highest Rated (Reviews)', Icons.star_outline_rounded),
+              _buildSortOption(
+                'distance',
+                'Nearest First (Distance)',
+                Icons.near_me_outlined,
+              ),
+              _buildSortOption(
+                'relevance',
+                'Best Match (Relevance)',
+                Icons.auto_awesome_outlined,
+              ),
+              _buildSortOption(
+                'rating',
+                'Highest Rated (Reviews)',
+                Icons.star_outline_rounded,
+              ),
             ],
           ),
         ),
@@ -239,18 +264,14 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
       contentPadding: const EdgeInsets.symmetric(horizontal: 24),
       leading: Icon(
         isSel ? Icons.radio_button_checked : Icons.radio_button_off,
-        color: isSel
-            ? AbashyakaColors.signatureTeal
-            : AbashyakaColors.disabledText,
+        color: isSel ? context.abashyaka.accent : context.abashyaka.textMuted,
       ),
       title: Row(
         children: [
           Icon(
             icon,
             size: 18,
-            color: isSel
-                ? AbashyakaColors.signatureTeal
-                : AbashyakaColors.mutedText,
+            color: isSel ? context.abashyaka.accent : AbashyakaColors.mutedText,
           ),
           const SizedBox(width: 8),
           Text(
@@ -258,8 +279,8 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
             style: TextStyle(
               fontWeight: isSel ? FontWeight.w700 : FontWeight.w500,
               color: isSel
-                  ? AbashyakaColors.signatureTeal
-                  : AbashyakaColors.graphiteCharcoal,
+                  ? context.abashyaka.accent
+                  : context.abashyaka.textSecondary,
             ),
           ),
         ],
@@ -303,8 +324,12 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
         _selectedCategory!.isNotEmpty &&
         _selectedCategory != 'all') {
       items = items
-          .where((b) => CategoryListingsData.matchesCategory(
-              b.categorySlug, _selectedCategory))
+          .where(
+            (b) => CategoryListingsData.matchesCategory(
+              b.categorySlug,
+              _selectedCategory,
+            ),
+          )
           .toList();
     }
     if (_isVerifiedOnly) {
@@ -351,10 +376,7 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
             decoration: InputDecoration(
               filled: false,
               hintText: 'Search food, shops, services, doctors...',
-              hintStyle: TextStyle(
-                color: palette.textSecondary,
-                fontSize: 14,
-              ),
+              hintStyle: TextStyle(color: palette.textSecondary, fontSize: 14),
               prefixIcon: Icon(
                 Icons.search_rounded,
                 color: palette.accent,
@@ -522,7 +544,10 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
               color: palette.card,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
                 itemCount: _quickCategories.length,
                 separatorBuilder: (_, _) => const SizedBox(width: 8),
                 itemBuilder: (context, index) {
@@ -537,7 +562,10 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
                     },
                     borderRadius: BorderRadius.circular(16),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: palette.canvas,
                         borderRadius: BorderRadius.circular(16),

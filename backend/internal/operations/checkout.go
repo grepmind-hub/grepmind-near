@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"grepmind-near/backend/internal/discovery"
 )
 
 type checkoutFailure struct {
@@ -358,6 +359,16 @@ type quoteBusiness struct {
 	ServiceRadius   sql.NullInt64
 }
 
+func (s *Service) productCheckoutAvailable(ctx context.Context, tx *sqlx.Tx, businessID string, business quoteBusiness, fulfillment string) bool {
+	if !discovery.MerchantProductOrderingEnabled(business.Category, business.DeliveryEnabled) {
+		return false
+	}
+	if discovery.RetailProductCategory(business.Category) != "" {
+		return fulfillment == "takeaway" && discovery.RetailPickupAvailable(ctx, tx, businessID)
+	}
+	return true
+}
+
 func (s *Service) CreateCheckoutQuote(w http.ResponseWriter, r *http.Request, userID string) {
 	if !s.customerCanCheckout(w, r, userID) {
 		return
@@ -382,8 +393,8 @@ func (s *Service) CreateCheckoutQuote(w http.ResponseWriter, r *http.Request, us
 		if err != nil {
 			return checkoutError(404, "NOT_FOUND", "Orderable business not found.")
 		}
-		if !business.DeliveryEnabled || (business.Category != "restaurant" && business.Category != "cafe" && business.Category != "grocery" && business.Category != "supermarket" && business.Category != "bakery") {
-			return checkoutError(409, "ORDERING_UNAVAILABLE", "This business does not currently support food ordering.")
+		if !s.productCheckoutAvailable(r.Context(), tx, r.PathValue("id"), business, req.FulfillmentType) {
+			return checkoutError(409, "ORDERING_UNAVAILABLE", "This business does not support that fulfillment option.")
 		}
 		open, err := isBusinessOpen(tx, r.PathValue("id"), time.Now())
 		if err != nil {
@@ -431,8 +442,7 @@ func (s *Service) CreateCheckoutQuote(w http.ResponseWriter, r *http.Request, us
 			var name, priceText, dietary, stockStatus, inventoryMode, productCurrency string
 			var quantity sql.NullInt64
 			var published bool
-			if err := tx.QueryRowxContext(r.Context(), `SELECT name,price::text,COALESCE(dietary_type,''),stock_status,inventory_mode,available_quantity,is_published,currency
-				FROM products WHERE id=$1 AND business_id=$2`, requested.ProductID, r.PathValue("id")).Scan(&name, &priceText, &dietary, &stockStatus, &inventoryMode, &quantity, &published, &productCurrency); err != nil || !published || stockStatus == "out_of_stock" {
+			if err := tx.QueryRowxContext(r.Context(), `SELECT `+merchantOrderProductName+`,p.price::text,COALESCE(p.dietary_type,''),p.stock_status,p.inventory_mode,p.available_quantity,p.is_published,p.currency`+orderableMerchantProduct, requested.ProductID, r.PathValue("id")).Scan(&name, &priceText, &dietary, &stockStatus, &inventoryMode, &quantity, &published, &productCurrency); err != nil || !published || stockStatus == "out_of_stock" {
 				return checkoutError(409, "ITEM_UNAVAILABLE", "One or more cart items are no longer available.")
 			}
 			price, ok := decimalToMinor(priceText)
@@ -489,6 +499,7 @@ func (s *Service) CreateCheckoutQuote(w http.ResponseWriter, r *http.Request, us
 		writeCheckoutError(w, err)
 		return
 	}
+	response["sandbox_upi_available"] = s.sandboxUPIAvailable != nil && s.sandboxUPIAvailable(r.Context(), userID)
 	writeJSON(w, 201, map[string]interface{}{"data": response, "meta": map[string]string{"request_id": "checkout-quote"}})
 }
 

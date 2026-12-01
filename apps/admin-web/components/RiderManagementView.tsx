@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bike,
   Check,
@@ -16,6 +16,10 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { exportAdminCsv } from '@/lib/admin-export';
+import { RiderDocumentPreview } from '@/components/DocumentPreview';
+
+const activityTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
 
 type RiderRow = {
   id: string;
@@ -31,6 +35,7 @@ type RiderRow = {
   field_executive_name?: string;
   is_online?: boolean;
   availability_expires_at?: string | null;
+  last_heartbeat_at?: string | null;
   status: string;
   review_notes?: string | null;
   submitted_at?: string | null;
@@ -78,12 +83,13 @@ function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
-export function RiderManagementView() {
+export function RiderManagementView({ initialRiderId }: { initialRiderId?: string }) {
   const [rows, setRows] = useState<RiderRow[]>([]);
   const [selected, setSelected] = useState<RiderDetail | null>(null);
   const [requirements, setRequirements] = useState<Requirement[]>([]);
   const [fieldExecutives, setFieldExecutives] = useState<FieldExecutiveRow[]>([]);
   const [filter, setFilter] = useState('submitted');
+  const [onlineOnly, setOnlineOnly] = useState(false);
   const [sourceFilter, setSourceFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [approvedLocalities, setApprovedLocalities] = useState<string[]>([]);
@@ -99,42 +105,71 @@ export function RiderManagementView() {
     is_active: true,
   });
   const [newExec, setNewExec] = useState({ phone_e164: '', display_name: '' });
+  const requestVersion = useRef(0);
+  const [liveError, setLiveError] = useState(false);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (background = false, signal?: AbortSignal) => {
+    const version = ++requestVersion.current;
     try {
       const [list, reqs, execs] = await Promise.all([
-        api.get<{ data: RiderRow[] }>('/admin/rider-applications', { params: { status: filter } }),
-        api.get<{ data: Requirement[] }>('/admin/rider-document-requirements'),
-        api.get<{ data: FieldExecutiveRow[] }>('/admin/field-executives').catch(() => ({ data: { data: [] } })),
+        api.get<{ data: RiderRow[] }>('/admin/rider-applications', { params: { status: onlineOnly ? undefined : filter, online: onlineOnly || undefined }, signal }),
+        background ? null : api.get<{ data: Requirement[] }>('/admin/rider-document-requirements', { signal }),
+        background ? null : api.get<{ data: FieldExecutiveRow[] }>('/admin/field-executives', { signal }).catch(() => ({ data: { data: [] } })),
       ]);
+      if (signal?.aborted || version !== requestVersion.current) return;
       setRows(list.data.data ?? []);
-      setRequirements(reqs.data.data ?? []);
-      setFieldExecutives(execs.data.data ?? []);
-      setError(null);
+      if (reqs) setRequirements(reqs.data.data ?? []);
+      if (execs) setFieldExecutives(execs.data.data ?? []);
+      if (!background) setError(null);
+      setLiveError(false);
     } catch {
-      setError('Rider records could not be loaded. Retry after checking Admin API access.');
+      if (signal?.aborted || version !== requestVersion.current) return;
+      setLiveError(true);
+      if (!background) setError('Rider records could not be loaded. Retry after checking Admin API access.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted && version === requestVersion.current) setLoading(false);
     }
-  }, [filter]);
+  }, [filter, onlineOnly]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => void refresh(), 0);
-    return () => window.clearTimeout(timer);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => void refresh(false, controller.signal), 0);
+    function refreshVisibleList() {
+      if (document.visibilityState === 'visible') void refresh(true, controller.signal);
+    }
+    const poll = window.setInterval(refreshVisibleList, 30_000);
+    document.addEventListener('visibilitychange', refreshVisibleList);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      window.clearInterval(poll);
+      document.removeEventListener('visibilitychange', refreshVisibleList);
+    };
   }, [refresh]);
 
-  async function open(row: RiderRow) {
+  const open = useCallback(async (id: string, signal?: AbortSignal) => {
     try {
-      const res = await api.get<{ data: RiderDetail }>(`/admin/rider-applications/${row.id}`);
+      const res = await api.get<{ data: RiderDetail }>(`/admin/rider-applications/${encodeURIComponent(id)}`, { signal });
+      if (signal?.aborted) return;
       setSelected(res.data.data);
       setApprovedLocalities(
         res.data.data.localities.filter((x) => x.status === 'requested').map((x) => x.locality_id),
       );
       setReason('');
     } catch {
-      setError('Rider application details could not be loaded.');
+      if (!signal?.aborted) setError('Rider application details could not be loaded.');
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!initialRiderId) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => void open(initialRiderId, controller.signal), 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [initialRiderId, open]);
 
   async function decision(value: 'under_review' | 'changes_requested' | 'approved' | 'rejected') {
     if (!selected) return;
@@ -168,24 +203,12 @@ export function RiderManagementView() {
     setBusy(true);
     try {
       await api.post(`/admin/rider-documents/${id}/review`, { status, reason: why });
-      if (selected) await open(selected);
+      if (selected) await open(selected.id);
       await refresh();
     } catch {
       setError('Document review could not be saved.');
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function showDocument(id: string) {
-    try {
-      const result = await api.get<Blob>(`/admin/rider-documents/${id}/content`, { responseType: 'blob' });
-      const url = URL.createObjectURL(result.data);
-      const tab = window.open(url, '_blank', 'noopener,noreferrer');
-      if (!tab) URL.revokeObjectURL(url);
-      else window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch {
-      setError('Private rider document could not be opened.');
     }
   }
 
@@ -348,6 +371,15 @@ export function RiderManagementView() {
     );
   });
 
+  function exportFilteredRiders() {
+    exportAdminCsv('rider-applications.csv', [
+      'Rider ID', 'Name', 'Phone', 'Availability', 'Last heartbeat', 'Vehicle', 'Address', 'Onboarded via', 'Executive ID', 'Status',
+    ], filteredRows.map((row) => [
+      row.rider_code, row.display_name, row.phone_e164, row.is_online ? 'Online' : 'Offline', row.last_heartbeat_at,
+      row.vehicle_type, row.address, row.onboarding_source || 'self', row.field_executive_code, row.status,
+    ]));
+  }
+
   return (
     <section className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -371,6 +403,7 @@ export function RiderManagementView() {
           {error}
         </div>
       )}
+      {liveError && !error && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Live availability could not be refreshed. Showing the last loaded data.</p>}
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_350px]">
         {/* Rider Applications Table */}
@@ -383,6 +416,8 @@ export function RiderManagementView() {
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <button type="button" aria-pressed={onlineOnly} onClick={() => { setLoading(true); setOnlineOnly(!onlineOnly); }} className={`min-h-9 rounded-full border px-3 text-xs font-semibold ${onlineOnly ? 'border-teal-700 bg-teal-700 text-white' : 'border-teal-200 bg-teal-50 text-teal-800'}`}>Online Now</button>
+              <button type="button" disabled={loading || liveError || !filteredRows.length} onClick={exportFilteredRiders} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold disabled:opacity-50"><Download size={14} /> Export CSV</button>
               <div className="flex items-center rounded-lg border border-[#D0D5DD] bg-white px-2.5 py-1.5">
                 <Search size={14} className="mr-1.5 text-[#98A2B3]" />
                 <input
@@ -405,9 +440,10 @@ export function RiderManagementView() {
               </select>
               <select
                 aria-label="Filter rider applications"
-                className="min-h-9 rounded-lg border px-2.5 text-xs font-medium capitalize"
+                disabled={onlineOnly}
+                className="min-h-9 rounded-lg border px-2.5 text-xs font-medium capitalize disabled:opacity-50"
                 value={filter}
-                onChange={(e) => setFilter(e.target.value)}
+                onChange={(e) => { setLoading(true); setFilter(e.target.value); }}
               >
                 {['submitted', 'under_review', 'changes_requested', 'approved', 'rejected', 'suspended', 'draft'].map(
                   (x) => (
@@ -462,6 +498,9 @@ export function RiderManagementView() {
                           />
                           {row.is_online ? 'Online' : 'Offline'}
                         </span>
+                        <div className="mt-1 text-[11px] text-slate-600">
+                          Last heartbeat {row.last_heartbeat_at ? <time dateTime={row.last_heartbeat_at}>{activityTime.format(new Date(row.last_heartbeat_at))} IST</time> : '—'}
+                        </div>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 capitalize text-[#344054]">
                         {row.vehicle_type.replaceAll('_', ' ')}
@@ -492,7 +531,7 @@ export function RiderManagementView() {
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
                         <button
-                          onClick={() => void open(row)}
+                          onClick={() => void open(row.id)}
                           className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                         >
                           Review
@@ -722,19 +761,14 @@ export function RiderManagementView() {
                 {selected.documents.length === 0 ? (
                   <p className="mt-2 text-sm text-[#667085]">No documents uploaded.</p>
                 ) : (
-                  selected.documents.map((d) => (
-                    <div key={d.id} className="mt-3 rounded-lg bg-slate-50 p-3">
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">{selected.documents.map((d) => (
+                    <div key={d.id} className="min-w-0 rounded-lg bg-slate-50 p-3">
                       <div className="flex justify-between gap-2">
                         <b className="text-sm">{d.label}</b>
                         <span className="text-xs">{d.review_status}</span>
                       </div>
+                      <div className="mt-2"><RiderDocumentPreview id={d.id} label={d.label} contentType={d.content_type} loadOnDemand={d.review_status === 'superseded'} /></div>
                       <div className="mt-2 flex flex-wrap gap-2">
-                        <button
-                          onClick={() => void showDocument(d.id)}
-                          className="min-h-9 rounded-lg border bg-white px-3 text-xs font-semibold"
-                        >
-                          View private file
-                        </button>
                         {d.review_status === 'pending' && (
                           <>
                             <button
@@ -755,7 +789,7 @@ export function RiderManagementView() {
                         )}
                       </div>
                     </div>
-                  ))
+                  ))}</div>
                 )}
               </div>
             </div>

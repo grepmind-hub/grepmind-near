@@ -15,6 +15,7 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
+            final palette = context.abashyaka;
             return Container(
               padding: EdgeInsets.only(
                 bottom: MediaQuery.of(context).viewInsets.bottom + 20,
@@ -22,8 +23,8 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
                 right: 20,
                 top: 20,
               ),
-              decoration: const BoxDecoration(
-                color: AbashyakaColors.pureWhite,
+              decoration: BoxDecoration(
+                color: palette.card,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
               child: SingleChildScrollView(
@@ -36,7 +37,7 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
                         width: 40,
                         height: 4,
                         decoration: BoxDecoration(
-                          color: AbashyakaColors.softGrey,
+                          color: palette.border,
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),
@@ -51,15 +52,15 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
                               Text(
                                 'Write a Review',
                                 style: AbashyakaTypography.sectionTitle(
-                                  color: AbashyakaColors.premiumObsidian,
+                                  color: palette.textPrimary,
                                 ).copyWith(fontWeight: FontWeight.w800),
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 biz.name,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 13,
-                                  color: AbashyakaColors.graphiteCharcoal,
+                                  color: palette.textSecondary,
                                 ),
                               ),
                             ],
@@ -71,15 +72,15 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
                         ),
                       ],
                     ),
-                    const Divider(height: 24, color: AbashyakaColors.softGrey),
+                    Divider(height: 24, color: palette.border),
 
                     // Star Rating Picker
-                    const Text(
+                    Text(
                       'Your Rating',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        color: AbashyakaColors.premiumObsidian,
+                        color: palette.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -109,25 +110,28 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
                           ],
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
                           decoration: BoxDecoration(
-                            color: AbashyakaColors.warningSurface,
+                            color: palette.warningSurface,
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
                             rating == 5
                                 ? 'Excellent (5★)'
                                 : (rating == 4
-                                    ? 'Very Good (4★)'
-                                    : (rating == 3
-                                        ? 'Good (3★)'
-                                        : (rating == 2
-                                            ? 'Fair (2★)'
-                                            : 'Poor (1★)'))),
-                            style: const TextStyle(
+                                      ? 'Very Good (4★)'
+                                      : (rating == 3
+                                            ? 'Good (3★)'
+                                            : (rating == 2
+                                                  ? 'Fair (2★)'
+                                                  : 'Poor (1★)'))),
+                            style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: AbashyakaColors.warning,
+                              color: palette.warning,
                             ),
                           ),
                         ),
@@ -136,12 +140,12 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
                     const SizedBox(height: 16),
 
                     // Reviewer Name
-                    const Text(
+                    Text(
                       'Your Name',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        color: AbashyakaColors.premiumObsidian,
+                        color: palette.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -150,19 +154,19 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
                       decoration: InputDecoration(
                         hintText: 'Enter your name',
                         filled: true,
-                        fillColor: AbashyakaColors.pearlWhite,
+                        fillColor: palette.cardElevated,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: AbashyakaColors.softGrey),
+                          borderSide: BorderSide(color: palette.border),
                         ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: AbashyakaColors.softGrey),
+                          borderSide: BorderSide(color: palette.border),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(
-                            color: AbashyakaColors.signatureTeal,
+                          borderSide: BorderSide(
+                            color: palette.accent,
                             width: 1.5,
                           ),
                         ),
@@ -175,12 +179,12 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
                     const SizedBox(height: 16),
 
                     // Review Comments
-                    const Text(
+                    Text(
                       'Review Feedback & Experience',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        color: AbashyakaColors.premiumObsidian,
+                        color: palette.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -189,22 +193,21 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
                       controller: commentCtrl,
                       maxLines: 3,
                       decoration: InputDecoration(
-                        hintText:
-                            'Share your experience with this business, staff behavior, pricing, service quality...',
+                        hintText: 'Share your experience with this business, staff behavior, pricing, service quality...',
                         filled: true,
-                        fillColor: AbashyakaColors.pearlWhite,
+                        fillColor: palette.cardElevated,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: AbashyakaColors.softGrey),
+                          borderSide: BorderSide(color: palette.border),
                         ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: AbashyakaColors.softGrey),
+                          borderSide: BorderSide(color: palette.border),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(
-                            color: AbashyakaColors.signatureTeal,
+                          borderSide: BorderSide(
+                            color: palette.accent,
                             width: 1.5,
                           ),
                         ),
@@ -230,7 +233,9 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
                           if (text.isEmpty) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text('Please write a short comment about your experience.'),
+                                content: Text(
+                                  'Please write a short comment about your experience.',
+                                ),
                               ),
                             );
                             return;
@@ -245,7 +250,9 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               backgroundColor: AbashyakaColors.signatureTeal,
-                              content: Text('Thank you! Your review has been published.'),
+                              content: Text(
+                                'Thank you! Your review has been published.',
+                              ),
                             ),
                           );
                         },
@@ -278,6 +285,7 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
   }
 
   Widget _buildReviewsTab(Business biz) {
+    final palette = context.abashyaka;
     final allReviews = _getAllReviews(biz);
     final count = (biz.reviewCount ?? 0) + _customReviews.length;
     final ratingVal = biz.rating ?? 4.8;
@@ -289,9 +297,9 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: AbashyakaColors.pearlWhite,
+            color: palette.cardElevated,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AbashyakaColors.softGrey),
+            border: Border.all(color: palette.border),
           ),
           child: Row(
             children: [
@@ -299,10 +307,10 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
                 children: [
                   Text(
                     ratingVal.toStringAsFixed(1),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 34,
                       fontWeight: FontWeight.w800,
-                      color: AbashyakaColors.premiumObsidian,
+                      color: palette.textPrimary,
                     ),
                   ),
                   Row(
@@ -318,10 +326,10 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
                   const SizedBox(height: 4),
                   Text(
                     '$count verified reviews',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
-                      color: AbashyakaColors.graphiteCharcoal,
+                      color: palette.textSecondary,
                     ),
                   ),
                 ],
@@ -350,28 +358,25 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
           child: OutlinedButton.icon(
             key: const ValueKey('give_review_button'),
             onPressed: () => _showWriteReviewModal(biz),
-            icon: const Icon(
+            icon: Icon(
               Icons.rate_review_rounded,
-              color: AbashyakaColors.signatureTeal,
+              color: palette.accent,
               size: 20,
             ),
-            label: const Text(
+            label: Text(
               'Give Review · Write Your Feedback',
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
-                color: AbashyakaColors.signatureTeal,
+                color: palette.accent,
               ),
             ),
             style: OutlinedButton.styleFrom(
-              side: const BorderSide(
-                color: AbashyakaColors.signatureTeal,
-                width: 1.5,
-              ),
+              side: BorderSide(color: palette.accent, width: 1.5),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
               ),
-              backgroundColor: AbashyakaColors.iceAquaWhite,
+              backgroundColor: palette.accentSurface,
             ),
           ),
         ),
@@ -383,20 +388,24 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
           Center(
             child: Column(
               children: [
-                const Icon(
+                Icon(
                   Icons.rate_review_outlined,
                   size: 48,
-                  color: AbashyakaColors.metallicTeal,
+                  color: palette.accent,
                 ),
                 const SizedBox(height: 12),
                 Text(
                   'No reviews yet',
-                  style: AbashyakaTypography.sectionTitle(),
+                  style: AbashyakaTypography.sectionTitle(
+                    color: palette.textPrimary,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   'Be the first to review this business',
-                  style: AbashyakaTypography.bodyMedium(),
+                  style: AbashyakaTypography.bodyMedium(
+                    color: palette.textSecondary,
+                  ),
                 ),
               ],
             ),
@@ -415,13 +424,14 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
   }
 
   Widget _buildRatingBar(String stars, double pct) {
+    final palette = context.abashyaka;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
           Text(
             '$stars ★',
-            style: const TextStyle(fontSize: 11, color: AppTheme.secondaryText),
+            style: TextStyle(fontSize: 11, color: palette.textSecondary),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -429,8 +439,10 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
               borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
                 value: pct,
-                backgroundColor: AbashyakaColors.aquaSilverBorder,
-                valueColor: const AlwaysStoppedAnimation(AbashyakaColors.ratingStar),
+                backgroundColor: palette.border,
+                valueColor: const AlwaysStoppedAnimation(
+                  AbashyakaColors.ratingStar,
+                ),
                 minHeight: 6,
               ),
             ),
@@ -446,13 +458,14 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
     int stars,
     String comment,
   ) {
+    final palette = context.abashyaka;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AbashyakaColors.pureWhite,
+        color: palette.card,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AbashyakaColors.softGrey),
+        border: Border.all(color: palette.border),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.03),
@@ -469,18 +482,15 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
             children: [
               Text(
                 author,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w700,
-                  color: AbashyakaColors.premiumObsidian,
+                  color: palette.textPrimary,
                 ),
               ),
               Text(
                 time,
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AbashyakaColors.graphiteCharcoal,
-                ),
+                style: TextStyle(fontSize: 11, color: palette.textSecondary),
               ),
             ],
           ),
@@ -498,10 +508,10 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
           const SizedBox(height: 6),
           Text(
             comment,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               height: 1.4,
-              color: AbashyakaColors.graphiteCharcoal,
+              color: palette.textSecondary,
             ),
           ),
         ],

@@ -93,11 +93,11 @@ func main() {
 	var fcmOTPProvider auth.OTPDeliveryProvider
 	if cfg.FCMTestOTPEnabled {
 		fcmOTPProvider, err = auth.NewFCMOTPDeliveryProvider(auth.FCMOTPConfig{
-			DeviceService:   deviceSvc,
-			FCMService:      fcmSvc,
-			Environment:     cfg.Env,
-			Enabled:         true,
-			AndroidChannel:  cfg.FCMTestOTPChannel,
+			DeviceService:  deviceSvc,
+			FCMService:     fcmSvc,
+			Environment:    cfg.Env,
+			Enabled:        true,
+			AndroidChannel: cfg.FCMTestOTPChannel,
 		})
 		if err != nil {
 			log.Fatal().Err(err).Msg("FCM test OTP provider configuration error")
@@ -169,10 +169,13 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux := http.NewServeMux()
 	fulfillmentSvc := platformfulfillment.NewService(authSvc.DB())
 	paymentSvc := payments.NewServiceWithProvider(authSvc.DB(), payments.ProviderForEnvironment(config.Load().Env))
+	if opsSvc != nil {
+		opsSvc.SetSandboxUPIAvailability(paymentSvc.MerchantSandboxAvailable)
+	}
 	if opsSvc != nil && notifHub != nil {
 		opsSvc.SetOrderStatusPublisher(func(ctx context.Context, customerID, businessID, orderID, status string) {
 			notifHub.Publish(ctx, notifications.Event{
-				Type:       "order.status", UserID: customerID, BusinessID: businessID,
+				Type: "order.status", UserID: customerID, BusinessID: businessID,
 				Title:      "Order status updated",
 				Body:       "Your order status is now " + strings.ReplaceAll(status, "_", " ") + ".",
 				Payload:    map[string]interface{}{"order_id": orderID, "status": status},
@@ -196,14 +199,14 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 				payload["reason"] = reason
 			}
 			notifHub.Publish(ctx, notifications.Event{
-				Type:       "order.status", UserID: customerID,
-				Title:      "Order status updated", Body: customerBody, Payload: payload,
+				Type: "order.status", UserID: customerID,
+				Title: "Order status updated", Body: customerBody, Payload: payload,
 				SendFCM:    true,
 				FCMChannel: "orders",
 			})
 			notifHub.Publish(ctx, notifications.Event{
-				Type:       "platform.order.status", BusinessID: businessID,
-				Title:      "Platform order updated", Body: "Order " + orderID + " is " + labels[status] + ".", Payload: payload,
+				Type: "platform.order.status", BusinessID: businessID,
+				Title: "Platform order updated", Body: "Order " + orderID + " is " + labels[status] + ".", Payload: payload,
 				SendFCM:    true,
 				FCMChannel: "merchant_operations",
 			})
@@ -211,15 +214,15 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 		if platformCommerceSvc != nil {
 			platformCommerceSvc.SetOrderAssignmentPublisher(func(ctx context.Context, customerID, businessID, orderID string) {
 				notifHub.Publish(ctx, notifications.Event{
-					Type:       "platform.order.assigned", BusinessID: businessID,
-					Title:      "New Grepmind order", Body: "A new platform order is awaiting your response.",
+					Type: "platform.order.assigned", BusinessID: businessID,
+					Title: "New Grepmind order", Body: "A new platform order is awaiting your response.",
 					Payload:    map[string]interface{}{"order_id": orderID, "status": "placed"},
 					SendFCM:    true,
 					FCMChannel: "merchant_operations",
 				})
 				notifHub.Publish(ctx, notifications.Event{
-					Type:       "order.status", UserID: customerID,
-					Title:      "Order placed", Body: "Your Grepmind order is awaiting partner acceptance.",
+					Type: "order.status", UserID: customerID,
+					Title: "Order placed", Body: "Your Grepmind order is awaiting partner acceptance.",
 					Payload:    map[string]interface{}{"order_id": orderID, "status": "placed"},
 					SendFCM:    true,
 					FCMChannel: "orders",
@@ -589,8 +592,8 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 			}
 			accessToken := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 			notifHub.ServeSSE(w, r, userID, func(ctx context.Context) bool {
-				_, err := authSvc.ValidateAccessToken(ctx, accessToken)
-				return err == nil
+				_, err := authSvc.ValidateMerchantRequest(r.WithContext(ctx), accessToken)
+				return err == nil && (!isMerchantWebRequest(r) || authorizeEventSubscription(ctx, db, r, userID))
 			})
 		}))
 		mux.HandleFunc("GET /api/v1/notifications", requireAuth(authSvc, func(authSvc *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
@@ -621,11 +624,11 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 			}
 			result, err := db.ExecContext(r.Context(), `
 				UPDATE notifications n SET is_read = true
-				WHERE n.id = $1 AND (n.user_id = $2 OR EXISTS (
+				WHERE n.id = $1 AND ((NOT $3 AND n.user_id = $2) OR EXISTS (
 					SELECT 1 FROM business_members bm WHERE bm.business_id = n.business_id AND bm.user_id = $2 AND bm.status = 'active'
 					UNION SELECT 1 FROM businesses b WHERE b.id = n.business_id AND b.owner_user_id = $2 AND b.status != 'deleted'
 				))
-			`, id, userID)
+			`, id, userID, isMerchantWebRequest(r))
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to mark as read")
 				return
@@ -669,6 +672,25 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 
 	// Media Object Storage (Option 4: MinIO Direct Upload)
 	if mediaSvc != nil {
+		mux.HandleFunc("POST /api/v1/merchant/businesses/{id}/product-image", requireAuth(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
+			if _, ok := authorizeMerchantBusiness(w, r, db, userID, r.PathValue("id"), "manage"); ok {
+				mediaSvc.UploadMerchantProductImage(w, r, userID)
+			}
+		}))
+		mux.HandleFunc("POST /api/v1/merchant/businesses/{id}/storefront", requireAuth(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
+			if _, ok := authorizeMerchantBusiness(w, r, db, userID, r.PathValue("id"), "owner"); ok {
+				mediaSvc.UploadBusinessStorefront(w, r, userID)
+			}
+		}))
+		mux.HandleFunc("GET /api/v1/business-storefront-images/{id}/{filename}", mediaSvc.PublicBusinessStorefront)
+		mux.HandleFunc("POST /api/v1/admin/app-ui/home/banner-images", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
+			mediaSvc.UploadHomeBanner(w, r, userID)
+		}))
+		mux.HandleFunc("GET /api/v1/home-banner-images/{filename}", mediaSvc.HomeBanner)
+		mux.HandleFunc("POST /api/v1/admin/businesses/{id}/product-image", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
+			mediaSvc.UploadMerchantProductImage(w, r, userID)
+		}))
+		mux.HandleFunc("GET /api/v1/merchant-product-images/{id}/{filename}", mediaSvc.MerchantProductImage)
 		mux.HandleFunc("POST /api/v1/media/upload", requireAuth(authSvc, func(authSvc *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
 			mediaSvc.Upload(w, r, userID)
 		}))
@@ -685,6 +707,13 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("POST /api/v1/auth/admin-mpin/remove", authSvc.RemoveAdminMPIN)
 	mux.HandleFunc("POST /api/v1/auth/admin-mpin/verify", authSvc.VerifyAdminMPIN)
 	mux.HandleFunc("POST /api/v1/auth/refresh", authSvc.Refresh)
+	mux.HandleFunc("POST /api/v1/auth/merchant-web/login", authSvc.MerchantWebLogin)
+	merchantWebAdmin := requireAdmin(authSvc, func(a *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, actor string) {
+		a.AdminMerchantWebCredentials(w, r, actor)
+	})
+	mux.HandleFunc("GET /api/v1/admin/businesses/{id}/web-access", merchantWebAdmin)
+	mux.HandleFunc("POST /api/v1/admin/businesses/{id}/web-access/{userId}", merchantWebAdmin)
+	mux.HandleFunc("DELETE /api/v1/admin/businesses/{id}/web-access/{userId}", merchantWebAdmin)
 	mux.HandleFunc("POST /api/v1/auth/logout", authSvc.Logout)
 
 	mux.HandleFunc("GET /api/v1/me", requireAuth(authSvc, authMe))
@@ -697,6 +726,9 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("GET /api/v1/admin/businesses/{id}/listing-visibility", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
 		discSvc.AdminLocalListingVisibility(w, r)
 	}))
+	mux.HandleFunc("GET /api/v1/grocery/products", discSvc.LocalGroceryProducts)
+	mux.HandleFunc("GET /api/v1/food/products", discSvc.LocalFoodProducts)
+	mux.HandleFunc("GET /api/v1/retail/products", discSvc.LocalRetailProducts)
 	mux.HandleFunc("GET /api/v1/businesses/{id}", discSvc.GetBusiness)
 	mux.HandleFunc("GET /api/v1/businesses/{id}/products", discSvc.ListProducts)
 	mux.HandleFunc("POST /api/v1/businesses/{id}/cart/validate", requireAuth(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
@@ -832,11 +864,20 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	}))
 
 	// Bank Beneficiaries
-	mux.HandleFunc("POST /api/v1/merchant/businesses/{businessId}/bank-beneficiary", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
-		payoutSvc.RegisterMerchantBeneficiary(w, r, uid, r.PathValue("businessId"))
+	mux.HandleFunc("POST /api/v1/merchant/businesses/{businessId}/bank-beneficiary", requireAuth(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		if isMerchantWebRequest(r) {
+			writeError(w, http.StatusForbidden, "FORBIDDEN", "Bank account updates are unavailable in Merchant Web.")
+			return
+		}
+		if businessID, ok := authorizeMerchantBusiness(w, r, db, uid, r.PathValue("businessId"), "owner"); ok {
+			payoutSvc.RegisterMerchantBeneficiary(w, r, uid, businessID)
+		}
 	}))
-	mux.HandleFunc("GET /api/v1/merchant/businesses/{businessId}/bank-beneficiary", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
-		payoutSvc.GetMerchantBeneficiary(w, r, r.PathValue("businessId"))
+	mux.HandleFunc("GET /api/v1/merchant/businesses/{businessId}/bank-beneficiary", requireAuth(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		if businessID, ok := authorizeMerchantBusiness(w, r, db, uid, r.PathValue("businessId"), "manage"); ok {
+			w.Header().Set("Cache-Control", "no-store")
+			payoutSvc.GetMerchantBeneficiary(w, r, businessID)
+		}
 	}))
 	mux.HandleFunc("POST /api/v1/rider/bank-beneficiary", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		payoutSvc.RegisterRiderBeneficiary(w, r, uid)
@@ -1144,6 +1185,27 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("GET /api/v1/admin/listing-activity", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		modSvc.ListListingActivity(w, r, uid)
 	}))
+	mux.HandleFunc("GET /api/v1/admin/search", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		modSvc.AdminSearch(w, r)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/customer-hub", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		modSvc.AdminCustomerHub(w, r)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/customer-hub/{id}/{section}", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		modSvc.AdminCustomerHubRecords(w, r)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/customer-hub/{id}", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		modSvc.AdminCustomerHubProfile(w, r)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/customer-hub/{id}/orders/{orderId}", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		modSvc.AdminCustomerHubOrder(w, r)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/customer-hub/{id}/orders/{orderId}/delivery", requireDeliveryOperator(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		modSvc.AdminCustomerHubDelivery(w, r)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/field-executives/performance", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		modSvc.AdminExecutivePerformance(w, r)
+	}))
 	mux.HandleFunc("GET /api/v1/admin/businesses/pending", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		modSvc.ListPendingBusinesses(w, r, uid)
 	}))
@@ -1153,12 +1215,22 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("GET /api/v1/admin/businesses/{id}", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
 		modSvc.BusinessApplication(w, r)
 	}))
+	registerAdminMerchantCatalog(mux, authSvc)
+	env := config.Load().Env
+	registerAppHome(mux, authSvc, env == "qa" || env == "test")
 	mux.HandleFunc("GET /api/v1/admin/businesses/{id}/storefront", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
 		if mediaSvc == nil {
 			writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "Storefront photo service is unavailable.")
 			return
 		}
 		mediaSvc.BusinessStorefront(w, r)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/businesses/{id}/storefront", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, actor string) {
+		if mediaSvc == nil {
+			writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "Storefront photo service is unavailable.")
+			return
+		}
+		mediaSvc.UploadBusinessStorefront(w, r, actor)
 	}))
 	mux.HandleFunc("POST /api/v1/admin/businesses/{id}/approve", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		modSvc.ApproveBusiness(w, r, uid)
@@ -1740,16 +1812,21 @@ func validServiceRequestTransition(from, to string) bool {
 	return allowed[from][to]
 }
 
+type merchantCatalogProduct struct {
+	discovery.Product
+	ProductCode string `json:"product_code"`
+}
+
 func merchantListProducts(authSvc *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
 	bizID, ok := merchantWorkspaceBusiness(w, r, db, userID, "view")
 	if !ok {
 		return
 	}
 	rows, err := db.QueryxContext(r.Context(), `
-		SELECT id, business_id, name, description, price, currency, stock_status, inventory_mode, available_quantity, is_published, image_url, updated_at,
-		       COALESCE(unit_label, ''), mrp, COALESCE(barcode, ''), COALESCE(grocery_category, ''), gst_rate_bps
-		FROM products
-		WHERE business_id = $1
+		SELECT id, product_code, business_id, name, description, price, currency, stock_status, inventory_mode, available_quantity, is_published, image_url, updated_at,
+		       COALESCE(unit_label, ''), mrp, COALESCE(barcode, ''), COALESCE(grocery_category, ''), gst_rate_bps, COALESCE(dietary_type,''), `+merchantPacksJSON+`
+		FROM products p
+		WHERE business_id = $1 AND pack_parent_id IS NULL AND NOT pack_archived
 		ORDER BY updated_at DESC
 	`, bizID)
 	if err != nil {
@@ -1758,17 +1835,17 @@ func merchantListProducts(authSvc *auth.Service, db *database.DB, w http.Respons
 	}
 	defer rows.Close()
 
-	products := make([]discovery.Product, 0)
+	products := make([]merchantCatalogProduct, 0)
 	for rows.Next() {
-		var p discovery.Product
+		var p merchantCatalogProduct
 		var price, mrp sql.NullFloat64
 		var desc, image sql.NullString
 		var updated sql.NullTime
 		var available sql.NullInt64
 		var unitLabel, barcode, groceryCategory string
-		if err := rows.Scan(&p.ID, &p.BusinessID, &p.Name, &desc, &price, &p.Currency,
+		if err := rows.Scan(&p.ID, &p.ProductCode, &p.BusinessID, &p.Name, &desc, &price, &p.Currency,
 			&p.StockStatus, &p.InventoryMode, &available, &p.IsPublished, &image, &updated,
-			&unitLabel, &mrp, &barcode, &groceryCategory, &p.GSTRateBPS); err != nil {
+			&unitLabel, &mrp, &barcode, &groceryCategory, &p.GSTRateBPS, &p.DietaryType, &p.Packs); err != nil {
 			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to read product details.")
 			return
 		}
@@ -1799,7 +1876,7 @@ func merchantListProducts(authSvc *auth.Service, db *database.DB, w http.Respons
 	}
 	writeJSON(w, http.StatusOK, envelope{
 		"data": products,
-		"meta": map[string]interface{}{"request_id": "merchant-products", "supports_catalog_gst": true},
+		"meta": map[string]interface{}{"request_id": "merchant-products", "supports_catalog_gst": true, "supports_catalog_packs": true},
 	})
 }
 
@@ -1809,22 +1886,27 @@ func merchantCreateProduct(authSvc *auth.Service, db *database.DB, w http.Respon
 		return
 	}
 	var req struct {
-		Name              string   `json:"name"`
-		Description       *string  `json:"description"`
-		Price             *float64 `json:"price"`
-		StockStatus       string   `json:"stock_status"`
-		InventoryMode     string   `json:"inventory_mode"`
-		AvailableQuantity *int     `json:"available_quantity"`
-		UnitLabel         *string  `json:"unit_label"`
-		MRP               *float64 `json:"mrp"`
-		GSTRateBPS        *int     `json:"gst_rate_bps"`
-		Barcode           *string  `json:"barcode"`
-		GroceryCategory   *string  `json:"grocery_category"`
-		IsPublished       bool     `json:"is_published"`
-		ImageURL          *string  `json:"image_url"`
+		Name              string              `json:"name"`
+		Description       *string             `json:"description"`
+		Price             *float64            `json:"price"`
+		StockStatus       string              `json:"stock_status"`
+		InventoryMode     string              `json:"inventory_mode"`
+		AvailableQuantity *int                `json:"available_quantity"`
+		UnitLabel         *string             `json:"unit_label"`
+		MRP               *float64            `json:"mrp"`
+		GSTRateBPS        *int                `json:"gst_rate_bps"`
+		Barcode           *string             `json:"barcode"`
+		GroceryCategory   *string             `json:"grocery_category"`
+		DietaryType       *string             `json:"dietary_type"`
+		IsPublished       bool                `json:"is_published"`
+		ImageURL          *string             `json:"image_url"`
+		Packs             []merchantPackInput `json:"packs"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Product name is required.")
+		return
+	}
+	if !validateMerchantDietary(w, r, db, bizID, req.DietaryType) {
 		return
 	}
 	if req.StockStatus == "" {
@@ -1852,19 +1934,46 @@ func merchantCreateProduct(authSvc *auth.Service, db *database.DB, w http.Respon
 			req.StockStatus = "in_stock"
 		}
 	}
+	if err := normalizeMerchantPacks(req.Packs); err != nil {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	for _, pack := range req.Packs {
+		if pack.ID != "" {
+			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "New products require new pack sizes.")
+			return
+		}
+	}
 	req.Name = strings.TrimSpace(req.Name)
-	var newID string
-	err := db.QueryRowxContext(r.Context(), `
-		INSERT INTO products (business_id, name, description, price, stock_status, inventory_mode, available_quantity, unit_label, mrp, barcode, grocery_category, is_published, image_url, gst_rate_bps, updated_at, published_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now(), CASE WHEN $12 THEN now() ELSE NULL END)
-		RETURNING id
-	`, bizID, req.Name, req.Description, req.Price, req.StockStatus, req.InventoryMode, req.AvailableQuantity, req.UnitLabel, req.MRP, req.Barcode, req.GroceryCategory, req.IsPublished, req.ImageURL, req.GSTRateBPS).Scan(&newID)
+	ctx := r.Context()
+	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to create product.")
 		return
 	}
+	defer tx.Rollback()
+	var newID, productCode string
+	err = tx.QueryRowxContext(r.Context(), `
+		INSERT INTO products (business_id, name, description, price, stock_status, inventory_mode, available_quantity, unit_label, mrp, barcode, grocery_category, is_published, image_url, gst_rate_bps, dietary_type, updated_at, published_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NULLIF($15,''), now(), CASE WHEN $12 THEN now() ELSE NULL END)
+		RETURNING id, product_code
+	`, bizID, req.Name, req.Description, req.Price, req.StockStatus, req.InventoryMode, req.AvailableQuantity, req.UnitLabel, req.MRP, req.Barcode, req.GroceryCategory, req.IsPublished, req.ImageURL, req.GSTRateBPS, req.DietaryType).Scan(&newID, &productCode)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to create product.")
+		return
+	}
+	if len(req.Packs) > 0 {
+		if _, _, err := replaceMerchantPacks(ctx, tx, newID, userID, req.Packs); err != nil {
+			writePackFailure(w, err)
+			return
+		}
+	}
+	if tx.Commit() != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to create product.")
+		return
+	}
 	writeJSON(w, http.StatusCreated, envelope{
-		"data": map[string]interface{}{"id": newID, "status": "created"},
+		"data": map[string]interface{}{"id": newID, "status": "created", "product_code": productCode},
 		"meta": map[string]string{"request_id": "merchant-create-product"},
 	})
 }
@@ -1876,22 +1985,28 @@ func merchantUpdateProduct(authSvc *auth.Service, db *database.DB, w http.Respon
 	}
 	prodID := r.PathValue("id")
 	var req struct {
-		Name              *string         `json:"name"`
-		Description       *string         `json:"description"`
-		Price             *float64        `json:"price"`
-		StockStatus       *string         `json:"stock_status"`
-		InventoryMode     *string         `json:"inventory_mode"`
-		AvailableQuantity *int            `json:"available_quantity"`
-		UnitLabel         *string         `json:"unit_label"`
-		MRP               json.RawMessage `json:"mrp"`
-		GSTRateBPS        json.RawMessage `json:"gst_rate_bps"`
-		Barcode           *string         `json:"barcode"`
-		GroceryCategory   *string         `json:"grocery_category"`
-		IsPublished       *bool           `json:"is_published"`
-		ImageURL          *string         `json:"image_url"`
+		Name              *string              `json:"name"`
+		Description       *string              `json:"description"`
+		Price             *float64             `json:"price"`
+		StockStatus       *string              `json:"stock_status"`
+		InventoryMode     *string              `json:"inventory_mode"`
+		AvailableQuantity *int                 `json:"available_quantity"`
+		UnitLabel         *string              `json:"unit_label"`
+		MRP               json.RawMessage      `json:"mrp"`
+		GSTRateBPS        json.RawMessage      `json:"gst_rate_bps"`
+		Barcode           *string              `json:"barcode"`
+		GroceryCategory   *string              `json:"grocery_category"`
+		DietaryType       *string              `json:"dietary_type"`
+		IsPublished       *bool                `json:"is_published"`
+		ImageURL          *string              `json:"image_url"`
+		Packs             *[]merchantPackInput `json:"packs"`
+		UpdatedAt         time.Time            `json:"updated_at"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid payload.")
+		return
+	}
+	if !validateMerchantDietary(w, r, db, bizID, req.DietaryType) {
 		return
 	}
 	var mrp *float64
@@ -1910,7 +2025,17 @@ func merchantUpdateProduct(authSvc *auth.Service, db *database.DB, w http.Respon
 		trimmed := strings.TrimSpace(*req.Name)
 		req.Name = &trimmed
 	}
-	if req.Name == nil && req.Description == nil && req.Price == nil && req.StockStatus == nil && req.InventoryMode == nil && req.AvailableQuantity == nil && req.IsPublished == nil && req.ImageURL == nil && req.UnitLabel == nil && req.MRP == nil && req.Barcode == nil && req.GroceryCategory == nil && req.GSTRateBPS == nil {
+	if req.Packs != nil {
+		if err := normalizeMerchantPacks(*req.Packs); err != nil {
+			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+			return
+		}
+		if req.UpdatedAt.IsZero() {
+			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Reload the current product before editing its pack sizes.")
+			return
+		}
+	}
+	if req.Packs == nil && req.Name == nil && req.Description == nil && req.Price == nil && req.StockStatus == nil && req.InventoryMode == nil && req.AvailableQuantity == nil && req.IsPublished == nil && req.ImageURL == nil && req.UnitLabel == nil && req.MRP == nil && req.Barcode == nil && req.GroceryCategory == nil && req.GSTRateBPS == nil && req.DietaryType == nil {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "No product fields to update.")
 		return
 	}
@@ -1920,7 +2045,7 @@ func merchantUpdateProduct(authSvc *auth.Service, db *database.DB, w http.Respon
 	if req.InventoryMode != nil || req.AvailableQuantity != nil {
 		var currentMode string
 		var currentQuantity sql.NullInt64
-		if err := db.QueryRowxContext(r.Context(), `SELECT inventory_mode,available_quantity FROM products WHERE id=$1 AND business_id=$2`, prodID, bizID).Scan(&currentMode, &currentQuantity); err != nil {
+		if err := db.QueryRowxContext(r.Context(), `SELECT inventory_mode,available_quantity FROM products WHERE id=$1 AND business_id=$2 AND pack_parent_id IS NULL`, prodID, bizID).Scan(&currentMode, &currentQuantity); err != nil {
 			writeError(w, http.StatusNotFound, "NOT_FOUND", "Product not found.")
 			return
 		}
@@ -2009,19 +2134,48 @@ func merchantUpdateProduct(authSvc *auth.Service, db *database.DB, w http.Respon
 		args = append(args, *req.Barcode)
 		argIdx++
 	}
+	if req.DietaryType != nil {
+		setParts = append(setParts, fmt.Sprintf("dietary_type = NULLIF($%d,'')", argIdx))
+		args = append(args, *req.DietaryType)
+		argIdx++
+	}
 	if req.GroceryCategory != nil {
 		setParts = append(setParts, fmt.Sprintf("grocery_category = $%d", argIdx))
 		args = append(args, *req.GroceryCategory)
 		argIdx++
 	}
-	query := fmt.Sprintf("UPDATE products SET %s WHERE id = $1 AND business_id = $2", strings.Join(setParts, ", "))
-	result, err := db.ExecContext(r.Context(), query, args...)
+	ctx := r.Context()
+	tx, err := db.BeginTxx(ctx, nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to update product.")
+		return
+	}
+	defer tx.Rollback()
+	if req.Packs != nil {
+		var updated time.Time
+		if err := tx.GetContext(ctx, &updated, `SELECT updated_at FROM products WHERE id=$1 AND business_id=$2 AND pack_parent_id IS NULL FOR UPDATE`, prodID, bizID); err != nil || !updated.Equal(req.UpdatedAt) {
+			writePackFailure(w, errPackConflict)
+			return
+		}
+	}
+	query := fmt.Sprintf("UPDATE products SET %s WHERE id = $1 AND business_id = $2 AND pack_parent_id IS NULL AND NOT pack_archived", strings.Join(setParts, ", "))
+	result, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to update product.")
 		return
 	}
 	if affected, _ := result.RowsAffected(); affected == 0 {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "Product not found.")
+		return
+	}
+	if req.Packs != nil {
+		if _, _, err := replaceMerchantPacks(ctx, tx, prodID, userID, *req.Packs); err != nil {
+			writePackFailure(w, err)
+			return
+		}
+	}
+	if tx.Commit() != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to update product.")
 		return
 	}
 	writeJSON(w, http.StatusOK, envelope{
@@ -2047,7 +2201,10 @@ func merchantDeleteProduct(authSvc *auth.Service, db *database.DB, w http.Respon
 		return
 	}
 	prodID := r.PathValue("id")
-	result, err := db.ExecContext(r.Context(), `DELETE FROM products WHERE id = $1 AND business_id = $2`, prodID, bizID)
+	result, err := db.ExecContext(r.Context(), `
+		UPDATE products SET is_published=false,published_at=NULL,updated_at=now(),pack_archived=true
+		WHERE id=$1 AND business_id=$2 AND pack_parent_id IS NULL AND NOT pack_archived
+	`, prodID, bizID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to delete product.")
 		return
@@ -2480,7 +2637,11 @@ func resolveMerchantBusiness(ctx context.Context, db *database.DB, userID string
 // merchantWorkspaceBusiness applies a capability check after resolving the
 // requested business from the authenticated owner/member relationship.
 func merchantWorkspaceBusiness(w http.ResponseWriter, r *http.Request, db *database.DB, userID, capability string) (string, bool) {
-	bizID, role, err := resolveMerchantBusiness(r.Context(), db, userID, r.URL.Query().Get("business_id"))
+	return authorizeMerchantBusiness(w, r, db, userID, r.URL.Query().Get("business_id"), capability)
+}
+
+func authorizeMerchantBusiness(w http.ResponseWriter, r *http.Request, db *database.DB, userID, businessID, capability string) (string, bool) {
+	bizID, role, err := resolveMerchantBusiness(r.Context(), db, userID, businessID)
 	if err != nil {
 		writeError(w, http.StatusForbidden, "FORBIDDEN", "You do not have access to this business.")
 		return "", false
@@ -3129,18 +3290,27 @@ func authorizeEventSubscription(ctx context.Context, db *database.DB, r *http.Re
 	return businessID != "" || requestID != "" || requestedUserID != ""
 }
 
+type merchantWebSessionKey struct{}
+
+func isMerchantWebRequest(r *http.Request) bool {
+	scoped, _ := r.Context().Value(merchantWebSessionKey{}).(bool)
+	return scoped
+}
+
 func requireAuth(authSvc *auth.Service, next authedHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		auth := r.Header.Get("Authorization")
-		token := strings.TrimPrefix(auth, "Bearer ")
+		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if token == "" {
 			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Missing bearer token.")
 			return
 		}
-		claims, err := jwtParse(token, authSvc)
+		claims, err := authSvc.ValidateMerchantRequest(r, token)
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "INVALID_TOKEN", "Invalid or expired token: "+err.Error())
 			return
+		}
+		if auth.IsMerchantWebSession(claims) {
+			r = r.WithContext(context.WithValue(r.Context(), merchantWebSessionKey{}, true))
 		}
 		next(authSvc, authSvc.DB(), w, r, claims.Subject)
 	}

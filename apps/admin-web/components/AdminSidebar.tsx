@@ -19,21 +19,25 @@ import {
   Truck,
   WalletCards,
   Banknote,
+  PanelsTopLeft,
 } from 'lucide-react';
 
 export type AdminTab =
   | 'overview'
+  | 'customer-hub'
   | 'verification'
   | 'businesses'
   | 'claims'
   | 'reports'
   | 'offers'
+  | 'app-ui-control'
   | 'audit-logs'
   | 'listing-activity'
   | 'admin-users'
   | 'service-locations'
   | 'platform-catalog'
   | 'riders'
+  | 'field-performance'
   | 'dispatch'
   | 'rider-earnings'
   | 'finance-overview'
@@ -76,6 +80,13 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       badgeColor: 'bg-amber-100 text-amber-800 border-amber-300',
     },
     {
+      id: 'customer-hub' as AdminTab,
+      label: 'Customer Hub',
+      description: 'Accounts, orders and activity',
+      icon: UserRoundCheck,
+      badge: null,
+    },
+    {
       id: 'businesses' as AdminTab,
       label: 'Merchant Registry',
       description: 'All stores & status',
@@ -104,6 +115,13 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       icon: Tag,
       badge: offersCount > 0 ? offersCount : null,
       badgeColor: 'bg-blue-100 text-blue-800 border-blue-300',
+    },
+    {
+      id: 'app-ui-control' as AdminTab,
+      label: 'App UI Control',
+      description: 'Customer Home and scheduled slides',
+      icon: PanelsTopLeft,
+      badge: null,
     },
     {
       id: 'audit-logs' as AdminTab,
@@ -152,6 +170,13 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       label: 'Delivery Dispatch',
       description: 'Jobs, offers & exceptions',
       icon: Truck,
+      badge: null,
+    },
+    {
+      id: 'field-performance' as AdminTab,
+      label: 'Field Executive performance',
+      description: 'Merchant and rider onboarding',
+      icon: UserRoundCheck,
       badge: null,
     },
     {

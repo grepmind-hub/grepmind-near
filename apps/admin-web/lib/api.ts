@@ -84,6 +84,77 @@ export interface Paged<T> {
   meta: { request_id: string; [key: string]: unknown };
 }
 
+export type MerchantStockStatus = 'unknown' | 'in_stock' | 'out_of_stock' | 'limited';
+export type MerchantDietaryType = 'veg' | 'non_veg' | 'egg' | 'vegan';
+
+export interface MerchantProductPack {
+  id?: string;
+  updated_at?: string;
+  unit_label: string;
+  price: number;
+  mrp?: number | null;
+  stock_status: MerchantStockStatus;
+  available_quantity?: number | null;
+}
+
+export interface AdminMerchantProduct {
+  id: string;
+  product_code?: string;
+  dietary_type?: MerchantDietaryType;
+  name: string;
+  description: string;
+  price: number | null;
+  currency: string;
+  stock_status: MerchantStockStatus;
+  inventory_mode: 'finite' | 'untracked';
+  available_quantity: number | null;
+  is_published: boolean;
+  updated_at: string;
+  image_url?: string;
+  packs?: MerchantProductPack[];
+}
+
+type MerchantProductChange = Pick<AdminMerchantProduct, 'updated_at'> & Partial<Pick<
+  AdminMerchantProduct, 'name' | 'description' | 'stock_status' | 'is_published'
+>> & { price?: number; available_quantity?: number; packs?: MerchantProductPack[]; dietary_type?: MerchantDietaryType | '' };
+
+export type NewMerchantProduct = Omit<MerchantProductChange, 'updated_at' | 'name'> & {
+  name: string;
+  inventory_mode: AdminMerchantProduct['inventory_mode'];
+  image_url?: string;
+};
+
+export async function uploadMerchantProductImage(businessId: string, file: File): Promise<string> {
+  const form = new FormData();
+  form.append('file', file);
+  const response = await api.post<{ data: { url: string } }>(
+    `/admin/businesses/${encodeURIComponent(businessId)}/product-image`, form,
+    { headers: { 'Content-Type': 'multipart/form-data' } },
+  );
+  return response.data.data.url;
+}
+
+export async function createAdminMerchantProduct(businessId: string, key: string, product: NewMerchantProduct) {
+  const response = await api.post<{ data: AdminMerchantProduct }>(
+    `/admin/businesses/${encodeURIComponent(businessId)}/products`, product, { headers: { 'Idempotency-Key': key } },
+  );
+  return response.data.data;
+}
+
+export async function getAdminMerchantProducts(businessId: string, offset: number, signal: AbortSignal) {
+  const response = await api.get<Paged<AdminMerchantProduct>>(
+    `/admin/businesses/${encodeURIComponent(businessId)}/products`, { params: { offset }, signal },
+  );
+  return response.data;
+}
+
+export async function updateAdminMerchantProduct(businessId: string, productId: string, change: MerchantProductChange) {
+  const response = await api.patch<{ data: AdminMerchantProduct }>(
+    `/admin/businesses/${encodeURIComponent(businessId)}/products/${encodeURIComponent(productId)}`, change,
+  );
+  return response.data.data;
+}
+
 export interface Stats {
   pending_verifications: number;
   reported_listings: number;
@@ -148,6 +219,14 @@ export async function getBusinessStorefront(id: string, signal: AbortSignal) {
     throw new Error('Unexpected storefront image type');
   }
   return response.data;
+}
+
+export async function uploadBusinessStorefront(id: string, file: File) {
+  const form = new FormData();
+  form.append('file', file);
+  await api.post(`/admin/businesses/${encodeURIComponent(id)}/storefront`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
 }
 
 export interface PlatformCatalogCategory {

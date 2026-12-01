@@ -31,6 +31,7 @@ class CapturingBusinessesNotifier extends BusinessesNotifier {
     required double lng,
     int radiusM = 5000,
     String? city,
+    String? locality,
     String? categorySlug,
     bool reset = true,
   }) async {
@@ -75,6 +76,98 @@ class CapturingBusinessesNotifier extends BusinessesNotifier {
 }
 
 void main() {
+  testWidgets(
+    'embedded map corrects the legacy locality center and opens product merchants',
+    (tester) async {
+      final businesses = CapturingBusinessesNotifier();
+      final location = LocationNotifier()
+        ..setLocation(
+          const AppLocation(
+            cityName: 'Cuttack',
+            localityName: 'Kuanpal',
+            latitude: 20.6105,
+            longitude: 86.0270,
+          ),
+        );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appLocationProvider.overrideWith((ref) => location),
+            mapBusinessesProvider.overrideWith((ref) => businesses),
+            categoriesProvider.overrideWith((ref) => FixtureCategories()),
+          ],
+          child: const MaterialApp(
+            home: NearbyMapScreen(initialRadarView: true, embedded: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(businesses.requestedLat, 20.5348);
+      expect(businesses.requestedLng, 86.0827);
+      expect(find.text('Nearby Map'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('nearby_filters_button')),
+        findsOneWidget,
+      );
+      expect(find.text('2 places · 5 km'), findsOneWidget);
+      Future<void> openFilters() async {
+        await tester.tap(find.byKey(const ValueKey('nearby_filters_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+
+      Future<void> finishClose() async {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+
+      final openNow = find.widgetWithText(SwitchListTile, 'Open now');
+      await openFilters();
+      final drawer = find.byType(Drawer);
+      expect(drawer, findsOneWidget);
+      expect(tester.getTopLeft(drawer).dx, closeTo(0, 1));
+      expect(
+        tester.getSize(drawer).width,
+        lessThan(tester.view.physicalSize.width),
+      );
+      await tester.ensureVisible(openNow);
+      await tester.tap(openNow);
+      await tester.pump();
+      await tester.tap(find.byTooltip('Close filters'));
+      await finishClose();
+      expect(find.text('2 places · 5 km'), findsOneWidget);
+
+      await openFilters();
+      await tester.ensureVisible(openNow);
+      expect(tester.widget<SwitchListTile>(openNow).value, isFalse);
+      await tester.tap(openNow);
+      await tester.pump();
+      await tester.tap(find.text('Apply filters'));
+      await finishClose();
+      expect(find.text('0 places · 5 km'), findsOneWidget);
+
+      await openFilters();
+      await tester.tap(find.text('Reset filters'));
+      await finishClose();
+      expect(find.text('2 places · 5 km'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('nearby_list_view_toggle')));
+      await tester.pump();
+      expect(find.text('Cuttack Grocery'), findsOneWidget);
+      expect(find.text('View products'), findsOneWidget);
+      location.setLocation(
+        const AppLocation(
+          cityName: 'Cuttack',
+          localityName: 'Tangi',
+          latitude: 20.5800,
+          longitude: 85.9800,
+        ),
+      );
+      await tester.pump();
+      expect(businesses.requestedLat, 20.5800);
+      expect(businesses.requestedLng, 85.9800);
+    },
+  );
+
   testWidgets('initial nearby search uses the selected city center', (
     WidgetTester tester,
   ) async {
@@ -119,7 +212,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('map_category_hardware')));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(businesses.requestedCategorySlug, 'hardware');
+    expect(businesses.requestedCategorySlug, isNull);
 
     await tester.tap(find.byKey(const ValueKey('map_category_all')));
     await tester.pump(const Duration(milliseconds: 100));
@@ -250,35 +343,92 @@ void main() {
   });
 
   test('Business model correctly returns category nature and contextual action label', () {
-    const cab = Business(id: 'c1', name: 'Maa Cabs', categorySlug: 'cab_auto', addressText: 'Chhatia, Jajpur', status: 'approved', verificationStatus: 'verified');
+    const cab = Business(
+      id: 'c1',
+      name: 'Maa Cabs',
+      categorySlug: 'cab_auto',
+      addressText: 'Chhatia, Jajpur',
+      status: 'approved',
+      verificationStatus: 'verified',
+    );
     expect(cab.categoryNatureLabel, 'Transport');
     expect(cab.primaryActionLabel, 'Book Ride');
 
-    const doc = Business(id: 'd1', name: 'Dr. Panda Clinic', categorySlug: 'doctors', addressText: 'Chhatia, Jajpur', status: 'approved', verificationStatus: 'verified');
+    const doc = Business(
+      id: 'd1',
+      name: 'Dr. Panda Clinic',
+      categorySlug: 'doctors',
+      addressText: 'Chhatia, Jajpur',
+      status: 'approved',
+      verificationStatus: 'verified',
+    );
     expect(doc.categoryNatureLabel, 'Healthcare');
     expect(doc.primaryActionLabel, 'Book Appointment');
 
-    const edu = Business(id: 'e1', name: 'Drona Coaching', categorySlug: 'education', addressText: 'Chhatia, Jajpur', status: 'approved', verificationStatus: 'verified');
+    const edu = Business(
+      id: 'e1',
+      name: 'Drona Coaching',
+      categorySlug: 'education',
+      addressText: 'Chhatia, Jajpur',
+      status: 'approved',
+      verificationStatus: 'verified',
+    );
     expect(edu.categoryNatureLabel, 'Education');
     expect(edu.primaryActionLabel, 'Enquire Now');
 
-    const srv = Business(id: 's1', name: 'Maa Plumber', categorySlug: 'services', addressText: 'Chhatia, Jajpur', status: 'approved', verificationStatus: 'verified');
+    const srv = Business(
+      id: 's1',
+      name: 'Maa Plumber',
+      categorySlug: 'services',
+      addressText: 'Chhatia, Jajpur',
+      status: 'approved',
+      verificationStatus: 'verified',
+    );
     expect(srv.categoryNatureLabel, 'Service');
     expect(srv.primaryActionLabel, 'Book Service');
 
-    const food = Business(id: 'f1', name: 'Rasagola Hub', categorySlug: 'food', deliveryEnabled: true, addressText: 'Chhatia, Jajpur', status: 'approved', verificationStatus: 'verified');
+    const food = Business(
+      id: 'f1',
+      name: 'Rasagola Hub',
+      categorySlug: 'food',
+      deliveryEnabled: true,
+      addressText: 'Chhatia, Jajpur',
+      status: 'approved',
+      verificationStatus: 'verified',
+    );
     expect(food.categoryNatureLabel, 'Dining');
     expect(food.primaryActionLabel, 'Order Food');
 
-    const hotel = Business(id: 'h1', name: 'Puri Grand Resort', categorySlug: 'hotels_stays', addressText: 'Puri', status: 'approved', verificationStatus: 'verified');
+    const hotel = Business(
+      id: 'h1',
+      name: 'Puri Grand Resort',
+      categorySlug: 'hotels_stays',
+      addressText: 'Puri',
+      status: 'approved',
+      verificationStatus: 'verified',
+    );
     expect(hotel.categoryNatureLabel, 'Hospitality');
     expect(hotel.primaryActionLabel, 'Book Stay');
 
-    const salon = Business(id: 'b1', name: 'Glow Unisex Salon', categorySlug: 'beauty_salon', addressText: 'Chhatia, Jajpur', status: 'approved', verificationStatus: 'verified');
+    const salon = Business(
+      id: 'b1',
+      name: 'Glow Unisex Salon',
+      categorySlug: 'beauty_salon',
+      addressText: 'Chhatia, Jajpur',
+      status: 'approved',
+      verificationStatus: 'verified',
+    );
     expect(salon.categoryNatureLabel, 'Salon');
     expect(salon.primaryActionLabel, 'Book Slot');
 
-    const gym = Business(id: 'g1', name: 'Iron Fitness Gym', categorySlug: 'fitness_wellness', addressText: 'Chhatia, Jajpur', status: 'approved', verificationStatus: 'verified');
+    const gym = Business(
+      id: 'g1',
+      name: 'Iron Fitness Gym',
+      categorySlug: 'fitness_wellness',
+      addressText: 'Chhatia, Jajpur',
+      status: 'approved',
+      verificationStatus: 'verified',
+    );
     expect(gym.categoryNatureLabel, 'Fitness');
     expect(gym.primaryActionLabel, 'Join Now');
   });
@@ -291,6 +441,7 @@ class _TestMapFilterNotifier extends BusinessesNotifier {
     required double lng,
     int radiusM = 5000,
     String? city,
+    String? locality,
     String? categorySlug,
     bool reset = true,
   }) async {

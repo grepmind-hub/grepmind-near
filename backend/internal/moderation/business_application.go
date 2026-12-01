@@ -20,7 +20,7 @@ func (s *Service) BusinessApplication(w http.ResponseWriter, r *http.Request) {
 	var application json.RawMessage
 	err = s.db.QueryRowxContext(r.Context(), `
 		SELECT jsonb_build_object(
-			'id', b.id, 'name', b.name, 'category_slug', b.category_slug,
+			'id', b.id, 'name', b.name, 'merchant_code', to_jsonb(b)->>'merchant_code', 'category_slug', b.category_slug,
 			'category_name', c.name, 'description', b.description,
 			'status', b.status, 'verification_status', b.verification_status,
 			'created_at', b.created_at, 'owner_name', u.display_name,
@@ -32,7 +32,7 @@ func (s *Service) BusinessApplication(w http.ResponseWriter, r *http.Request) {
 			'has_storefront_photo', EXISTS (
 				SELECT 1 FROM media_uploads m
 				WHERE m.user_id = b.owner_user_id AND m.purpose = 'storefront'
-				  AND b.cover_photo_url = '/media/' || m.object_key
+				  AND b.cover_photo_url IN ('/media/' || m.object_key,m.public_url)
 			),
 			'hours', COALESCE((
 				SELECT jsonb_agg(jsonb_build_object(

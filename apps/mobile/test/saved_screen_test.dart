@@ -157,7 +157,10 @@ void main() {
 
       expect(favorites.state.items, isEmpty);
       expect(find.text('No saved places yet'), findsOneWidget);
-      expect(find.byKey(const ValueKey('explore_nearby_button')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('explore_nearby_button')),
+        findsOneWidget,
+      );
     },
   );
 
@@ -177,8 +180,11 @@ void main() {
       expect(find.text('Saved Places'), findsOneWidget);
       expect(find.text('Chhatia, Kuanpal & nearby'), findsOneWidget);
       expect(find.text('No saved places yet'), findsOneWidget);
-      expect(find.byKey(const ValueKey('explore_nearby_button')), findsOneWidget);
-      expect(find.text('Popular in Chhatia & Nearby'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('explore_nearby_button')),
+        findsOneWidget,
+      );
+      expect(find.text('Popular in Chhatia & Nearby'), findsNothing);
     },
   );
 }

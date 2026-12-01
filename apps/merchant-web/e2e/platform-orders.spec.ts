@@ -23,7 +23,7 @@ test.describe('Merchant platform order fulfillment UI', () => {
 
     await page.addInitScript(() => {
       localStorage.setItem('grepmind_merchant_token', 'qa-browser-token');
-      localStorage.setItem('grepmind_merchant_session', JSON.stringify({
+      localStorage.setItem('grepmind_merchant_web_session', JSON.stringify({
         userId: 'qa-merchant-owner', name: 'QA Merchant', phone: '+919900000001', role: 'owner', token: 'qa-browser-token',
       }));
     });
@@ -51,31 +51,36 @@ test.describe('Merchant platform order fulfillment UI', () => {
 
     await page.goto('', { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('heading', { name: 'Workspace overview' })).toBeVisible();
+    await expect(page.getByRole('banner').getByText('Abashyaka', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: /Platform Orders/ }).click();
     await expect(page.locator('#platform-orders-title')).toBeVisible();
-    await expect(page.getByRole('banner').getByText('Abashyaka', { exact: true })).toBeVisible();
     await expect(page.getByText('Abashyaka commerce')).toBeVisible();
     await page.locator('article button').first().click();
     await expect(page.getByText('QA Biryani')).toBeVisible();
     await expect(page.getByText('Pack the chutney separately.')).toBeVisible();
     await expect(page.getByText(/₹|unit price|supply price/i)).toHaveCount(0);
-    await expect(page.getByText(/Payment has not been collected/)).toBeVisible();
+    await expect(page.getByText(/Payment remains not_collected/)).toBeVisible();
+    await page.getByRole('button', { name: 'View order ticket' }).click();
+    const ticket = page.getByRole('dialog', { name: 'Order ticket' });
+    await expect(ticket.getByRole('heading', { name: /Kitchen ticket/ })).toBeVisible();
+    await expect(ticket.getByText('QA Biryani Regular plate')).toBeVisible();
+    await ticket.getByRole('button', { name: 'Close', exact: true }).click();
 
     await page.getByRole('button', { name: 'Accept order' }).click();
     await expect(page.getByText('Accepted', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Start preparation' }).click();
     await expect(page.getByText('Preparing', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Mark ready for pickup' }).click();
-    await expect(page.getByText('Ready for pickup', { exact: true })).toBeVisible();
+    await expect(page.locator('article').getByText('Ready for pickup', { exact: true })).toBeVisible();
     await expect(page.getByText(/delivered|delivery is complete/i)).toHaveCount(0);
     await page.screenshot({ path: 'test-results/phase2r4-platform-order-ready.png', fullPage: true });
   });
 
   test('requires a meaningful rejection reason', async ({ page }) => {
-    const qaOrder = order('qa-order-reject', 'QA-FULFILL-REJECT');
+    const qaOrder = { ...order('qa-order-reject', 'QA-FULFILL-REJECT'), payment_method: 'upi' };
     await page.addInitScript(() => {
       localStorage.setItem('grepmind_merchant_token', 'qa-browser-token');
-      localStorage.setItem('grepmind_merchant_session', JSON.stringify({ userId: 'qa-merchant-owner', name: 'QA Merchant', phone: '+919900000001', role: 'owner', token: 'qa-browser-token' }));
+      localStorage.setItem('grepmind_merchant_web_session', JSON.stringify({ userId: 'qa-merchant-owner', name: 'QA Merchant', phone: '+919900000001', role: 'owner', token: 'qa-browser-token' }));
     });
     await page.route('**/api/v1/**', async route => {
       const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
@@ -93,6 +98,7 @@ test.describe('Merchant platform order fulfillment UI', () => {
     await expect(page.getByRole('heading', { name: 'Workspace overview' })).toBeVisible();
     await page.getByRole('button', { name: /Platform Orders/ }).click();
     await page.locator('article button').first().click();
+    await expect(page.getByRole('button', { name: 'Accept order' })).toBeDisabled();
     await page.getByRole('button', { name: 'Reject with reason' }).click();
     await expect(page.getByRole('button', { name: 'Confirm rejection' })).toBeDisabled();
     await page.getByLabel('Reason (10–500 characters)').fill('Capacity unavailable today.');

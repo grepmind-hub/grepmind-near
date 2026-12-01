@@ -1,9 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { isAxiosError } from 'axios';
 import { createPortal } from 'react-dom';
 import { Building2, Check, Clock3, MapPin, Printer, Store, X } from 'lucide-react';
-import { getBusinessApplication, getBusinessStorefront, type BusinessApplication } from '@/lib/api';
+import { getBusinessApplication, getBusinessStorefront, uploadBusinessStorefront, type BusinessApplication } from '@/lib/api';
+import { ImagePreview } from '@/components/DocumentPreview';
+import { MerchantProductCatalog } from '@/components/MerchantProductCatalog';
+import { MerchantWebAccess } from '@/components/MerchantWebAccess';
 
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const enterpriseTypes = { retail: 'Retail shop & showroom', service_pro: 'Skilled trade & professional', food: 'Food, dining & cafe', wellness: 'Salon, spa & wellness' };
@@ -20,20 +24,29 @@ function Section({ title, icon, children }: { title: string; icon: ReactNode; ch
 
 type Props = {
   id: string;
+  showCatalog: boolean;
+  onCatalogSaved: () => void;
   onClose: () => void;
   onDecision: (item: BusinessApplication, action: 'approve' | 'reject', reason: string) => Promise<boolean>;
 };
 
-export function MerchantApplicationDrawer({ id, onClose, onDecision }: Props) {
+export function MerchantApplicationDrawer({ id, showCatalog, onCatalogSaved, onClose, onDecision }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [record, setRecord] = useState<BusinessApplication | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [photo, setPhoto] = useState<{ url?: string; failed?: boolean } | null>(null);
+  const [photoFile, setPhotoFile] = useState<File>();
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [photoStatus, setPhotoStatus] = useState<{ error: boolean; message: string }>();
   const [action, setAction] = useState<'approve' | 'reject'>('approve');
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [decisionError, setDecisionError] = useState(false);
+  const [view, setView] = useState<'application' | 'catalog' | 'web-access'>('application');
+  const viewingCatalog = showCatalog && view === 'catalog';
+  const viewingWebAccess = showCatalog && view === 'web-access';
+  const viewingApplication = !viewingCatalog && !viewingWebAccess;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -78,6 +91,24 @@ export function MerchantApplicationDrawer({ id, onClose, onDecision }: Props) {
     setAttempt((count) => count + 1);
   }
 
+  async function saveStorefront() {
+    if (!photoFile || uploadingPhoto) return;
+    setUploadingPhoto(true);
+    setPhotoStatus(undefined);
+    try {
+      await uploadBusinessStorefront(id, photoFile);
+      setPhotoFile(undefined);
+      setPhotoStatus({ error: false, message: 'Storefront photo saved.' });
+      reload();
+    } catch (error) {
+      const message = isAxiosError<{ error?: { message?: string } }>(error)
+        ? error.response?.data?.error?.message : undefined;
+      setPhotoStatus({ error: true, message: message ?? 'Unable to save the storefront photo. Try again.' });
+    } finally {
+      setUploadingPhoto(false);
+    }
+  }
+
   async function decide() {
     if (!record || saving || reason.trim().length < (action === 'approve' ? 8 : 1)) return;
     setSaving(true);
@@ -109,14 +140,21 @@ export function MerchantApplicationDrawer({ id, onClose, onDecision }: Props) {
     <dialog ref={dialogRef} aria-labelledby="merchant-application-title" onCancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}
       className="merchant-application-dialog fixed inset-y-0 left-auto right-0 m-0 h-[100dvh] max-h-none w-full max-w-4xl overflow-y-auto bg-slate-50 text-left text-slate-900 shadow-2xl backdrop:bg-slate-950/45">
       <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4 sm:px-8">
-        <div><p className="text-xs font-semibold text-teal-800">Abashyaka · Admin review</p><h2 id="merchant-application-title" className="mt-1 text-xl font-bold">Merchant application</h2></div>
+        <div><p className="text-xs font-semibold text-teal-800">Abashyaka · Admin review</p><h2 id="merchant-application-title" className="mt-1 text-xl font-bold">{viewingCatalog ? record?.name ?? 'Merchant' : 'Merchant application'}</h2></div>
         <div className="application-controls flex items-center gap-2">
-          <button type="button" onClick={() => void printApplication()} disabled={!record || (record.has_storefront_photo && !photo)} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"><Printer className="h-4 w-4" aria-hidden />Print / Save PDF</button>
+          {viewingApplication && <button type="button" onClick={() => void printApplication()} disabled={!record || (record.has_storefront_photo && !photo)} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"><Printer className="h-4 w-4" aria-hidden />Print / Save PDF</button>}
           <button type="button" onClick={onClose} disabled={saving} aria-label="Close application" className="grid h-10 w-10 place-items-center rounded-xl text-slate-600 hover:bg-slate-100 disabled:opacity-50"><X className="h-5 w-5" aria-hidden /></button>
         </div>
       </header>
-      {!record && <div className="p-8 text-sm text-slate-600">{failed ? <div role="alert">Could not load the application. <button type="button" onClick={reload} className="font-semibold text-teal-800 underline">Retry</button></div> : <p role="status">Loading application…</p>}</div>}
-      {record && <div className="application-content space-y-4 px-5 py-5 sm:px-8">
+      {showCatalog && <nav aria-label="Merchant details" className="application-controls flex gap-2 border-b border-slate-200 bg-white px-5 sm:px-8">
+        <button type="button" disabled={saving} aria-pressed={viewingApplication} onClick={() => setView('application')} className={`border-b-2 px-3 py-3 text-sm font-semibold ${viewingApplication ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-600'}`}>Application</button>
+        <button type="button" disabled={saving} aria-pressed={viewingCatalog} onClick={() => setView('catalog')} className={`border-b-2 px-3 py-3 text-sm font-semibold ${viewingCatalog ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-600'}`}>Product Catalog</button>
+        <button type="button" disabled={saving || !record} aria-pressed={viewingWebAccess} onClick={() => setView('web-access')} className={`border-b-2 px-3 py-3 text-xs font-semibold ${viewingWebAccess ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-600'}`}>Merchant Web Access</button>
+      </nav>}
+      {viewingWebAccess && <MerchantWebAccess businessId={id} approved={record?.status === 'approved'} />}
+      {viewingCatalog && <MerchantProductCatalog businessId={id} category={record?.category_slug} onCatalogSaved={onCatalogSaved} />}
+      {viewingApplication && !record && <div className="p-8 text-sm text-slate-600">{failed ? <div role="alert">Could not load the application. <button type="button" onClick={reload} className="font-semibold text-teal-800 underline">Retry</button></div> : <p role="status">Loading application…</p>}</div>}
+      {viewingApplication && record && <div className="application-content space-y-4 px-5 py-5 sm:px-8">
         <div className="application-section rounded-2xl border border-teal-100 bg-gradient-to-br from-teal-50 to-white p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><h3 className="break-words text-2xl font-bold tracking-tight">{record.name}</h3><p className="mt-1 text-sm text-slate-600">{record.category_name || record.category_slug} · {record.locality || record.city || 'Area unavailable'}</p></div>
@@ -124,6 +162,7 @@ export function MerchantApplicationDrawer({ id, onClose, onDecision }: Props) {
           </div>
           <dl className="mt-4 grid gap-3 sm:grid-cols-3">
             <Field label="Application reference">GN-{record.id.slice(0, 8).toUpperCase()}</Field>
+            {record.merchant_code && <Field label="Merchant ID">{record.merchant_code}</Field>}
             <Field label="Submitted (IST)">{formatDate.format(new Date(record.created_at))}</Field>
             <Field label="Verification">{record.verification_status.replaceAll('_', ' ')}</Field>
           </dl>
@@ -144,9 +183,30 @@ export function MerchantApplicationDrawer({ id, onClose, onDecision }: Props) {
           </Section>
           <Section title="Storefront photo" icon={<Store className="h-4 w-4 text-teal-700" aria-hidden />}>
             {photo?.url && !photo.failed ? (
-              // eslint-disable-next-line @next/next/no-img-element -- Authenticated object URL owned by this drawer.
-              <img src={photo.url} alt={`Storefront of ${record.name}`} onError={() => setPhoto({ failed: true })} className="application-photo w-full rounded-xl bg-slate-50 object-contain" />
+              <ImagePreview url={photo.url} label={`Storefront of ${record.name}`} onError={() => setPhoto({ failed: true })} />
             ) : <p className="grid min-h-32 place-items-center rounded-xl border border-dashed border-slate-200 px-4 text-center text-sm text-slate-600">{photo?.failed ? 'The storefront photo could not be loaded.' : record.has_storefront_photo ? 'Loading storefront photo…' : 'No storefront photo was submitted.'}</p>}
+            {record.status !== 'deleted' && <div className="application-controls mt-3 space-y-2 text-sm">
+              <label className="block font-medium">Upload storefront photo
+                <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploadingPhoto}
+                  className="mt-1 block w-full text-sm" onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    setPhotoStatus(undefined);
+                    setPhotoFile(undefined);
+                    if (!file) return;
+                    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size === 0 || file.size >= 10 * 1024 * 1024) {
+                      event.target.value = '';
+                      setPhotoStatus({ error: true, message: 'Choose a JPEG, PNG, or WebP image under 10 MB.' });
+                      return;
+                    }
+                    setPhotoFile(file);
+                  }} />
+              </label>
+              <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 font-semibold disabled:opacity-50"
+                disabled={!photoFile || uploadingPhoto} onClick={() => void saveStorefront()}>
+                {uploadingPhoto ? 'Uploading…' : record.has_storefront_photo ? 'Replace storefront photo' : 'Save storefront photo'}
+              </button>
+              {photoStatus && <p role={photoStatus.error ? 'alert' : 'status'} className={photoStatus.error ? 'text-rose-800' : 'text-teal-800'}>{photoStatus.message}</p>}
+            </div>}
           </Section>
         </div>
 

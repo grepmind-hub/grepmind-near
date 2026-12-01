@@ -39,6 +39,15 @@ class AbashyakaPalette extends ThemeExtension<AbashyakaPalette> {
   final Color navActiveText;
   final bool isDark;
 
+  Color get success => isDark ? accentSoft : AbashyakaColors.success;
+  Color get successSurface =>
+      isDark ? accentSurface : AbashyakaColors.successSurface;
+  Color get warning =>
+      isDark ? AbashyakaColors.metallicGold : AbashyakaColors.warning;
+  Color get warningSurface => isDark
+      ? Color.alphaBlend(warning.withValues(alpha: 0.12), card)
+      : AbashyakaColors.warningSurface;
+
   static const light = AbashyakaPalette(
     canvas: AbashyakaColors.pearlWhite,
     card: AbashyakaColors.pureWhite,

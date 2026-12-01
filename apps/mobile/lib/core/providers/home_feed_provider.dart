@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grepmind_mobile/core/models/business.dart';
 import 'package:grepmind_mobile/core/network/api_client.dart';
+import 'package:grepmind_mobile/core/providers/app_provider.dart';
 
 class HomeFeed {
   const HomeFeed({
@@ -116,16 +117,28 @@ final homeFeedProvider = FutureProvider.family<HomeFeed, String>((
   city,
 ) async {
   if (city.isEmpty) return const HomeFeed();
+  final locality = ref.watch(
+    appLocationProvider.select((value) => value.localityName),
+  );
   final responses = await Future.wait([
-    apiClient.get('/offers', queryParameters: {'city': city, 'limit': 8}),
+    apiClient.get(
+      '/offers',
+      queryParameters: {'city': city, 'locality': locality, 'limit': 8},
+    ),
     apiClient.get(
       '/catalog/new-arrivals',
-      queryParameters: {'city': city, 'type': 'all', 'limit': 8},
+      queryParameters: {
+        'city': city,
+        'locality': locality,
+        'type': 'all',
+        'limit': 8,
+      },
     ),
     apiClient.get(
       '/businesses',
       queryParameters: {
         'city': city,
+        'locality': locality,
         'open_now': true,
         'sort': 'recent',
         'limit': 6,
@@ -135,6 +148,7 @@ final homeFeedProvider = FutureProvider.family<HomeFeed, String>((
       '/businesses',
       queryParameters: {
         'city': city,
+        'locality': locality,
         'available_now': true,
         'sort': 'recent',
         'limit': 6,

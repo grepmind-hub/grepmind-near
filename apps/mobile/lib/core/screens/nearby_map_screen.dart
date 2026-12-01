@@ -1,3 +1,5 @@
+import 'package:grepmind_mobile/features/location/serviceability_service.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -22,6 +24,19 @@ import 'package:grepmind_mobile/core/widgets/premium_network_image.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+// Native map styling uses the Midnight Slate palette for roads and land.
+const _darkMapStyle = '''
+[
+  {"elementType":"geometry","stylers":[{"color":"#152232"}]},
+  {"elementType":"labels.text.fill","stylers":[{"color":"#CBD5E1"}]},
+  {"elementType":"labels.text.stroke","stylers":[{"color":"#0B1320"}]},
+  {"featureType":"road","elementType":"geometry","stylers":[{"color":"#243447"}]},
+  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#0B1320"}]},
+  {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#12323B"}]},
+  {"featureType":"poi","elementType":"labels.icon","stylers":[{"visibility":"off"}]}
+]
+''';
+
 /// Screen 10: Nearby Interactive Map.
 ///
 /// Features:
@@ -35,9 +50,11 @@ class NearbyMapScreen extends ConsumerStatefulWidget {
     super.key,
     this.useDeviceLocation = false,
     this.initialRadarView = false,
+    this.embedded = false,
   });
   final bool useDeviceLocation;
   final bool initialRadarView;
+  final bool embedded;
 
   @override
   ConsumerState<NearbyMapScreen> createState() => _NearbyMapScreenState();
@@ -45,6 +62,8 @@ class NearbyMapScreen extends ConsumerStatefulWidget {
 
 class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
     with SingleTickerProviderStateMixin {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+  int _filterSession = 0;
   final Completer<GoogleMapController> _mapController = Completer();
   GoogleMapController? _mapControllerInstance;
   CameraPosition? _currentPosition;
@@ -114,23 +133,39 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
     }
   }
 
-  void _useDefaultLocation() {
+  Future<void> _useDefaultLocation() async {
+    if (ref.read(appLocationProvider).cityName.isEmpty) {
+      await ref.read(appLocationProvider.notifier).loadDefaultLocation();
+    }
+    if (!mounted) return;
     final location = ref.read(appLocationProvider);
-    if (location.cityName.isEmpty || location.latitude == 0) {
-      ref.read(appLocationProvider.notifier).loadDefaultLocation().then((_) {
-        if (!mounted) return;
-        final updated = ref.read(appLocationProvider);
-        final lat = (updated.latitude != 0) ? updated.latitude : 20.6120;
-        final lng = (updated.longitude != 0) ? updated.longitude : 86.0465;
-        _updateMapPosition(lat, lng);
-        _loadNearbyBusinesses(lat, lng);
+    final configured = configuredLocalityCenter(
+      location.cityName,
+      location.localityName,
+    );
+    final hasCoordinates = location.latitude != 0 && location.longitude != 0;
+    final usedOldFallback =
+        location.latitude == 20.6105 &&
+        location.longitude == 86.0270 &&
+        location.localityName.toLowerCase() != 'chhatia';
+    final point = hasCoordinates && !usedOldFallback
+        ? (latitude: location.latitude, longitude: location.longitude)
+        : configured;
+    if (point == null) {
+      _loadSequence++;
+      setState(() {
+        _currentPosition = null;
+        _selectedBusiness = null;
+        _markers = {};
+        _isLoading = false;
+        _error =
+            'Choose a locality with a map location to browse nearby places.';
       });
       return;
     }
-    final defLat = (location.latitude != 0) ? location.latitude : 20.6120;
-    final defLng = (location.longitude != 0) ? location.longitude : 86.0465;
-    _updateMapPosition(defLat, defLng);
-    _loadNearbyBusinesses(defLat, defLng);
+    _hasGpsFix = false;
+    _updateMapPosition(point.latitude, point.longitude);
+    await _loadNearbyBusinesses(point.latitude, point.longitude);
   }
 
   void _startLocationUpdates() {
@@ -178,6 +213,8 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
       setState(() {
         _isLoading = true;
         _error = null;
+        _selectedBusiness = null;
+        _markers = {};
       });
     }
     try {
@@ -187,9 +224,6 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
         lng: lng,
         radiusM: _radiusKm * 1000,
         city: city.isEmpty ? null : city,
-        categorySlug: _selectedCategorySlug == 'all'
-            ? null
-            : _selectedCategorySlug,
       );
       if (!mounted || sequence != _loadSequence) return;
       if (ref.read(mapBusinessesProvider).error != null) {
@@ -218,11 +252,12 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
   }
 
   List<Business> get _filteredBusinesses {
-    final all = ref.watch(mapBusinessesProvider).items;
+    final all = ref.read(mapBusinessesProvider).items;
 
     return all.where((b) {
       // 1. Entity type: All, Shops, or Services
-      final isServiceOrPro = b.isServiceProvider ||
+      final isServiceOrPro =
+          b.isServiceProvider ||
           b.categoryNatureLabel == 'Transport' ||
           b.categoryNatureLabel == 'Healthcare' ||
           b.categoryNatureLabel == 'Education' ||
@@ -240,7 +275,9 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
       // 2. Category slug filter
       if (_selectedCategorySlug != 'all' &&
           !CategoryListingsData.matchesCategory(
-              b.categorySlug, _selectedCategorySlug)) {
+            b.categorySlug,
+            _selectedCategorySlug,
+          )) {
         return false;
       }
       // 3. Open Now filter
@@ -315,6 +352,11 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
     }
   }
 
+  bool _canViewProducts(Business business) => const {
+    'food',
+    'grocery',
+  }.contains(CategoryListingsData.canonicalSlug(business.categorySlug));
+
   void _openBusinessDetail(Business biz) {
     if (biz.shouldOpenServiceProfile) {
       Navigator.of(context).push(
@@ -323,7 +365,10 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
     } else {
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => BusinessDetailScreen(businessId: biz.id),
+          builder: (_) => BusinessDetailScreen(
+            businessId: biz.id,
+            openCatalog: _canViewProducts(biz),
+          ),
         ),
       );
     }
@@ -332,10 +377,12 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
   Future<void> _setSearchRadius(int radiusKm) async {
     if (radiusKm == _radiusKm || !mounted) return;
     setState(() => _radiusKm = radiusKm);
-    final loc = ref.read(appLocationProvider);
-    final lat = _currentPosition?.target.latitude ?? loc.latitude;
-    final lng = _currentPosition?.target.longitude ?? loc.longitude;
-    await _loadNearbyBusinesses(lat, lng);
+    final center = _currentPosition?.target;
+    if (center == null) {
+      await _useDefaultLocation();
+      return;
+    }
+    await _loadNearbyBusinesses(center.latitude, center.longitude);
   }
 
   void _openDirections(Business biz) async {
@@ -383,7 +430,7 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
       _useDefaultLocation();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('GPS unavailable. Searching the selected city center.'),
+          content: Text('GPS unavailable. Searching the selected area.'),
         ),
       );
     }
@@ -395,88 +442,127 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
     _updateMarkers();
   }
 
+  void _syncFilteredSelection() {
+    final businesses = _filteredBusinesses;
+    if (!businesses.any((business) => business.id == _selectedBusiness?.id)) {
+      setState(() => _selectedBusiness = businesses.firstOrNull);
+    }
+    _updateMarkers();
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(mapBusinessesProvider);
+    ref.listen(appLocationProvider, (previous, next) {
+      if (previous?.cityName == next.cityName &&
+          previous?.localityName == next.localityName &&
+          previous?.latitude == next.latitude &&
+          previous?.longitude == next.longitude) {
+        return;
+      }
+      _useDefaultLocation();
+    });
     final businesses = _filteredBusinesses;
 
     final palette = context.abashyaka;
     return Scaffold(
-      backgroundColor: palette.canvas,
-      appBar: AppBar(
-        backgroundColor: palette.card,
-        elevation: 0,
-        centerTitle: false,
-        flexibleSpace: const FluidWaveBackground(
-          variant: FluidWaveVariant.compact,
-        ),
-        title: Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Row(
-            children: [
-              const AbashyakaLogoMark(
-                size: 30,
-                badgeColor: AbashyakaColors.pureWhite,
-                letterColor: AbashyakaColors.signatureTeal,
+      key: _scaffoldKey,
+      drawerEnableOpenDragGesture: false,
+      drawer: widget.embedded
+          ? _NearbyFiltersDrawer(
+              key: ValueKey(_filterSession),
+              filters: (
+                type: _typeFilter,
+                category: _selectedCategorySlug,
+                radius: _radiusKm,
+                openNow: _onlyOpenNow,
+                radar: _useRadarView,
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              categories: ref.watch(categoriesProvider).items,
+              onClose: () => _scaffoldKey.currentState?.closeDrawer(),
+              onApply: _applyFilters,
+            )
+          : null,
+      backgroundColor: palette.canvas,
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              backgroundColor: palette.card,
+              elevation: 0,
+              centerTitle: false,
+              flexibleSpace: const FluidWaveBackground(
+                variant: FluidWaveVariant.compact,
+              ),
+              title: Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
                   children: [
-                    const Text(
-                      'Nearby Map',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AbashyakaColors.pureWhite,
-                        letterSpacing: -0.3,
-                      ),
+                    const AbashyakaLogoMark(
+                      size: 30,
+                      badgeColor: AbashyakaColors.pureWhite,
+                      letterColor: AbashyakaColors.signatureTeal,
                     ),
-                    const SizedBox(height: 1),
-                    Text(
-                      '${ref.watch(appLocationProvider).displayName} · $_radiusKm km radius',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AbashyakaColors.pureWhite.withValues(alpha: 0.88),
-                        fontWeight: FontWeight.w500,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Nearby Map',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: AbashyakaColors.pureWhite,
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            '${ref.watch(appLocationProvider).displayName} · $_radiusKm km radius',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AbashyakaColors.pureWhite.withValues(
+                                alpha: 0.88,
+                              ),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
-        ),
-        actions: [
-          // View Switcher: Radar / Satellite Map
-          IconButton(
-            icon: Icon(
-              _useRadarView ? Icons.map_rounded : Icons.radar_rounded,
-              color: AbashyakaColors.pureWhite,
+              actions: [
+                // View Switcher: Radar / Satellite Map
+                IconButton(
+                  icon: Icon(
+                    _useRadarView ? Icons.map_rounded : Icons.radar_rounded,
+                    color: AbashyakaColors.pureWhite,
+                  ),
+                  tooltip: _useRadarView ? 'Show Map Tiles' : 'Show Radar View',
+                  onPressed: () {
+                    setState(() => _useRadarView = !_useRadarView);
+                  },
+                ),
+                IconButton(
+                  icon: const Icon(
+                    Icons.my_location_rounded,
+                    color: AbashyakaColors.pureWhite,
+                  ),
+                  onPressed: _centerOnUser,
+                  tooltip: 'Center on Me',
+                ),
+              ],
             ),
-            tooltip: _useRadarView ? 'Show Map Tiles' : 'Show Radar View',
-            onPressed: () {
-              setState(() => _useRadarView = !_useRadarView);
-            },
-          ),
-          IconButton(
-            icon: const Icon(
-              Icons.my_location_rounded,
-              color: AbashyakaColors.pureWhite,
-            ),
-            onPressed: _centerOnUser,
-            tooltip: 'Center on Me',
-          ),
-        ],
-      ),
       body: Stack(
         children: [
           // Primary Map View or Interactive Radar Canvas
           if (!_useRadarView && _currentPosition != null)
             GoogleMap(
+              style: palette.isDark ? _darkMapStyle : null,
               initialCameraPosition: _currentPosition!,
               onMapCreated: _onMapCreated,
               markers: _markers,
@@ -488,48 +574,56 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
           else
             _buildInteractiveRadarCanvas(businesses),
 
-          // Top Floating Type Filter Bar (All Places, Shops, Services, Open Now)
-          Positioned(top: 10, left: 0, right: 0, child: _buildTypeFilterBar()),
-
-          // Floating Adaptive Category Carousel
-          Positioned(
-            top: 52,
-            left: 0,
-            right: 0,
-            child: _buildCategoryCarousel(),
-          ),
-
-          // Search Radius & Results Count Controls
-          Positioned(
-            top: 98,
-            left: 14,
-            right: 14,
-            child: _buildResultsControls(businesses.length),
-          ),
-
-          if (_showResultsList)
+          if (widget.embedded)
             Positioned(
-              top: 144,
+              top: 8,
+              left: 12,
+              right: 12,
+              child: _buildCompactControls(businesses.length),
+            )
+          else ...[
+            Positioned(
+              top: 10,
+              left: 0,
+              right: 0,
+              child: _buildTypeFilterBar(),
+            ),
+            Positioned(
+              top: 52,
+              left: 0,
+              right: 0,
+              child: _buildCategoryCarousel(),
+            ),
+            Positioned(
+              top: 98,
+              left: 14,
+              right: 14,
+              child: _buildResultsControls(businesses.length),
+            ),
+          ],
+          if (_showResultsList &&
+              !_isLoading &&
+              _error == null &&
+              businesses.isNotEmpty)
+            Positioned(
+              top: widget.embedded ? 62 : 144,
               left: 0,
               right: 0,
               bottom: 0,
               child: _buildResultsList(businesses),
             ),
-
           // Floating Center Button with Radar Ripple
-          if (!_showResultsList)
+          if (!_showResultsList && _error == null)
             Positioned(
               right: 16,
               bottom: _selectedBusiness != null ? 220 : 32,
               child: FloatingActionButton.small(
                 heroTag: 'center_gps_fab',
-                backgroundColor: Colors.white,
+                tooltip: 'Use current location',
+                backgroundColor: palette.card,
                 elevation: 4,
                 onPressed: _centerOnUser,
-                child: const Icon(
-                  Icons.gps_fixed_rounded,
-                  color: AbashyakaColors.signatureTeal,
-                ),
+                child: Icon(Icons.gps_fixed_rounded, color: palette.accent),
               ),
             ),
 
@@ -548,37 +642,17 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
           // Loading overlay
           if (!_isLoading && (_error != null || businesses.isEmpty))
             Positioned(
-              top: 148,
+              top: widget.embedded ? 68 : 148,
               left: 16,
               right: 16,
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _error ??
-                            'No approved shops or services are within $_radiusKm km of this search point.',
-                        textAlign: TextAlign.center,
-                      ),
-                      TextButton(
-                        onPressed: _useDefaultLocation,
-                        child: Text(
-                          'Search ${ref.watch(appLocationProvider).cityName} center',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              child: _buildEmptyState(),
             ),
           if (_isLoading)
-            const Positioned(
-              top: 148,
+            Positioned(
+              top: widget.embedded ? 68 : 148,
               left: 0,
               right: 0,
-              child: Center(
+              child: const Center(
                 child: SizedBox(
                   width: 28,
                   height: 28,
@@ -589,6 +663,121 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
         ],
       ),
     );
+  }
+
+  Widget _buildCompactControls(int count) {
+    final palette = context.abashyaka;
+    final filtersActive =
+        _typeFilter != 'all' ||
+        _selectedCategorySlug != 'all' ||
+        _onlyOpenNow ||
+        _radiusKm != 5;
+    return Card(
+      margin: EdgeInsets.zero,
+      color: palette.card,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(
+          children: [
+            IconButton(
+              key: const ValueKey('nearby_filters_button'),
+              tooltip: 'Filters',
+              onPressed: () {
+                setState(() => _filterSession++);
+                _scaffoldKey.currentState?.openDrawer();
+              },
+              icon: Badge(
+                isLabelVisible: filtersActive,
+                backgroundColor: palette.accent,
+                child: Icon(Icons.tune_rounded, color: palette.accent),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                '$count ${count == 1 ? 'place' : 'places'} · $_radiusKm km',
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelMedium
+                    ?.copyWith(color: palette.textSecondary),
+              ),
+            ),
+            IconButton(
+              key: const ValueKey('nearby_list_view_toggle'),
+              tooltip: _showResultsList ? 'Show map' : 'Show all results',
+              onPressed: () =>
+                  setState(() => _showResultsList = !_showResultsList),
+              icon: Icon(
+                _showResultsList ? Icons.map_outlined : Icons.list_rounded,
+                color: palette.accent,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    final filtered =
+        _typeFilter != 'all' || _selectedCategorySlug != 'all' || _onlyOpenNow;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _error ??
+                  (filtered
+                      ? 'No places match these filters.'
+                      : 'No places found within $_radiusKm km.'),
+              textAlign: TextAlign.center,
+            ),
+            if (_error != null)
+              TextButton(
+                onPressed: _useDefaultLocation,
+                child: const Text('Retry selected area'),
+              )
+            else if (filtered)
+              TextButton(
+                onPressed: () {
+                  setState(() {
+                    _typeFilter = 'all';
+                    _selectedCategorySlug = 'all';
+                    _onlyOpenNow = false;
+                  });
+                  _syncFilteredSelection();
+                },
+                child: const Text('Clear filters'),
+              )
+            else if (_radiusKm < 50)
+              TextButton(
+                onPressed: () => _setSearchRadius(
+                  _radiusKm < 10
+                      ? 10
+                      : _radiusKm < 20
+                      ? 20
+                      : 50,
+                ),
+                child: const Text('Search a wider area'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _applyFilters(_NearbyFilterValues filters) async {
+    _scaffoldKey.currentState?.closeDrawer();
+    setState(() {
+      _typeFilter = filters.type;
+      _selectedCategorySlug = filters.category;
+      _onlyOpenNow = filters.openNow;
+      _useRadarView = filters.radar;
+    });
+    _syncFilteredSelection();
+    await _setSearchRadius(filters.radius);
   }
 
   Widget _buildTypeFilterBar() {
@@ -627,7 +816,8 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
                   _onlyOpenNow = !_onlyOpenNow;
                 } else {
                   _typeFilter = key;
-                  _selectedCategorySlug = 'all'; // reset category sub-filter cleanly
+                  _selectedCategorySlug =
+                      'all'; // reset category sub-filter cleanly
                 }
                 final filtered = _filteredBusinesses;
                 if (_selectedBusiness != null &&
@@ -823,177 +1013,118 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
   Widget _buildResultsList(List<Business> businesses) {
     return Container(
       color: context.abashyaka.canvas,
-      child: businesses.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFE6F7F7),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.filter_alt_off_rounded,
-                        size: 36,
-                        color: AbashyakaColors.signatureTeal,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'No matching places nearby',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: context.abashyaka.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Try resetting your shop/service filters or expanding search radius.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: context.abashyaka.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        setState(() {
-                          _typeFilter = 'all';
-                          _selectedCategorySlug = 'all';
-                          _onlyOpenNow = false;
-                        });
-                        _updateMarkers();
-                      },
-                      icon: const Icon(Icons.clear_all_rounded, size: 18),
-                      label: const Text('Show all nearby'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AbashyakaColors.signatureTeal,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-                  ],
+      child: ListView.separated(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+        itemCount: businesses.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
+        itemBuilder: (context, index) {
+          final business = businesses[index];
+          final isService = business.shouldOpenServiceProfile;
+          final palette = context.abashyaka;
+          return Card(
+            margin: EdgeInsets.zero,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: palette.border),
+            ),
+            color: palette.card,
+            child: ListTile(
+              key: ValueKey('nearby_result_${business.id}'),
+              minVerticalPadding: 12,
+              leading: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  width: 84,
+                  height: 68,
+                  child: _businessThumbnail(business),
                 ),
               ),
-            )
-          : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-              itemCount: businesses.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (context, index) {
-                final business = businesses[index];
-                final isService = business.shouldOpenServiceProfile;
-                final palette = context.abashyaka;
-                return Card(
-                  margin: EdgeInsets.zero,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(color: palette.border),
-                  ),
-                  color: palette.card,
-                  child: ListTile(
-                    key: ValueKey('nearby_result_${business.id}'),
-                    minVerticalPadding: 12,
-                    leading: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: SizedBox(
-                        width: 84,
-                        height: 68,
-                        child: _businessThumbnail(business),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      business.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: palette.textPrimary,
                       ),
                     ),
-                    title: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            business.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: palette.textPrimary,
-                            ),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: palette.isDark
-                                ? palette.accentSurface
-                                : const Color(0xFFE6F7F7),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: palette.accent.withValues(alpha: 0.3),
-                            ),
-                          ),
-                          child: Text(
-                            business.categoryNatureLabel,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: palette.accent,
-                            ),
-                          ),
-                        ),
-                      ],
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2.5,
                     ),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(height: 3),
-                        Text(
-                          '${business.categoryName ?? business.categorySlug} · ${business.distanceText}${business.locality == null ? '' : ' · ${business.locality}'}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: palette.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Text(
-                              isService
-                                  ? 'Book Service'
-                                  : business.shopActionLabel,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: palette.accent,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Icon(
-                              Icons.arrow_forward_rounded,
-                              size: 13,
-                              color: palette.accent,
-                            ),
-                          ],
-                        ),
-                      ],
+                    decoration: BoxDecoration(
+                      color: palette.isDark
+                          ? palette.accentSurface
+                          : const Color(0xFFE6F7F7),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: palette.accent.withValues(alpha: 0.3),
+                      ),
                     ),
-                    trailing: Icon(
-                      Icons.chevron_right_rounded,
+                    child: Text(
+                      business.categoryNatureLabel,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: palette.accent,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 3),
+                  Text(
+                    '${business.categoryName ?? business.categorySlug} · ${business.distanceText}${business.locality == null ? '' : ' · ${business.locality}'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
                       color: palette.textSecondary,
                     ),
-                    onTap: () => _openBusinessDetail(business),
                   ),
-                );
-              },
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Text(
+                        isService
+                            ? 'Book Service'
+                            : _canViewProducts(business)
+                            ? 'View products'
+                            : business.shopActionLabel,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: palette.accent,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.arrow_forward_rounded,
+                        size: 13,
+                        color: palette.accent,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              trailing: Icon(
+                Icons.chevron_right_rounded,
+                color: palette.textSecondary,
+              ),
+              onTap: () => _openBusinessDetail(business),
             ),
+          );
+        },
+      ),
     );
   }
 
@@ -1027,7 +1158,8 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
     }
     final filteredCategories = categories.items.where((c) {
       if (_typeFilter == 'all') return true;
-      final isService = c.slug == 'services' ||
+      final isService =
+          c.slug == 'services' ||
           c.slug == 'service' ||
           c.slug == 'cab-auto' ||
           c.slug == 'doctors' ||
@@ -1072,10 +1204,7 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
                 _selectedCategorySlug = slug;
                 _selectedBusiness = null;
               });
-              final loc = ref.read(appLocationProvider);
-              final lat = _currentPosition?.target.latitude ?? loc.latitude;
-              final lng = _currentPosition?.target.longitude ?? loc.longitude;
-              _loadNearbyBusinesses(lat, lng);
+              _syncFilteredSelection();
             },
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
@@ -1247,7 +1376,9 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
                   height: 52,
                   child: (biz.coverPhotoUrl?.isNotEmpty ?? false)
                       ? PremiumNetworkImage(
-                          imageUrl: apiClient.resolveMediaUrl(biz.coverPhotoUrl!),
+                          imageUrl: apiClient.resolveMediaUrl(
+                            biz.coverPhotoUrl!,
+                          ),
                           errorWidget: CategoryThemedPlaceholder(
                             categorySlug: biz.categorySlug,
                             categoryName: biz.categoryName,
@@ -1354,7 +1485,9 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
                             color: const Color(0xFFE6F7F7),
                             borderRadius: BorderRadius.circular(6),
                             border: Border.all(
-                              color: AbashyakaColors.metallicTeal.withValues(alpha: 0.25),
+                              color: AbashyakaColors.metallicTeal.withValues(
+                                alpha: 0.25,
+                              ),
                             ),
                           ),
                           child: Text(
@@ -1473,8 +1606,9 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
                         borderRadius: BorderRadius.circular(12),
                         boxShadow: [
                           BoxShadow(
-                            color: AbashyakaColors.signatureTeal
-                                .withValues(alpha: 0.25),
+                            color: AbashyakaColors.signatureTeal.withValues(
+                              alpha: 0.25,
+                            ),
                             blurRadius: 6,
                             offset: const Offset(0, 2),
                           ),
@@ -1540,7 +1674,9 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
                   border: Border.all(color: Colors.white, width: 3),
                   boxShadow: [
                     BoxShadow(
-                      color: AbashyakaColors.signatureTeal.withValues(alpha: 0.4),
+                      color: AbashyakaColors.signatureTeal.withValues(
+                        alpha: 0.4,
+                      ),
                       blurRadius: 10,
                       spreadRadius: 4,
                     ),
@@ -1727,5 +1863,199 @@ class _RadarMapPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _RadarMapPainter oldDelegate) {
     return oldDelegate.sweepProgress != sweepProgress;
+  }
+}
+
+typedef _NearbyFilterValues = ({
+  String type,
+  String category,
+  int radius,
+  bool openNow,
+  bool radar,
+});
+
+class _NearbyFiltersDrawer extends StatefulWidget {
+  const _NearbyFiltersDrawer({
+    super.key,
+    required this.filters,
+    required this.categories,
+    required this.onClose,
+    required this.onApply,
+  });
+
+  final _NearbyFilterValues filters;
+  final List<Category> categories;
+  final VoidCallback onClose;
+  final ValueChanged<_NearbyFilterValues> onApply;
+
+  @override
+  State<_NearbyFiltersDrawer> createState() => _NearbyFiltersDrawerState();
+}
+
+class _NearbyFiltersDrawerState extends State<_NearbyFiltersDrawer> {
+  late String _type = widget.filters.type;
+  late String _category = widget.filters.category;
+  late int _radius = widget.filters.radius;
+  late bool _openNow = widget.filters.openNow;
+  late bool _radar = widget.filters.radar;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.abashyaka;
+    final category = widget.categories.any((item) => item.slug == _category)
+        ? _category
+        : 'all';
+    return Drawer(
+      semanticLabel: 'Nearby filters',
+      width: (MediaQuery.sizeOf(context).width * 0.80)
+          .clamp(0.0, 420.0)
+          .toDouble(),
+      backgroundColor: palette.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadiusDirectional.only(
+          topEnd: Radius.circular(18),
+          bottomEnd: Radius.circular(18),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 8, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Filters',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close filters',
+                    onPressed: widget.onClose,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                children: [
+                  DropdownButtonFormField<String>(
+                    key: const ValueKey('nearby_drawer_type'),
+                    initialValue: _type,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Place type',
+                      prefixIcon: Icon(Icons.storefront_outlined),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'all', child: Text('All places')),
+                      DropdownMenuItem(value: 'shops', child: Text('Shops')),
+                      DropdownMenuItem(
+                        value: 'services',
+                        child: Text('Services'),
+                      ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _type = value ?? 'all'),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: category,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Category',
+                      prefixIcon: Icon(Icons.sell_outlined),
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: 'all',
+                        child: Text('All categories'),
+                      ),
+                      for (final item in widget.categories)
+                        DropdownMenuItem(
+                          value: item.slug,
+                          child: Text(
+                            item.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _category = value ?? 'all'),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int>(
+                    initialValue: _radius,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Radius',
+                      prefixIcon: Icon(Icons.location_on_outlined),
+                    ),
+                    items: [
+                      for (final distance in const [1, 3, 5, 10, 20, 50])
+                        DropdownMenuItem(
+                          value: distance,
+                          child: Text('Within $distance km'),
+                        ),
+                    ],
+                    onChanged: (value) => setState(() => _radius = value ?? 5),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: const Icon(Icons.schedule_rounded),
+                    title: const Text('Open now'),
+                    value: _openNow,
+                    onChanged: (value) => setState(() => _openNow = value),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: const Icon(Icons.radar_rounded),
+                    title: const Text('Radar view'),
+                    value: _radar,
+                    onChanged: (value) => setState(() => _radar = value),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FilledButton(
+                    onPressed: () => widget.onApply((
+                      type: _type,
+                      category: category,
+                      radius: _radius,
+                      openNow: _openNow,
+                      radar: _radar,
+                    )),
+                    child: const Text('Apply filters'),
+                  ),
+                  TextButton(
+                    onPressed: () => widget.onApply((
+                      type: 'all',
+                      category: 'all',
+                      radius: 5,
+                      openNow: false,
+                      radar: _radar,
+                    )),
+                    child: const Text('Reset filters'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

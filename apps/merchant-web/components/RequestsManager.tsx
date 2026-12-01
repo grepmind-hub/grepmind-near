@@ -3,19 +3,23 @@
 
 import React, { useState } from 'react';
 import { ServiceRequest } from '../lib/types';
+import { RescheduleAppointment } from './RescheduleAppointment';
 import { CalendarClock, Phone, CheckCircle, Clock, XCircle, Search, AlertCircle, Check } from 'lucide-react';
 
 interface RequestsManagerProps {
   requests: ServiceRequest[];
   onUpdateStatus: (requestId: string, newStatus: ServiceRequest['status']) => void;
+  onRescheduled: () => Promise<void>;
 }
 
 export const RequestsManager: React.FC<RequestsManagerProps> = ({
   requests,
   onUpdateStatus,
+  onRescheduled,
 }) => {
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [rescheduling, setRescheduling] = useState<string>();
 
   const filteredRequests = requests.filter((r) => {
     const matchesFilter = filterStatus === 'all' || r.status === filterStatus;
@@ -161,6 +165,15 @@ export const RequestsManager: React.FC<RequestsManagerProps> = ({
                     </div>
 
                   </div>
+                  {(req.status === 'accepted' || req.status === 'rescheduled') && (
+                    <button type="button" className="text-xs font-semibold text-primary"
+                      onClick={() => setRescheduling(rescheduling === req.id ? undefined : req.id)}>
+                      {rescheduling === req.id ? 'Cancel reschedule' : 'Reschedule appointment'}
+                    </button>
+                  )}
+                  {rescheduling === req.id && (req.status === 'accepted' || req.status === 'rescheduled') && (
+                    <RescheduleAppointment request={req} onComplete={async () => { setRescheduling(undefined); await onRescheduled(); }} />
+                  )}
                 </div>
 
                 {/* Right: Actions & Pricing */}

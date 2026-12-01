@@ -1,28 +1,13 @@
-import { expect, test, type Page } from '@playwright/test';
-import { readQaOtp } from './qa-otp';
+import { expect, test } from '@playwright/test';
+import { signInMerchantQA } from './qa-password';
 
-const merchantPhone = '+919990001172';
+test.use({ trace: 'off' });
+
 const orderReference = 'GN-EE01AA8C';
 
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByPlaceholder('+91 98765 43210').fill(merchantPhone);
-  const otpRequest = page.waitForResponse(response =>
-    response.url().endsWith('/auth/otp/request') && response.request().method() === 'POST');
-  await page.getByRole('button', { name: 'Get Verification Code' }).click();
-  const requested = await otpRequest;
-  expect(requested.status()).toBe(202);
-  const payload = (await requested.json())?.data;
-  expect(payload?.otp_code).toBeUndefined();
-  await page.locator('#merchant-otp').fill(await readQaOtp(payload.challenge_id, merchantPhone, payload.expires_at));
-  const verified = page.waitForResponse(response =>
-    response.url().endsWith('/auth/otp/verify') && response.request().method() === 'POST');
-  await page.getByRole('button', { name: 'Verify & Access Workspace' }).click();
-  expect((await verified).status()).toBe(200);
-}
 
 test('merchant records no-handover for the exact Phase 3G-C QA order', async ({ page }) => {
-  await signIn(page);
+  await signInMerchantQA(page);
   await page.getByRole('button', { name: 'Platform Orders' }).click();
   await expect(page.getByRole('heading', { name: 'Platform order fulfillment' })).toBeVisible({ timeout: 30000 });
   const order = page.locator('article').filter({ hasText: orderReference });
@@ -40,7 +25,7 @@ test('merchant records no-handover for the exact Phase 3G-C QA order', async ({ 
 });
 
 test('merchant marks the same Phase 3G-C QA order ready for pickup', async ({ page }) => {
-  await signIn(page);
+  await signInMerchantQA(page);
   await page.getByRole('button', { name: 'Platform Orders' }).click();
   await expect(page.getByRole('heading', { name: 'Platform order fulfillment' })).toBeVisible({ timeout: 30000 });
   const order = page.locator('article').filter({ hasText: orderReference });
