@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AlertCircle, Loader2, MapPin, Store, UploadCloud } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
+import { AlertCircle, Loader2, MapPin, UploadCloud } from 'lucide-react';
 import { createMerchantBusiness, merchantApi, uploadMediaFile } from '../lib/api';
 
 type Category = { slug: string; name: string };
@@ -35,7 +36,7 @@ export function NewStoreOnboardingModal({ userPhone, onStoreCreated, onCancel }:
   };
 
   return <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/55 p-3 backdrop-blur-sm sm:p-6"><div className="mx-auto my-3 w-full max-w-3xl overflow-hidden rounded-3xl border border-white/60 bg-surface shadow-2xl">
-    <div className="bg-gradient-to-r from-[#173F9F] via-[#2457D6] to-[#168B87] p-6 text-white"><div className="flex items-center gap-3"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-white/15"><Store/></span><div><h1 className="text-xl font-bold">Register your business</h1><p className="mt-1 text-sm text-blue-50">Create a real listing for {userPhone}. It will be submitted for review.</p></div></div></div>
+    <div className="bg-gradient-to-r from-[#173F9F] via-[#2457D6] to-[#168B87] p-6 text-white"><div className="flex items-center gap-3"><BrandLogo size={48} className="rounded-xl" /><div><h1 className="text-xl font-bold">Register your business</h1><p className="mt-1 text-sm text-blue-50">Create a real listing for {userPhone}. It will be submitted for review.</p></div></div></div>
     <form onSubmit={handleSubmit} className="max-h-[calc(100vh-150px)] space-y-5 overflow-y-auto p-5 sm:p-7">
       {error && <div role="alert" className="flex gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"><AlertCircle size={17} className="shrink-0"/>{error}</div>}
       <div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-semibold">Business name<input required minLength={2} maxLength={100} value={name} onChange={e => setName(e.target.value)} className="mt-1.5 min-h-11 w-full rounded-xl border border-borderMuted bg-background px-3"/></label><label className="text-sm font-semibold">Category<select required value={categorySlug} onChange={e => setCategorySlug(e.target.value)} className="mt-1.5 min-h-11 w-full rounded-xl border border-borderMuted bg-background px-3"><option value="">Choose a category</option>{categories.map(category => <option key={category.slug} value={category.slug}>{category.name}</option>)}</select></label>

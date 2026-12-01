@@ -53,6 +53,8 @@ test.describe('Merchant platform order fulfillment UI', () => {
     await expect(page.getByRole('heading', { name: 'Workspace overview' })).toBeVisible();
     await page.getByRole('button', { name: /Platform Orders/ }).click();
     await expect(page.locator('#platform-orders-title')).toBeVisible();
+    await expect(page.getByRole('banner').getByText('Abashyaka', { exact: true })).toBeVisible();
+    await expect(page.getByText('Abashyaka commerce')).toBeVisible();
     await page.locator('article button').first().click();
     await expect(page.getByText('QA Biryani')).toBeVisible();
     await expect(page.getByText('Pack the chutney separately.')).toBeVisible();

@@ -2,9 +2,10 @@
 'use client';
 
 import React, { useState } from 'react';
+import { BrandLogo } from './BrandLogo';
 import { Business, MerchantSession } from '../lib/types';
 import { RealtimeNotification } from '../lib/api';
-import { Store, ChevronDown, CheckCircle2, Clock, Bell, User, MapPin, LogOut, Check, Sparkles } from 'lucide-react';
+import { ChevronDown, CheckCircle2, Clock, Bell, User, MapPin, LogOut, Check, Sparkles } from 'lucide-react';
 
 interface HeaderProps {
   businesses: Business[];
@@ -35,12 +36,10 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Brand & Workspace Title */}
       <div className="flex items-center space-x-6">
         <div className="flex items-center space-x-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-white shadow-md">
-            <Store className="h-5 w-5" />
-          </div>
+          <BrandLogo size={40} className="shrink-0 rounded-xl shadow-md" alt="" />
           <div>
             <div className="flex items-center space-x-2">
-              <span className="text-lg font-bold tracking-tight text-slateText-main">Grepmind Near</span>
+              <span className="text-lg font-bold tracking-tight text-slateText-main">Abashyaka</span>
               <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
                 Merchant
               </span>

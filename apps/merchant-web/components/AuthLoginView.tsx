@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { BrandLogo } from './BrandLogo';
 import { 
-  Store, 
   ShieldCheck, 
   Phone, 
   ArrowRight, 
@@ -100,13 +100,11 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({ onLoginSuccess }) 
         {/* Left Column: Brand & Security Isolation Guarantee */}
         <div className="lg:col-span-5 space-y-6">
           <div className="flex items-center space-x-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary text-white shadow-lg shadow-primary/20">
-              <Store className="h-6 w-6" />
-            </div>
+            <BrandLogo size={48} className="rounded-xl shadow-lg" alt="" />
             <div>
               <div className="flex items-center space-x-2">
                 <span className="text-lg font-black tracking-tight text-slateText-main">
-                  Grepmind Near
+                  Abashyaka
                 </span>
                 <span className="rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary">
                   Merchant

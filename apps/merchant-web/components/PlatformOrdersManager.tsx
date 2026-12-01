@@ -110,9 +110,9 @@ export function PlatformOrdersManager({ businessId, orders, isLoading, error, bu
   return <section className="space-y-5" aria-labelledby="platform-orders-title">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-[.14em] text-primary">Grepmind commerce</p>
+        <p className="text-xs font-semibold uppercase tracking-[.14em] text-primary">Abashyaka commerce</p>
         <h2 id="platform-orders-title" className="mt-1 text-xl font-bold">Assigned orders</h2>
-        <p className="mt-1 text-sm text-slateText-secondary">Prepare orders assigned to this business. Grepmind controls customer prices and checkout.</p>
+        <p className="mt-1 text-sm text-slateText-secondary">Prepare orders assigned to this business. Abashyaka controls customer prices and checkout.</p>
       </div>
       <button onClick={onRefresh} disabled={isLoading} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-borderMuted bg-white px-3 text-sm font-semibold text-primary disabled:opacity-60">
         {isLoading ? <Loader2 size={16} className="animate-spin"/> : <RefreshCw size={16}/>} Refresh
@@ -128,7 +128,7 @@ export function PlatformOrdersManager({ businessId, orders, isLoading, error, bu
     {error && <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"><AlertTriangle size={18} className="mt-0.5 shrink-0"/>{error}</div>}
     {dispatchError && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{dispatchError}</div>}
     {isLoading && orders.length === 0 ? <div className="grid min-h-48 place-items-center rounded-2xl border border-borderMuted bg-white text-sm text-slateText-secondary"><Loader2 className="animate-spin text-primary"/></div> : null}
-    {!isLoading && !error && orders.length === 0 && <div className="rounded-2xl border border-dashed border-borderMuted bg-white p-10 text-center"><Store className="mx-auto text-primary"/><h3 className="mt-3 font-semibold">No assigned platform orders</h3><p className="mt-1 text-sm text-slateText-secondary">New orders will appear here when Grepmind selects this business for fulfillment.</p></div>}
+    {!isLoading && !error && orders.length === 0 && <div className="rounded-2xl border border-dashed border-borderMuted bg-white p-10 text-center"><Store className="mx-auto text-primary"/><h3 className="mt-3 font-semibold">No assigned platform orders</h3><p className="mt-1 text-sm text-slateText-secondary">New orders will appear here when Abashyaka selects this business for fulfillment.</p></div>}
 
     <div className="space-y-3">
       {orders.map(order => {
@@ -184,7 +184,7 @@ export function PlatformOrdersManager({ businessId, orders, isLoading, error, bu
     {rejecting && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4" role="presentation">
       <section role="dialog" aria-modal="true" aria-labelledby="reject-title" className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
         <h3 id="reject-title" className="text-lg font-bold">Reject platform order</h3>
-        <p className="mt-1 text-sm text-slateText-secondary">Your reason will be recorded and shown to the customer. The reserved stock will be released once. Grepmind will not reassign or refund this unpaid order automatically.</p>
+        <p className="mt-1 text-sm text-slateText-secondary">Your reason will be recorded and shown to the customer. The reserved stock will be released once. Abashyaka will not reassign or refund this unpaid order automatically.</p>
         <label htmlFor="reject-reason" className="mt-4 block text-sm font-semibold">Reason (10–500 characters)</label>
         <textarea id="reject-reason" value={reason} onChange={event => setReason(event.target.value)} maxLength={500} rows={4} className="mt-2 w-full rounded-xl border border-borderMuted p-3 text-sm outline-none focus:border-primary" placeholder="Tell us why this order cannot be fulfilled."/>
         <div className="mt-4 flex justify-end gap-2"><button onClick={() => setRejecting(null)} className="min-h-10 rounded-xl px-4 text-sm font-semibold text-slateText-secondary">Keep order</button><button onClick={reject} disabled={reason.trim().length < 10 || busyOrderId === rejecting.id} className="min-h-10 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white disabled:opacity-50">Confirm rejection</button></div>

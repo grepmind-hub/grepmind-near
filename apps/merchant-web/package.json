@@ -2,7 +2,7 @@
   "name": "grepmind-merchant-web",
   "version": "1.0.0",
   "private": true,
-  "description": "Grepmind Near Merchant Desktop Workspace (Next.js + TypeScript + Tailwind)",
+  "description": "Abashyaka Merchant Desktop Workspace (Next.js + TypeScript + Tailwind)",
   "scripts": {
     "dev": "next dev -p 3001",
     "build": "next build",
