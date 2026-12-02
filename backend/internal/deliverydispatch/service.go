@@ -638,6 +638,9 @@ func (s *Service) RespondOffer(w http.ResponseWriter, r *http.Request, riderID, 
 			if err := checkRiderLocality(r.Context(), tx, riderID, locality); err != nil {
 				return err
 			}
+			if err := enforceSyntheticDispatchIsolation(r.Context(), tx, jobID, riderID); err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(r.Context(), `UPDATE delivery_offers SET state='accepted',responded_at=now() WHERE id=$1 AND state='offered'`, offerID); err != nil {
 				return err
 			}
@@ -911,6 +914,9 @@ func (s *Service) ManualAssign(w http.ResponseWriter, r *http.Request, adminID s
 		if err := checkRiderLocality(r.Context(), tx, in.RiderUserID, locality); err != nil {
 			return err
 		}
+		if err := enforceSyntheticDispatchIsolation(r.Context(), tx, jobID, in.RiderUserID); err != nil {
+			return err
+		}
 		var active string
 		if err := tx.GetContext(r.Context(), &active, `SELECT id::text FROM delivery_offers WHERE job_id=$1 AND state='offered' FOR UPDATE`, jobID); err == nil {
 			if _, err := tx.ExecContext(r.Context(), `UPDATE delivery_offers SET state='cancelled',responded_at=now() WHERE id=$1`, active); err != nil {
@@ -1181,6 +1187,20 @@ func riderEligibleForAvailability(ctx context.Context, tx *sqlx.Tx, riderID stri
 	}
 	if reason != "" {
 		return failure(409, "RIDER_UNAVAILABLE", reason)
+	}
+	return nil
+}
+
+func enforceSyntheticDispatchIsolation(ctx context.Context, tx *sqlx.Tx, jobID, riderID string) error {
+	var bizSynthetic, riderSynthetic bool
+	if err := tx.GetContext(ctx, &bizSynthetic, `SELECT b.is_synthetic FROM delivery_jobs j JOIN customer_orders o ON o.id=j.order_id JOIN businesses b ON b.id=o.business_id WHERE j.id=$1::uuid`, jobID); err != nil {
+		return err
+	}
+	if err := tx.GetContext(ctx, &riderSynthetic, `SELECT (u.phone_e164 LIKE '+91999000%' OR u.display_name LIKE 'QA %') FROM users u WHERE u.id=$1::uuid`, riderID); err != nil {
+		return err
+	}
+	if bizSynthetic != riderSynthetic {
+		return failure(409, "SYNTHETIC_ISOLATION_VIOLATION", "Synthetic QA orders and riders are strictly isolated from ordinary orders and riders.")
 	}
 	return nil
 }

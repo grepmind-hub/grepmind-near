@@ -37,14 +37,15 @@ func NewService(db *database.DB, cfg *config.Config) *Service {
 // disabled posting visible without fabricating a zero balance.
 func (s *Service) RecordCompletionTx(ctx context.Context, tx *sqlx.Tx, jobID, riderID string) error {
 	var orderID, assignmentID, localityID string
-	err := tx.QueryRowxContext(ctx, `SELECT j.order_id::text,a.id::text,j.locality_id::text
-		FROM delivery_jobs j JOIN customer_orders o ON o.id=j.order_id
+	var bizSynthetic bool
+	err := tx.QueryRowxContext(ctx, `SELECT j.order_id::text,a.id::text,j.locality_id::text,b.is_synthetic
+		FROM delivery_jobs j JOIN customer_orders o ON o.id=j.order_id JOIN businesses b ON b.id=o.business_id
 		JOIN delivery_assignments a ON a.job_id=j.id
 			AND a.id=(SELECT latest.id FROM delivery_assignments latest WHERE latest.job_id=j.id ORDER BY latest.assigned_at DESC,latest.id DESC LIMIT 1)
 			AND a.rider_user_id=$2
 		WHERE j.id=$1 AND j.execution_state='delivered' AND o.status='delivered'
 		AND EXISTS (SELECT 1 FROM delivery_execution_events e WHERE e.job_id=j.id AND e.event_type='customer_otp_verified' AND e.to_state='delivered')
-		ORDER BY a.assigned_at DESC LIMIT 1 FOR SHARE OF j,o,a`, jobID, riderID).Scan(&orderID, &assignmentID, &localityID)
+		ORDER BY a.assigned_at DESC LIMIT 1 FOR SHARE OF j,o,a`, jobID, riderID).Scan(&orderID, &assignmentID, &localityID, &bizSynthetic)
 	if err != nil {
 		return err
 	}
@@ -56,8 +57,8 @@ func (s *Service) RecordCompletionTx(ctx context.Context, tx *sqlx.Tx, jobID, ri
 		FROM rider_compensation_policies
 		WHERE status='active' AND effective_from <= now() AND (effective_until IS NULL OR effective_until > now())
 		AND (locality_id=$1 OR locality_id IS NULL)
-		AND (is_synthetic=false OR $2)
-		ORDER BY (locality_id IS NOT NULL) DESC,effective_from DESC,version DESC LIMIT 1`, localityID, s.allowSynthetic).
+		AND is_synthetic = ($2 AND $3)
+		ORDER BY (locality_id IS NOT NULL) DESC,effective_from DESC,version DESC LIMIT 1`, localityID, s.allowSynthetic, bizSynthetic).
 		Scan(&policyID, &version, &currency, &amount)
 	priced := s.postingEnabled && policyErr == nil
 	entryType, source, idem := "unpriced", "delivery_completed_unpriced", "delivery-unpriced:"+jobID

@@ -39,7 +39,7 @@ export function FinanceAccessGrantPanel() {
       setError(e?.response?.data?.error?.message ?? 'Finance access requests could not be loaded.');
     }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { queueMicrotask(() => { void load(); }); }, [load]);
 
   // This surface is for finance.configure actors only. Users with ordinary
   // finance.read/post access should not see an access-denied panel in Finance.

@@ -342,6 +342,7 @@ func newSessionIntegrationService(t *testing.T) (*Service, string) {
 		`CREATE TABLE user_roles (user_id UUID NOT NULL REFERENCES users(id), role TEXT NOT NULL, PRIMARY KEY(user_id, role))`,
 		`CREATE TABLE sessions (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, refresh_token_hash TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL, revoked_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), user_agent TEXT, ip_address TEXT)`,
 		`CREATE TABLE otp_codes (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), phone_e164 TEXT NOT NULL, code_hash TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 5, expires_at TIMESTAMPTZ NOT NULL, verified_at TIMESTAMPTZ, invalidated_at TIMESTAMPTZ, purpose TEXT NOT NULL DEFAULT 'login', created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+		`CREATE TABLE audit_logs (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), actor_user_id UUID REFERENCES users(id), action TEXT NOT NULL, target_type TEXT NOT NULL, target_id UUID NOT NULL, reason TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
 	} {
 		if _, err = raw.Exec(statement); err != nil {
 			t.Fatalf("create auth fixture table: %v", err)

@@ -29,7 +29,7 @@ export function MerchantFinanceView({ businessId }: { businessId: string }) {
           : e instanceof Error ? e.message : 'Financial records could not be loaded.');
     } finally { setLoading(false); }
   }, [businessId]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { queueMicrotask(() => { void load(); }); }, [load]);
 
   return <section aria-label="Merchant financial overview" className="space-y-5">
     <header className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[.14em] text-teal-700">Merchant finance</p><h2 className="mt-1 text-2xl font-bold">Payables & settlement history</h2><p className="mt-1 text-sm text-slateText-secondary">Read-only reporting for this business, based on approved policy snapshots.</p></div><button onClick={() => void load()} disabled={loading} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-borderMuted bg-white px-4 text-sm font-semibold"><RefreshCw size={16} className={loading ? 'animate-spin' : ''}/>Refresh</button></header>

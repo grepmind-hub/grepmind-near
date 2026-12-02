@@ -201,7 +201,14 @@ func TestPayableSnapshotInsertSetsRequiredSourceEventPostGIS(t *testing.T) {
 		net_payable_minor BIGINT NOT NULL, source_event_id TEXT NOT NULL,
 		source_event TEXT NOT NULL CHECK (source_event='delivered_payment_verified'),
 		payment_source TEXT NOT NULL, snapshot_hash BYTEA NOT NULL,
-		financial_journal_id UUID NOT NULL UNIQUE, created_by UUID NOT NULL
+		financial_journal_id UUID NOT NULL UNIQUE, created_by UUID NOT NULL,
+		product_gst_collected_minor BIGINT NOT NULL DEFAULT 0,
+		commission_gst_minor BIGINT NOT NULL DEFAULT 0,
+		gst_tcs_minor BIGINT NOT NULL DEFAULT 0,
+		income_tax_tds_minor BIGINT NOT NULL DEFAULT 0,
+		merchant_discount_minor BIGINT NOT NULL DEFAULT 0,
+		platform_discount_minor BIGINT NOT NULL DEFAULT 0,
+		credit_note_adjustment_minor BIGINT NOT NULL DEFAULT 0
 	)`)
 	if err != nil {
 		t.Fatal(err)

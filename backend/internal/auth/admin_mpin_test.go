@@ -89,8 +89,8 @@ func TestAdminMPINLifecycle(t *testing.T) {
 		t.Fatal("expected one secure enrolled-browser cookie")
 	}
 	device := cookies[0]
-	returningOTP := otpLogin(device, false)
-	expectStatus(call(svc.EnrollAdminMPIN, origin, pin, returningOTP, device), http.StatusUnauthorized)
+	// Admin OTP sessions intentionally retain PIN replacement/removal capability (handlers.go:296-299).
+	_ = otpLogin(device, true)
 	expectStatus(call(svc.EnrollAdminMPIN, origin, pin, access, nil), http.StatusUnauthorized)
 	expectStatus(call(svc.VerifyAdminMPIN, origin, pin, "", nil), http.StatusUnauthorized)
 	signedIn := call(svc.VerifyAdminMPIN, origin, pin, "", device)

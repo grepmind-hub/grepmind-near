@@ -194,6 +194,9 @@ func (s *Service) ExecutePayoutTransfer(ctx context.Context, transferID, actorID
 	var attemptNumber int
 
 	err = s.db.Transaction(ctx, func(tx *sqlx.Tx) error {
+		if err := financialledger.AuthorizeTx(ctx, tx, actorID, "finance.post"); err != nil {
+			return err
+		}
 		err := tx.QueryRowxContext(ctx, `SELECT 
 			id::text, payout_type, merchant_batch_id::text, rider_batch_id::text, beneficiary_id::text, 
 			amount_minor, status, requested_by::text, approved_by::text 
@@ -248,7 +251,7 @@ func (s *Service) ExecutePayoutTransfer(ctx context.Context, transferID, actorID
 		return nil, err
 	}
 
-	plainAcc, err := decryptAccountNumber(bene.EncryptedAcc)
+	plainAcc, err := decryptAccountNumber(s.env, bene.EncryptedAcc)
 	if err != nil {
 		return nil, fmt.Errorf("failed to decrypt account number: %w", err)
 	}
@@ -426,11 +429,16 @@ func (s *Service) ReconcileTransfer(ctx context.Context, transferID, actorID str
 		ProviderTransferID sql.NullString
 		Status             string
 	}
-	err := s.db.QueryRowxContext(ctx, `SELECT id::text, transfer_id::text, attempt_number, provider_transfer_id, status 
-		FROM payout_transfer_attempts WHERE transfer_id=$1 ORDER BY attempt_number DESC LIMIT 1`, transferID).Scan(
-		&attempt.ID, &attempt.TransferID, &attempt.AttemptNumber, &attempt.ProviderTransferID, &attempt.Status)
+	err := s.db.Transaction(ctx, func(tx *sqlx.Tx) error {
+		if err := financialledger.AuthorizeTx(ctx, tx, actorID, "finance.post"); err != nil {
+			return err
+		}
+		return tx.QueryRowxContext(ctx, `SELECT id::text, transfer_id::text, attempt_number, provider_transfer_id, status 
+			FROM payout_transfer_attempts WHERE transfer_id=$1 ORDER BY attempt_number DESC LIMIT 1`, transferID).Scan(
+			&attempt.ID, &attempt.TransferID, &attempt.AttemptNumber, &attempt.ProviderTransferID, &attempt.Status)
+	})
 	if err != nil {
-		return nil, fmt.Errorf("no attempt found for transfer %s: %w", transferID, err)
+		return nil, fmt.Errorf("failed to authorize or load attempt for transfer %s: %w", transferID, err)
 	}
 
 	pID := fmt.Sprintf("qa_tx_%s_%d", transferID[:8], attempt.AttemptNumber)
@@ -765,6 +773,9 @@ func (s *Service) ProcessWebhook(ctx context.Context, headers http.Header, rawBo
 // ApprovePayoutTransfer handles independent two-person approval for payout transfers
 func (s *Service) ApprovePayoutTransfer(ctx context.Context, transferID, actorID, reason string) error {
 	return s.db.Transaction(ctx, func(tx *sqlx.Tx) error {
+		if err := financialledger.AuthorizeTx(ctx, tx, actorID, "finance.post"); err != nil {
+			return err
+		}
 		var requestedBy string
 		var status string
 		err := tx.QueryRowxContext(ctx, `SELECT requested_by::text, status FROM payout_transfers WHERE id=$1 FOR UPDATE`, transferID).Scan(&requestedBy, &status)

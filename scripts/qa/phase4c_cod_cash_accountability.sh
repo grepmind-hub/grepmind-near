@@ -32,9 +32,11 @@ for _ in $(seq 1 90); do
 done
 if [[ "$ready" != true ]]; then docker logs "$container_name" | tail -60 >&2; exit 1; fi
 
+docker exec "$container_name" psql -v ON_ERROR_STOP=1 -U qa4c -d "$database_name" \
+  -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'abashyaka_api') THEN CREATE ROLE abashyaka_api NOLOGIN; END IF; END \$\$;" >/dev/null
+
 for migration in "$repo_root"/backend/migrations/[0-9][0-9][0-9]_*.sql; do
   name="$(basename "$migration")"
-  [[ $((10#${name%%_*})) -le 34 ]] || continue
   if [[ "$name" == "005_admin_analytics_and_kyc.sql" ]]; then
     docker exec "$container_name" psql -v ON_ERROR_STOP=1 -U qa4c -d "$database_name" \
       -c "INSERT INTO categories(slug,name,sort_order) VALUES ('fashion','Fashion (legacy migration prerequisite)',11) ON CONFLICT DO NOTHING" >/dev/null
@@ -55,7 +57,7 @@ cod_gate="$(docker exec "$container_name" psql -U qa4c -d "$database_name" -Atc 
 [[ "$cod_gate" == "f" ]] || { printf 'COD/live-money gate is not fail closed: %s\n' "$cod_gate" >&2; exit 1; }
 port="$(docker port "$container_name" 5432/tcp | sed 's/.*://')"
 cd "$repo_root/backend"
-printf 'Running Go tests with migrations 001–034 on disposable tmpfs PostGIS port %s.\n' "$port"
+printf 'Running Go tests with current migrations on disposable tmpfs PostGIS port %s.\n' "$port"
 # Run the complete Go suite first without a shared test DSN. Several older
 # package integration tests intentionally enable finance switches and were
 # written for isolated DBs, so sharing one DB across packages is unsafe.

@@ -9,12 +9,16 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"grepmind-near/backend/internal/financecompliance"
+	"grepmind-near/backend/internal/stage3ops"
 	"grepmind-near/backend/pkg/database"
 )
 
@@ -230,11 +234,21 @@ func loadLines(ctx context.Context, tx *sqlx.Tx, vertical, districtID, localityI
 	return lines, subtotal, nil
 }
 
+func isQACustomerTx(ctx context.Context, tx *sqlx.Tx, userID string) bool {
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+	if !testing.Testing() && env != "qa" && env != "test" {
+		return false
+	}
+	var isQA bool
+	_ = tx.GetContext(ctx, &isQA, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1::uuid AND (phone_e164 LIKE '+91999000%' OR display_name LIKE 'QA %'))`, userID)
+	return isQA
+}
+
 // selectPartner considers only active, approved businesses whose explicit
 // approved mappings cover every requested variant in the enabled locality.
 // Business UUID order is the stable tie-break so quote results are repeatable.
-func selectPartner(ctx context.Context, tx *sqlx.Tx, localityID string, serviceDate time.Time, lines []pricedLine) (partner, []pricedLine, error) {
-	args := []any{localityID, serviceDate.Format("2006-01-02")}
+func selectPartner(ctx context.Context, tx *sqlx.Tx, localityID string, serviceDate time.Time, lines []pricedLine, allowSynthetic bool) (partner, []pricedLine, error) {
+	args := []any{localityID, serviceDate.Format("2006-01-02"), allowSynthetic}
 	values := make([]string, 0, len(lines))
 	for _, line := range lines {
 		args = append(args, line.VariantID, line.Quantity)
@@ -245,7 +259,7 @@ func selectPartner(ctx context.Context, tx *sqlx.Tx, localityID string, serviceD
 	FROM businesses b
 	JOIN platform_partner_delivery_localities dl ON dl.business_id=b.id AND dl.locality_id=$1 AND dl.is_active
 	JOIN platform_delivery_localities l ON l.id=dl.locality_id AND l.delivery_enabled AND l.is_active
-	WHERE b.status='approved' AND b.verification_status='verified' AND b.delivery_enabled
+	WHERE b.status='approved' AND b.verification_status='verified' AND b.delivery_enabled AND b.is_synthetic=$3
 	AND (SELECT count(*) FROM requested r JOIN platform_partner_product_mappings m ON m.variant_id=r.variant_id AND m.business_id=b.id AND m.status='approved'
 	 JOIN platform_catalog_variants v ON v.id=m.variant_id AND v.is_active
 	 JOIN platform_catalog_products p ON p.id=v.product_id AND p.status='active'
@@ -380,9 +394,66 @@ func (s *Service) Quote(w http.ResponseWriter, r *http.Request, userID string) {
 		if err != nil {
 			return err
 		}
-		selected, lines, err := selectPartner(r.Context(), tx, a.LocalityID, today, lines)
+		selected, lines, err := selectPartner(r.Context(), tx, a.LocalityID, today, lines, isQACustomerTx(r.Context(), tx, userID))
 		if err != nil {
 			return err
+		}
+		taxMinor := int64(0)
+		grandTotal := subtotal
+		taxStatus := "not_configured"
+		taxMessage := "Tax is not separately calculated in this build; the total excludes any tax not included in listed prices."
+		var taxBreakdown any
+		var statutoryEnabled, sandboxEnabled, bizSynthetic bool
+		_ = tx.QueryRowxContext(r.Context(), `SELECT statutory_tax_enabled, sandbox_payment_enabled FROM financial_feature_config WHERE singleton=true`).Scan(&statutoryEnabled, &sandboxEnabled)
+		_ = tx.GetContext(r.Context(), &bizSynthetic, `SELECT is_synthetic FROM businesses WHERE id=$1::uuid`, selected.ID)
+		platEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+		if statutoryEnabled || ((platEnv == "qa" || platEnv == "test") && bizSynthetic && sandboxEnabled) {
+			nowUTC := time.Now().UTC()
+			var deliveryMinor, platformFeeMinor int64
+			if dp, dpErr := stage3ops.ResolveCommercialPolicyTx(r.Context(), tx, "delivery_pricing", req.Vertical, selected.ID, nowUTC); dpErr == nil && dp != nil {
+				deliveryMinor = dp.FlatAmountMinor + (subtotal*int64(dp.RateBps)+5000)/10000
+			}
+			for _, pType := range []string{"platform_fee", "handling_fee"} {
+				if fp, fpErr := stage3ops.ResolveCommercialPolicyTx(r.Context(), tx, pType, req.Vertical, selected.ID, nowUTC); fpErr == nil && fp != nil {
+					platformFeeMinor += fp.FlatAmountMinor + (subtotal*int64(fp.RateBps)+5000)/10000
+				}
+			}
+			statLines := make([]financecompliance.StatutoryLineInput, 0, len(lines))
+			for idx, l := range lines {
+				statLines = append(statLines, financecompliance.StatutoryLineInput{
+					LineIndex:      idx,
+					ProductID:      l.ProductID,
+					VariantID:      l.VariantID,
+					CategorySlug:   l.Vertical,
+					Description:    l.ProductName + " (" + l.VariantName + ")",
+					Quantity:       l.Quantity,
+					UnitPriceMinor: l.UnitPriceMinor,
+				})
+			}
+			snap, err := financecompliance.ResolveAndCalculateOrderTaxTx(r.Context(), tx, financecompliance.StatutoryQuoteInput{
+				QuoteID:            quoteID,
+				QuoteSource:        "platform",
+				CustomerUserID:     userID,
+				SellerBusinessID:   selected.ID,
+				PlaceOfSupplyState: "21",
+				PricingMethod:      "inclusive",
+				DeliveryFeeMinor:   deliveryMinor,
+				PlatformFeeMinor:   platformFeeMinor,
+				Lines:              statLines,
+				AtTime:             nowUTC,
+				IsSyntheticQA:      bizSynthetic,
+			})
+			if err != nil {
+				return fail(409, "COMPLIANCE_TAX_ERROR", err.Error())
+			}
+			if err := financecompliance.SaveCheckoutTaxSnapshotTx(r.Context(), tx, snap); err != nil {
+				return err
+			}
+			taxMinor = snap.TotalTaxMinor
+			grandTotal = snap.GrandTotalMinor
+			taxStatus = "configured"
+			taxMessage = "Taxes calculated from approved GST Tax Master rules."
+			taxBreakdown = snap
 		}
 		raw, err := json.Marshal(lines)
 		if err != nil {
@@ -390,12 +461,15 @@ func (s *Service) Quote(w http.ResponseWriter, r *http.Request, userID string) {
 		}
 		var expires time.Time
 		if err := tx.QueryRowxContext(r.Context(), `INSERT INTO platform_checkout_quotes(id,customer_user_id,vertical,locality_id,service_date,address_id,address_updated_at,partner_business_id,items,item_subtotal_minor,delivery_fee_minor,tax_minor,grand_total_minor,currency,expires_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,0,0,$10,'INR',now()+interval '5 minutes') RETURNING expires_at`, quoteID, userID, req.Vertical, a.LocalityID, today.Format("2006-01-02"), req.AddressID, a.UpdatedAt, selected.ID, string(raw), subtotal).Scan(&expires); err != nil {
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,0,$11,$12,'INR',now()+interval '5 minutes') RETURNING expires_at`, quoteID, userID, req.Vertical, a.LocalityID, today.Format("2006-01-02"), req.AddressID, a.UpdatedAt, selected.ID, string(raw), subtotal, taxMinor, grandTotal).Scan(&expires); err != nil {
 			return err
 		}
 		codAvailable := s.codAvailable(r.Context(), tx)
 		upiAvailable := sandboxUPIAvailable(r.Context(), tx)
-		result = map[string]any{"quote_id": quoteID, "vertical": req.Vertical, "locality_id": a.LocalityID, "locality": a.Locality, "district": a.DistrictName, "partner": map[string]string{"business_id": selected.ID, "name": selected.Name}, "address": json.RawMessage(a.Snapshot), "items": lines, "item_subtotal_minor": subtotal, "discount_minor": 0, "delivery_fee_minor": 0, "delivery_fee_status": "not_configured", "tax_minor": 0, "tax_status": "not_configured", "tax_message": "Tax is not separately calculated in this build; the total excludes any tax not included in listed prices.", "grand_total_minor": subtotal, "currency": "INR", "expires_at": expires.UTC(), "payment_status": "not_collected", "upi_sandbox_available": upiAvailable, "cash_on_delivery_available": codAvailable, "payment_mode": "sandbox_only", "cash_on_delivery_mode": "synthetic_qa"}
+		result = map[string]any{"quote_id": quoteID, "vertical": req.Vertical, "locality_id": a.LocalityID, "locality": a.Locality, "district": a.DistrictName, "partner": map[string]string{"business_id": selected.ID, "name": selected.Name}, "address": json.RawMessage(a.Snapshot), "items": lines, "item_subtotal_minor": subtotal, "discount_minor": 0, "delivery_fee_minor": 0, "delivery_fee_status": "not_configured", "tax_minor": taxMinor, "tax_status": taxStatus, "tax_message": taxMessage, "grand_total_minor": grandTotal, "currency": "INR", "expires_at": expires.UTC(), "payment_status": "not_collected", "upi_sandbox_available": upiAvailable, "cash_on_delivery_available": codAvailable, "payment_mode": "sandbox_only", "cash_on_delivery_mode": "synthetic_qa"}
+		if taxBreakdown != nil {
+			result["tax_breakdown"] = taxBreakdown
+		}
 		return nil
 	})
 	if err != nil {
@@ -461,7 +535,9 @@ func (s *Service) Submit(w http.ResponseWriter, r *http.Request, userID string) 
 		if expires.Before(time.Now()) || consumed.Valid {
 			return fail(409, "QUOTE_EXPIRED", "Checkout quote expired or was already submitted. Refresh the quote.")
 		}
-		if total != subtotal+delivery+tax {
+		var snapGrand, snapTax int64
+		hasSnap := tx.QueryRowxContext(r.Context(), `SELECT grand_total_minor, total_tax_minor FROM checkout_tax_snapshots WHERE quote_id=$1::uuid AND quote_source='platform'`, req.QuoteID).Scan(&snapGrand, &snapTax) == nil
+		if (hasSnap && (total != snapGrand || tax != snapTax)) || (!hasSnap && total != subtotal+delivery+tax) {
 			return fail(409, "QUOTE_STALE", "Checkout totals changed. Refresh the quote.")
 		}
 		a, err := loadAddress(r.Context(), tx, userID, addressID, true)
@@ -486,7 +562,8 @@ func (s *Service) Submit(w http.ResponseWriter, r *http.Request, userID string) 
 		if currentSubtotal != subtotal || !samePrices(quoted, currentLines) {
 			return fail(409, "QUOTE_STALE", "A product or price changed. Review a fresh quote.")
 		}
-		selected, mappedLines, err := selectPartner(r.Context(), tx, localityID, serviceDate, currentLines)
+		isQA := isQACustomerTx(r.Context(), tx, userID)
+		selected, mappedLines, err := selectPartner(r.Context(), tx, localityID, serviceDate, currentLines, isQA)
 		if err != nil {
 			return err
 		}
@@ -503,7 +580,7 @@ func (s *Service) Submit(w http.ResponseWriter, r *http.Request, userID string) 
 				return err
 			}
 		}
-		selectedAgain, lockedLines, err := selectPartner(r.Context(), tx, localityID, serviceDate, currentLines)
+		selectedAgain, lockedLines, err := selectPartner(r.Context(), tx, localityID, serviceDate, currentLines, isQA)
 		if err != nil {
 			return err
 		}
@@ -543,6 +620,9 @@ func (s *Service) Submit(w http.ResponseWriter, r *http.Request, userID string) 
 		paymentMethod := req.PaymentMethod
 		if _, err := tx.ExecContext(r.Context(), `INSERT INTO customer_orders(id,customer_user_id,business_id,order_type,status,fulfillment_type,delivery_address,delivery_address_id,delivery_address_snapshot,platform_checkout_quote_id,platform_idempotency_key,platform_request_hash,payment_status,payment_method,customer_notes,item_total,delivery_fee,tax_amount,grand_total,currency,reference_code,order_source,platform_vertical,delivery_locality_id)
 				VALUES($1,$2,$3,'platform_order','placed','delivery',$4,$5,$6::jsonb,$7,$8,$9,'not_collected',$10,NULLIF($11,''),$12::numeric/100,$13::numeric/100,$14::numeric/100,$15::numeric/100,'INR',$16,'platform_catalog',$17,$18)`, orderID, userID, partnerID, addressText, addressID, a.Snapshot, req.QuoteID, idem.String(), requestHash, paymentMethod, strings.TrimSpace(req.Notes), subtotal, delivery, tax, total, reference, vertical, localityID); err != nil {
+			return err
+		}
+		if _, err := financecompliance.PromoteQuoteSnapshotToOrderTx(r.Context(), tx, req.QuoteID, "platform", orderID, "platform"); err != nil {
 			return err
 		}
 		if req.PaymentMethod == "cash_on_delivery" {

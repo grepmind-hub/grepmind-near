@@ -111,6 +111,11 @@ func (s *Service) AccrueRiderEarnings(ctx context.Context, riderID, actorID stri
 
 // CreateRiderSettlementBatch creates a settlement draft for a rider after verifying COD liability isolation
 func (s *Service) CreateRiderSettlementBatch(ctx context.Context, riderID, periodStart, periodEnd, actorID string) (*RiderSettlementBatchResponse, error) {
+	if err := s.db.Transaction(ctx, func(tx *sqlx.Tx) error {
+		return financialledger.AuthorizeTx(ctx, tx, actorID, "finance.post")
+	}); err != nil {
+		return nil, err
+	}
 	// 1. Verify COD cash liability: Rider must NOT have unremitted COD liabilities
 	var unremittedCOD int64
 	err := s.db.QueryRowxContext(ctx, `SELECT 
@@ -217,6 +222,9 @@ func (s *Service) CreateRiderSettlementBatch(ctx context.Context, riderID, perio
 // ApproveRiderSettlementBatch provides two-person approval for rider settlement batches
 func (s *Service) ApproveRiderSettlementBatch(ctx context.Context, batchID, actorID, reason string) error {
 	return s.db.Transaction(ctx, func(tx *sqlx.Tx) error {
+		if err := financialledger.AuthorizeTx(ctx, tx, actorID, "finance.post"); err != nil {
+			return err
+		}
 		var createdBy string
 		var status string
 		err := tx.QueryRowxContext(ctx, `SELECT created_by::text, status FROM rider_settlement_batches WHERE id=$1 FOR UPDATE`, batchID).Scan(&createdBy, &status)

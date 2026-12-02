@@ -3,7 +3,6 @@ package codcash
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -110,7 +109,7 @@ func TestCODSyntheticCollectionAndRemittancePostGIS(t *testing.T) {
 	newUser := func(role string) string {
 		t.Helper()
 		id := uuid.NewString()
-		phone := fmt.Sprintf("+9198%010d", len(id)+int(id[0]))
+		phone := "+9198" + strings.ReplaceAll(uuid.NewString(), "-", "")[:8]
 		if _, e := db.Exec(`INSERT INTO users(id,phone_e164,status) VALUES($1,$2,'active')`, id, phone); e != nil {
 			t.Fatal(e)
 		}

@@ -46,7 +46,7 @@ export function PlatformOrdersManager({ businessId, orders, isLoading, error, bu
       setDispatchError(null);
     } catch { setDispatchError('Delivery assignment status is unavailable right now.'); }
   }, [businessId]);
-  useEffect(() => { void refreshDispatch(); const timer = window.setInterval(() => void refreshDispatch(), 15000); return () => window.clearInterval(timer); }, [refreshDispatch]);
+  useEffect(() => { queueMicrotask(() => { void refreshDispatch(); }); const timer = window.setInterval(() => void refreshDispatch(), 15000); return () => window.clearInterval(timer); }, [refreshDispatch]);
   const pickupCodeKey = pickupCode?.code;
   useEffect(() => {
     if (!pickupCodeKey) return;

@@ -7,13 +7,17 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"grepmind-near/backend/internal/discovery"
+	"grepmind-near/backend/internal/financecompliance"
+	"grepmind-near/backend/internal/stage3ops"
 )
 
 type checkoutFailure struct {
@@ -465,10 +469,68 @@ func (s *Service) CreateCheckoutQuote(w http.ResponseWriter, r *http.Request, us
 		if req.FulfillmentType == "delivery" {
 			deliveryMinor = feeMinor
 		}
-		// No jurisdiction-reviewed tax configuration exists yet. Do not invent a rate;
-		// expose that taxes are not separately calculated in this quote.
 		taxMinor := int64(0)
 		total := subtotal + deliveryMinor + taxMinor
+		taxStatus := "not_configured"
+		taxMessage := "Taxes are not separately calculated in this build; this total excludes any tax not included in listed prices."
+		var taxBreakdown any
+		var statutoryEnabled, sandboxEnabled, bizSynthetic bool
+		_ = tx.QueryRowxContext(r.Context(), `SELECT statutory_tax_enabled, sandbox_payment_enabled FROM financial_feature_config WHERE singleton=true`).Scan(&statutoryEnabled, &sandboxEnabled)
+		_ = tx.GetContext(r.Context(), &bizSynthetic, `SELECT is_synthetic FROM businesses WHERE id=$1::uuid`, r.PathValue("id"))
+		checkoutEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+		if statutoryEnabled || ((checkoutEnv == "qa" || checkoutEnv == "test") && bizSynthetic && sandboxEnabled) {
+			nowUTC := time.Now().UTC()
+			if req.FulfillmentType == "delivery" && deliveryMinor == 0 {
+				if dp, dpErr := stage3ops.ResolveCommercialPolicyTx(r.Context(), tx, "delivery_pricing", business.Category, r.PathValue("id"), nowUTC); dpErr == nil && dp != nil {
+					deliveryMinor = dp.FlatAmountMinor + (subtotal*int64(dp.RateBps)+5000)/10000
+				}
+			}
+			var platformFeeMinor int64
+			for _, pType := range []string{"platform_fee", "handling_fee"} {
+				if fp, fpErr := stage3ops.ResolveCommercialPolicyTx(r.Context(), tx, pType, business.Category, r.PathValue("id"), nowUTC); fpErr == nil && fp != nil {
+					platformFeeMinor += fp.FlatAmountMinor + (subtotal*int64(fp.RateBps)+5000)/10000
+				}
+			}
+			posState := "21"
+			if address != nil && strings.TrimSpace(address.State) != "" && len(strings.TrimSpace(address.State)) == 2 {
+				posState = strings.TrimSpace(address.State)
+			}
+			statLines := make([]financecompliance.StatutoryLineInput, 0, len(items))
+			for idx, it := range items {
+				statLines = append(statLines, financecompliance.StatutoryLineInput{
+					LineIndex:      idx,
+					ProductID:      it.ProductID,
+					CategorySlug:   business.Category,
+					Description:    it.Name,
+					Quantity:       it.Quantity,
+					UnitPriceMinor: it.UnitPriceMinor,
+				})
+			}
+			snap, err := financecompliance.ResolveAndCalculateOrderTaxTx(r.Context(), tx, financecompliance.StatutoryQuoteInput{
+				QuoteID:            quoteID,
+				QuoteSource:        "merchant",
+				CustomerUserID:     userID,
+				SellerBusinessID:   r.PathValue("id"),
+				PlaceOfSupplyState: posState,
+				PricingMethod:      "inclusive",
+				DeliveryFeeMinor:   deliveryMinor,
+				PlatformFeeMinor:   platformFeeMinor,
+				Lines:              statLines,
+				AtTime:             nowUTC,
+				IsSyntheticQA:      bizSynthetic,
+			})
+			if err != nil {
+				return checkoutError(409, "COMPLIANCE_TAX_ERROR", err.Error())
+			}
+			if err := financecompliance.SaveCheckoutTaxSnapshotTx(r.Context(), tx, snap); err != nil {
+				return err
+			}
+			taxMinor = snap.TotalTaxMinor
+			total = snap.GrandTotalMinor
+			taxStatus = "configured"
+			taxMessage = "Taxes calculated from approved GST Tax Master rules."
+			taxBreakdown = snap
+		}
 		rawItems, err := json.Marshal(items)
 		if err != nil {
 			return err
@@ -488,10 +550,13 @@ func (s *Service) CreateCheckoutQuote(w http.ResponseWriter, r *http.Request, us
 			"fulfillment_type": req.FulfillmentType, "address": addressData,
 			"items": items, "item_subtotal_minor": subtotal, "discount_minor": 0,
 			"delivery_fee_minor": deliveryMinor, "tax_minor": taxMinor,
-			"tax_status": "not_configured", "tax_message": "Taxes are not separately calculated in this build; this total excludes any tax not included in listed prices.",
+			"tax_status": taxStatus, "tax_message": taxMessage,
 			"grand_total_minor": total, "minimum_order_minor": minimumMinor, "currency": currency,
 			"delivery_eta_minutes": business.ETA, "serviceability_method": serviceabilityMethod,
 			"expires_at": expiresAt.UTC(), "payment_status": "not_collected",
+		}
+		if taxBreakdown != nil {
+			response["tax_breakdown"] = taxBreakdown
 		}
 		return nil
 	})
@@ -505,9 +570,11 @@ func (s *Service) CreateCheckoutQuote(w http.ResponseWriter, r *http.Request, us
 
 func loadQuoteBusiness(tx *sqlx.Tx, id string) (quoteBusiness, error) {
 	var business quoteBusiness
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+	allowSynthetic := testing.Testing() || env == "qa" || env == "test"
 	err := tx.QueryRowx(`SELECT b.name,b.category_slug,b.city,b.delivery_enabled,b.delivery_fee::text,b.min_order_amount::text,b.delivery_time_mins,b.time_zone,pp.service_radius_m
 		FROM businesses b LEFT JOIN professional_profiles pp ON pp.business_id=b.id
-		WHERE b.id=$1 AND b.status='approved'`, id).Scan(&business.Name, &business.Category, &business.City, &business.DeliveryEnabled, &business.DeliveryFee, &business.MinimumOrder, &business.ETA, &business.TimeZone, &business.ServiceRadius)
+		WHERE b.id=$1 AND b.status='approved' AND ($2 OR NOT b.is_synthetic)`, id, allowSynthetic).Scan(&business.Name, &business.Category, &business.City, &business.DeliveryEnabled, &business.DeliveryFee, &business.MinimumOrder, &business.ETA, &business.TimeZone, &business.ServiceRadius)
 	return business, err
 }
 

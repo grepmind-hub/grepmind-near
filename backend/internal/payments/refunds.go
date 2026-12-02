@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"grepmind-near/backend/internal/billing"
 	"grepmind-near/backend/internal/financialledger"
 	"grepmind-near/backend/pkg/logger"
 )
@@ -475,6 +476,22 @@ func (s *Service) processVerifiedRefundEvent(ctx context.Context, event Verified
 			if _, err = tx.ExecContext(ctx, `INSERT INTO payment_refund_audit_events(refund_id,event_type,reason,metadata) VALUES($1,'provider_succeeded','Verified synthetic provider refund succeeded',jsonb_build_object('journal_id',$2::text))`, id, journalID); err != nil {
 				return err
 			}
+			var billingEnabled, sandboxEnabled bool
+			_ = tx.QueryRowxContext(ctx, `SELECT statutory_billing_enabled, sandbox_payment_enabled FROM financial_feature_config WHERE singleton=true`).Scan(&billingEnabled, &sandboxEnabled)
+			var origDocID string
+			var origSynthetic bool
+			if err := tx.QueryRowxContext(ctx, `SELECT d.id::text, d.is_synthetic_qa FROM billing_documents d
+				JOIN payment_intents pi ON pi.order_id = d.order_id
+				JOIN payment_attempts pa ON pa.payment_intent_id = pi.id
+				WHERE pa.id=$1::uuid AND d.document_type <> 'credit_note' AND d.status='issued'
+				ORDER BY d.issued_at ASC LIMIT 1`, attemptID).Scan(&origDocID, &origSynthetic); err == nil && origDocID != "" {
+				billEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+				if billingEnabled || ((billEnv == "qa" || billEnv == "test") && origSynthetic && sandboxEnabled) {
+					if _, cnErr := billing.IssueCreditNoteTx(ctx, tx, origDocID, "refund:"+id, "", "Verified refund credit note", event.AmountMinor, time.Now().UTC()); cnErr != nil {
+						return cnErr
+					}
+				}
+			}
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE payment_provider_events SET processing_state='processed',processing_result='verified refund success recorded',refund_id=$2,financial_journal_id=$3 WHERE id=$1`, eventID, id, journalID)
 		return err
@@ -569,6 +586,7 @@ func (s *Service) SimulatePaymentOutcome(w http.ResponseWriter, r *http.Request,
 	raw, _ := json.Marshal(ev)
 	result, err := s.processVerifiedEvent(r.Context(), ev, raw, "kid=qa-simulation")
 	if err != nil {
+		logger.Log.Error().Err(err).Msg("sandbox payment simulation failed")
 		writeFailure(w, 500, "SANDBOX_SIMULATION_FAILED", "Sandbox event could not be processed.")
 		return
 	}

@@ -18,13 +18,16 @@ import (
 	"github.com/jmoiron/sqlx"
 
 	"grepmind-near/backend/internal/auth"
+	"grepmind-near/backend/internal/billing"
 	"grepmind-near/backend/internal/businessclaims"
 	"grepmind-near/backend/internal/codcash"
 	"grepmind-near/backend/internal/deliverydispatch"
 	"grepmind-near/backend/internal/devices"
 	"grepmind-near/backend/internal/discovery"
 	"grepmind-near/backend/internal/fcm"
+	"grepmind-near/backend/internal/financecompliance"
 	"grepmind-near/backend/internal/financialaccess"
+	"grepmind-near/backend/internal/financialledger"
 	"grepmind-near/backend/internal/media"
 	"grepmind-near/backend/internal/merchantanalytics"
 	"grepmind-near/backend/internal/merchantfinance"
@@ -38,6 +41,7 @@ import (
 	"grepmind-near/backend/internal/platformfulfillment"
 	"grepmind-near/backend/internal/riderearnings"
 	"grepmind-near/backend/internal/riders"
+	"grepmind-near/backend/internal/stage3ops"
 	"grepmind-near/backend/pkg/config"
 	"grepmind-near/backend/pkg/database"
 	"grepmind-near/backend/pkg/logger"
@@ -235,6 +239,9 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	catalogSvc := platformcatalog.NewService(authSvc.DB())
 	merchantFinanceSvc := merchantfinance.NewService(authSvc.DB(), config.Load().Env)
 	financeAccessSvc := financialaccess.NewService(authSvc.DB(), config.Load().Env)
+	complianceSvc := financecompliance.NewService(authSvc.DB())
+	billingSvc := billing.NewService(authSvc.DB())
+	stage3Svc := stage3ops.NewService(authSvc.DB())
 	var payoutProvider payouts.PayoutProvider
 	if config.Load().Env == "qa" || config.Load().Env == "test" {
 		payoutProvider = payouts.NewIsolatedQAPayoutProvider([]byte(os.Getenv("PAYOUT_SANDBOX_WEBHOOK_SECRET")))
@@ -863,6 +870,159 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 		merchantFinanceSvc.MerchantSettlements(w, r, uid, r.PathValue("businessId"))
 	}))
 
+	// Stage 1: Business Compliance Center & GST Tax Master
+	mux.HandleFunc("GET /api/v1/admin/compliance/platform-legal-profiles", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.ListPlatformLegalProfiles(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/compliance/platform-legal-profiles", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.CreatePlatformLegalProfile(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/compliance/platform-legal-profiles/{id}/decision", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.DecidePlatformLegalProfile(w, r, uid, r.PathValue("id"))
+	}))
+	mux.HandleFunc("GET /api/v1/admin/compliance/platform-registrations", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.ListPlatformRegistrations(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/compliance/platform-registrations", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.CreatePlatformRegistration(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/compliance/platform-registrations/{id}/decision", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.DecidePlatformRegistration(w, r, uid, r.PathValue("id"))
+	}))
+	mux.HandleFunc("GET /api/v1/admin/compliance/merchant-tax-profiles", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.ListMerchantTaxProfiles(w, r, uid, r.URL.Query().Get("business_id"))
+	}))
+	mux.HandleFunc("POST /api/v1/admin/compliance/merchant-tax-profiles", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.CreateMerchantTaxProfile(w, r, uid, "", true)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/compliance/merchant-tax-profiles/{id}/decision", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.DecideMerchantTaxProfile(w, r, uid, r.PathValue("id"))
+	}))
+	mux.HandleFunc("GET /api/v1/admin/compliance/licences", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.ListLicences(w, r, uid, r.URL.Query().Get("business_id"))
+	}))
+	mux.HandleFunc("POST /api/v1/admin/compliance/licences", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.CreateLicence(w, r, uid, "", true)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/compliance/licences/{id}/decision", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.DecideLicence(w, r, uid, r.PathValue("id"))
+	}))
+	mux.HandleFunc("GET /api/v1/admin/compliance/audit-events", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.ListComplianceAuditEvents(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/finance/tax-master/hsn-sac", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.ListHSNSAC(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/finance/tax-master/hsn-sac", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.CreateHSNSAC(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/finance/tax-master/hsn-sac/{id}/decision", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.DecideHSNSAC(w, r, uid, r.PathValue("id"))
+	}))
+	mux.HandleFunc("GET /api/v1/admin/finance/tax-master/rules", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.ListTaxRules(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/finance/tax-master/rules", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.CreateTaxRule(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/finance/tax-master/rules/{id}/decision", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.DecideTaxRule(w, r, uid, r.PathValue("id"))
+	}))
+	mux.HandleFunc("POST /api/v1/admin/finance/tax-master/simulate", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		complianceSvc.SimulateTax(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/merchant/businesses/{businessId}/compliance/tax-profiles", requireAuth(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		if businessID, ok := authorizeMerchantBusiness(w, r, db, uid, r.PathValue("businessId"), "manage"); ok {
+			complianceSvc.ListMerchantTaxProfiles(w, r, uid, businessID)
+		}
+	}))
+	mux.HandleFunc("POST /api/v1/merchant/businesses/{businessId}/compliance/tax-profiles", requireAuth(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		if businessID, ok := authorizeMerchantBusiness(w, r, db, uid, r.PathValue("businessId"), "owner"); ok {
+			complianceSvc.CreateMerchantTaxProfile(w, r, uid, businessID, false)
+		}
+	}))
+	mux.HandleFunc("GET /api/v1/merchant/businesses/{businessId}/compliance/licences", requireAuth(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		if businessID, ok := authorizeMerchantBusiness(w, r, db, uid, r.PathValue("businessId"), "manage"); ok {
+			complianceSvc.ListLicences(w, r, uid, businessID)
+		}
+	}))
+	mux.HandleFunc("POST /api/v1/merchant/businesses/{businessId}/compliance/licences", requireAuth(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		if businessID, ok := authorizeMerchantBusiness(w, r, db, uid, r.PathValue("businessId"), "owner"); ok {
+			complianceSvc.CreateLicence(w, r, uid, businessID, false)
+		}
+	}))
+
+	// Stage 2: Billing & Invoice Engine
+	mux.HandleFunc("GET /api/v1/admin/finance/billing/documents", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		billingSvc.AdminListDocuments(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/finance/billing/series", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		billingSvc.AdminListSeries(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/finance/billing/orders/{orderId}/issue", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		billingSvc.AdminIssueOrderDocuments(w, r, uid, r.PathValue("orderId"))
+	}))
+	mux.HandleFunc("GET /api/v1/admin/finance/billing/documents/{id}/pdf", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		billingSvc.DownloadDocumentPDF(w, r, uid, r.PathValue("id"), "admin", "")
+	}))
+	mux.HandleFunc("GET /api/v1/merchant/businesses/{businessId}/billing/documents", requireAuth(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		if businessID, ok := authorizeMerchantBusiness(w, r, db, uid, r.PathValue("businessId"), "manage"); ok {
+			billingSvc.MerchantListDocuments(w, r, businessID)
+		}
+	}))
+	mux.HandleFunc("GET /api/v1/merchant/businesses/{businessId}/billing/documents/{id}/pdf", requireAuth(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		if businessID, ok := authorizeMerchantBusiness(w, r, db, uid, r.PathValue("businessId"), "manage"); ok {
+			billingSvc.DownloadDocumentPDF(w, r, uid, r.PathValue("id"), "merchant", businessID)
+		}
+	}))
+	mux.HandleFunc("GET /api/v1/orders/{id}/documents", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		billingSvc.CustomerListOrderDocuments(w, r, uid, r.PathValue("id"))
+	}))
+	mux.HandleFunc("GET /api/v1/billing/documents/{id}/pdf", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		billingSvc.DownloadDocumentPDF(w, r, uid, r.PathValue("id"), "customer", uid)
+	}))
+
+	// Stage 3: Commercial Policies, Subscriptions, GST TCS, Income-tax TDS & CA Reports
+	mux.HandleFunc("GET /api/v1/admin/finance/commercial-policies", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		stage3Svc.ListCommercialPolicies(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/finance/commercial-policies", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		stage3Svc.CreateCommercialPolicy(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/finance/commercial-policies/{id}/decision", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		stage3Svc.DecideCommercialPolicy(w, r, uid, r.PathValue("id"))
+	}))
+	mux.HandleFunc("POST /api/v1/admin/finance/subscriptions/assess", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		stage3Svc.AssessMerchantSubscription(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/finance/gst-tcs", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		stage3Svc.ListTCSRulesAndEntries(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/finance/gst-tcs/rules", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		stage3Svc.CreateTCSRule(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/finance/gst-tcs/rules/{id}/decision", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		stage3Svc.DecideTCSRule(w, r, uid, r.PathValue("id"))
+	}))
+	mux.HandleFunc("GET /api/v1/admin/finance/income-tax-tds", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		stage3Svc.ListTDSRulesAndEntries(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/finance/income-tax-tds/rules", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		stage3Svc.CreateTDSRule(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/finance/income-tax-tds/rules/{id}/decision", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		stage3Svc.DecideTDSRule(w, r, uid, r.PathValue("id"))
+	}))
+	mux.HandleFunc("GET /api/v1/admin/finance/ca-reports/summary", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		stage3Svc.GetCAReportSummary(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/finance/ca-reports/export.csv", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		stage3Svc.ExportCAReportCSV(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/finance/ca-reports/export.xlsx", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		stage3Svc.ExportCAReportXLSX(w, r, uid)
+	}))
+
 	// Bank Beneficiaries
 	mux.HandleFunc("POST /api/v1/merchant/businesses/{businessId}/bank-beneficiary", requireAuth(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		if isMerchantWebRequest(r) {
@@ -885,65 +1045,90 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("GET /api/v1/rider/bank-beneficiary", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		payoutSvc.GetRiderBeneficiary(w, r, uid)
 	}))
-	mux.HandleFunc("POST /api/v1/admin/finance/beneficiaries/{id}/verify", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+	mux.HandleFunc("POST /api/v1/admin/finance/beneficiaries/{id}/verify", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		payoutSvc.VerifyBeneficiary(w, r, uid, r.PathValue("id"))
 	}))
-	mux.HandleFunc("GET /api/v1/admin/finance/beneficiaries/{id}", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
-		payoutSvc.GetBeneficiary(w, r, r.PathValue("id"))
+	mux.HandleFunc("GET /api/v1/admin/finance/beneficiaries/{id}", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		w.Header().Set("Cache-Control", "no-store")
+		payoutSvc.GetBeneficiary(w, r, uid, r.PathValue("id"))
 	}))
 
 	// Payout Transfers & Settlement Execution
-	mux.HandleFunc("POST /api/v1/admin/finance/settlements/{batchId}/payout-transfer", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+	mux.HandleFunc("POST /api/v1/admin/finance/settlements/{batchId}/payout-transfer", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		transferID, err := payoutSvc.CreatePayoutTransfer(r.Context(), "merchant_settlement", r.PathValue("batchId"), uid)
 		if err != nil {
+			if errors.Is(err, financialledger.ErrUnauthorized) {
+				writeError(w, 403, "FORBIDDEN", err.Error())
+				return
+			}
 			writeError(w, 400, "TRANSFER_CREATION_FAILED", err.Error())
 			return
 		}
 		writeJSON(w, 201, map[string]string{"transfer_id": transferID, "status": "ready"})
 	}))
-	mux.HandleFunc("POST /api/v1/admin/finance/riders/{riderId}/settlement-batches", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+	mux.HandleFunc("POST /api/v1/admin/finance/riders/{riderId}/settlement-batches", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		var req payouts.CreateRiderSettlementRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		batch, err := payoutSvc.CreateRiderSettlementBatch(r.Context(), r.PathValue("riderId"), req.PeriodStart, req.PeriodEnd, uid)
 		if err != nil {
+			if errors.Is(err, financialledger.ErrUnauthorized) {
+				writeError(w, 403, "FORBIDDEN", err.Error())
+				return
+			}
 			writeError(w, 400, "BATCH_CREATION_FAILED", err.Error())
 			return
 		}
 		writeJSON(w, 201, batch)
 	}))
-	mux.HandleFunc("POST /api/v1/admin/finance/rider-settlements/{batchId}/approve", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+	mux.HandleFunc("POST /api/v1/admin/finance/rider-settlements/{batchId}/approve", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		var in struct {
 			Reason string `json:"reason"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		if err := payoutSvc.ApproveRiderSettlementBatch(r.Context(), r.PathValue("batchId"), uid, in.Reason); err != nil {
+			if errors.Is(err, financialledger.ErrUnauthorized) {
+				writeError(w, 403, "FORBIDDEN", err.Error())
+				return
+			}
 			writeError(w, 400, "APPROVAL_FAILED", err.Error())
 			return
 		}
 		writeJSON(w, 200, map[string]string{"status": "approved"})
 	}))
-	mux.HandleFunc("POST /api/v1/admin/finance/rider-settlements/{batchId}/payout-transfer", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+	mux.HandleFunc("POST /api/v1/admin/finance/rider-settlements/{batchId}/payout-transfer", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		transferID, err := payoutSvc.CreatePayoutTransfer(r.Context(), "rider_earnings", r.PathValue("batchId"), uid)
 		if err != nil {
+			if errors.Is(err, financialledger.ErrUnauthorized) {
+				writeError(w, 403, "FORBIDDEN", err.Error())
+				return
+			}
 			writeError(w, 400, "TRANSFER_CREATION_FAILED", err.Error())
 			return
 		}
 		writeJSON(w, 201, map[string]string{"transfer_id": transferID, "status": "ready"})
 	}))
-	mux.HandleFunc("POST /api/v1/admin/finance/payout-transfers/{transferId}/approve", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+	mux.HandleFunc("POST /api/v1/admin/finance/payout-transfers/{transferId}/approve", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		var in struct {
 			Reason string `json:"reason"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		if err := payoutSvc.ApprovePayoutTransfer(r.Context(), r.PathValue("transferId"), uid, in.Reason); err != nil {
+			if errors.Is(err, financialledger.ErrUnauthorized) {
+				writeError(w, 403, "FORBIDDEN", err.Error())
+				return
+			}
 			writeError(w, 400, "APPROVAL_FAILED", err.Error())
 			return
 		}
 		writeJSON(w, 200, map[string]string{"status": "approved"})
 	}))
-	mux.HandleFunc("POST /api/v1/admin/finance/payout-transfers/{transferId}/execute", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+	mux.HandleFunc("POST /api/v1/admin/finance/payout-transfers/{transferId}/execute", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		res, err := payoutSvc.ExecutePayoutTransfer(r.Context(), r.PathValue("transferId"), uid)
 		if err != nil {
+			if errors.Is(err, financialledger.ErrUnauthorized) {
+				writeError(w, 403, "FORBIDDEN", err.Error())
+				return
+			}
 			if errors.Is(err, payouts.ErrProviderTimeout) {
 				writeError(w, 504, "PROVIDER_TIMEOUT", err.Error())
 				return
@@ -953,9 +1138,13 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 		}
 		writeJSON(w, 200, res)
 	}))
-	mux.HandleFunc("POST /api/v1/admin/finance/payout-transfers/{transferId}/reconcile", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+	mux.HandleFunc("POST /api/v1/admin/finance/payout-transfers/{transferId}/reconcile", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		res, err := payoutSvc.ReconcileTransfer(r.Context(), r.PathValue("transferId"), uid)
 		if err != nil {
+			if errors.Is(err, financialledger.ErrUnauthorized) {
+				writeError(w, 403, "FORBIDDEN", err.Error())
+				return
+			}
 			writeError(w, 400, "RECONCILIATION_FAILED", err.Error())
 			return
 		}

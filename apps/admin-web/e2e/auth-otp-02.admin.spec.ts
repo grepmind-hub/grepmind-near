@@ -3,14 +3,14 @@ import { readQaOtp } from './qa-otp';
 
 const profile = process.env.QA_ADMIN_CHROME_PROFILE;
 const test = profile ? base.extend({
-  page: async ({ baseURL }, use) => {
+  page: async ({ baseURL }, provide) => {
     const context = await chromium.launchPersistentContext(profile, {
       baseURL,
       headless: false,
       channel: 'chrome',
     });
     try {
-      await use(context.pages()[0] ?? await context.newPage());
+      await provide(context.pages()[0] ?? await context.newPage());
     } finally {
       await context.close();
     }

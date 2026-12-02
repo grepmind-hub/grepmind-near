@@ -11,12 +11,12 @@ import (
 func TestBeneficiaryEncryptionAndMasking(t *testing.T) {
 	plainAcc := "1234567890123456"
 
-	encrypted, err := encryptAccountNumber(plainAcc)
+	encrypted, err := encryptAccountNumber("qa", plainAcc)
 	if err != nil {
 		t.Fatalf("Failed to encrypt account number: %v", err)
 	}
 
-	decrypted, err := decryptAccountNumber(encrypted)
+	decrypted, err := decryptAccountNumber("qa", encrypted)
 	if err != nil {
 		t.Fatalf("Failed to decrypt account number: %v", err)
 	}
@@ -31,7 +31,10 @@ func TestBeneficiaryEncryptionAndMasking(t *testing.T) {
 		t.Errorf("Masked mismatch: got %s, want %s", masked, expectedMask)
 	}
 
-	hmacVal := hashAccountNumber(plainAcc)
+	hmacVal, err := hashAccountNumber("qa", plainAcc)
+	if err != nil {
+		t.Fatalf("Failed to hash account number: %v", err)
+	}
 	if len(hmacVal) != 32 {
 		t.Errorf("Expected 32-byte HMAC hash, got %d bytes", len(hmacVal))
 	}
@@ -42,7 +45,7 @@ func TestKeyRotationAndHistoricalDecryption(t *testing.T) {
 	os.Unsetenv("PAYOUT_BENEFICIARY_ENCRYPTION_KEY_V2")
 	plainAcc := "9876543210987654"
 
-	v1Ciphertext, err := encryptAccountNumber(plainAcc)
+	v1Ciphertext, err := encryptAccountNumber("qa", plainAcc)
 	if err != nil {
 		t.Fatalf("V1 encryption failed: %v", err)
 	}
@@ -55,7 +58,7 @@ func TestKeyRotationAndHistoricalDecryption(t *testing.T) {
 	defer os.Unsetenv("PAYOUT_BENEFICIARY_ENCRYPTION_KEY_V2")
 
 	// Step 3: New encryptions must use V2
-	v2Ciphertext, err := encryptAccountNumber("1111222233334444")
+	v2Ciphertext, err := encryptAccountNumber("qa", "1111222233334444")
 	if err != nil {
 		t.Fatalf("V2 encryption failed: %v", err)
 	}
@@ -64,7 +67,7 @@ func TestKeyRotationAndHistoricalDecryption(t *testing.T) {
 	}
 
 	// Step 4: Historical V1 ciphertext must decrypt seamlessly under rotated configuration
-	historicalDecrypted, err := decryptAccountNumber(v1Ciphertext)
+	historicalDecrypted, err := decryptAccountNumber("qa", v1Ciphertext)
 	if err != nil {
 		t.Fatalf("Historical V1 decryption failed after rotation: %v", err)
 	}
@@ -73,7 +76,7 @@ func TestKeyRotationAndHistoricalDecryption(t *testing.T) {
 	}
 
 	// Step 5: V2 ciphertext decrypts cleanly
-	v2Decrypted, err := decryptAccountNumber(v2Ciphertext)
+	v2Decrypted, err := decryptAccountNumber("qa", v2Ciphertext)
 	if err != nil {
 		t.Fatalf("V2 decryption failed: %v", err)
 	}
@@ -168,5 +171,90 @@ func TestFailClosedInProductionAndStaging(t *testing.T) {
 				t.Fatalf("[%s] Expected ErrRealMoneyPayoutDisabled from VerifyWebhook, got %v", env, err)
 			}
 		})
+	}
+}
+
+func TestBeneficiaryKeysFailClosedOutsideQA(t *testing.T) {
+	t.Setenv("PAYOUT_BENEFICIARY_ENCRYPTION_KEY", "")
+	t.Setenv("PAYOUT_BENEFICIARY_LOOKUP_KEY", "")
+
+	for _, env := range []string{"", "development", "staging", "production"} {
+		if _, err := encryptAccountNumber(env, "1234567890"); err == nil {
+			t.Fatalf("expected encryptAccountNumber(%q) to fail closed when key is unset", env)
+		}
+		if _, err := decryptAccountNumber(env, []byte("v1:dummy")); err == nil {
+			t.Fatalf("expected decryptAccountNumber(%q) to fail closed when key is unset", env)
+		}
+		if _, err := hashAccountNumber(env, "1234567890"); err == nil {
+			t.Fatalf("expected hashAccountNumber(%q) to fail closed when lookup key is unset", env)
+		}
+	}
+
+	t.Setenv("PAYOUT_BENEFICIARY_ENCRYPTION_KEY", "prod_test_encryption_key_32_byte")
+	t.Setenv("PAYOUT_BENEFICIARY_LOOKUP_KEY", "prod_test_hmac_lookup_key_32_byt")
+
+	ct, err := encryptAccountNumber("production", "1234567890")
+	if err != nil {
+		t.Fatalf("expected configured production encryption key to succeed: %v", err)
+	}
+	pt, err := decryptAccountNumber("production", ct)
+	if err != nil || pt != "1234567890" {
+		t.Fatalf("expected configured production decryption to succeed: got %q, err=%v", pt, err)
+	}
+	h, err := hashAccountNumber("production", "1234567890")
+	if err != nil || len(h) != 32 {
+		t.Fatalf("expected configured production lookup key to succeed: len=%d, err=%v", len(h), err)
+	}
+}
+
+func TestBeneficiaryEncryptionEdgeCases(t *testing.T) {
+	// 1. Short keys (<32 bytes) must be rejected outside QA/test
+	t.Setenv("PAYOUT_BENEFICIARY_ENCRYPTION_KEY", "short_key_16_byt")
+	t.Setenv("PAYOUT_BENEFICIARY_LOOKUP_KEY", "short_lookup_key")
+	if _, err := encryptAccountNumber("production", "1234567890"); err == nil {
+		t.Fatal("expected short encryption key to be rejected in production")
+	}
+	if _, err := hashAccountNumber("production", "1234567890"); err == nil {
+		t.Fatal("expected short lookup key to be rejected in production")
+	}
+
+	// 2. Malformed ciphertext and unknown version rejection without secret leakage
+	encKey := "prod_enc_key_32_bytes_exact_len!"
+	lookupKey := "prod_lkp_key_32_bytes_exact_len!"
+	t.Setenv("PAYOUT_BENEFICIARY_ENCRYPTION_KEY", encKey)
+	t.Setenv("PAYOUT_BENEFICIARY_LOOKUP_KEY", lookupKey)
+
+	if _, err := decryptAccountNumber("production", []byte("short")); err == nil {
+		t.Fatal("expected malformed short ciphertext to fail")
+	} else if strings.Contains(err.Error(), encKey) {
+		t.Fatal("error leaked encryption key")
+	}
+	if _, err := decryptAccountNumber("production", []byte("v9:12345678901234567890")); err == nil {
+		t.Fatal("expected unknown version prefix v9: to fail")
+	}
+
+	// 3. Encryption and lookup key separation
+	plainAcc := "4444555566667777"
+	ct, err := encryptAccountNumber("production", plainAcc)
+	if err != nil {
+		t.Fatalf("encrypt failed: %v", err)
+	}
+	h1, err := hashAccountNumber("production", plainAcc)
+	if err != nil {
+		t.Fatalf("hash failed: %v", err)
+	}
+
+	// Rotate lookup key only: decryption must still succeed, hash must change
+	t.Setenv("PAYOUT_BENEFICIARY_LOOKUP_KEY", "other_lkp_key_32_bytes_exact_len")
+	pt, err := decryptAccountNumber("production", ct)
+	if err != nil || pt != plainAcc {
+		t.Fatalf("decryption should not depend on lookup key: got %q, err=%v", pt, err)
+	}
+	h2, err := hashAccountNumber("production", plainAcc)
+	if err != nil {
+		t.Fatalf("hash with rotated lookup key failed: %v", err)
+	}
+	if string(h1) == string(h2) {
+		t.Fatal("expected lookup hash to change when lookup key changes")
 	}
 }

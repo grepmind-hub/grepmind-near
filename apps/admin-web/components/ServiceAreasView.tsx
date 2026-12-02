@@ -72,7 +72,7 @@ export const ServiceAreasView: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchLocations();
+    queueMicrotask(() => { void fetchLocations(); });
   }, []);
 
   const districts = ['All', ...Array.from(new Set(locations.map((l) => l.district_name))).filter(Boolean)];

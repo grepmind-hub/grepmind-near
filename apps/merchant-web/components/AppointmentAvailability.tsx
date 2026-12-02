@@ -14,6 +14,8 @@ export function AppointmentAvailability({ businessId, editable }: { businessId: 
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const [exceptionMode, setExceptionMode] = useState('regular');
+  const [nowMs, setNowMs] = useState(0);
+  useEffect(() => { queueMicrotask(() => setNowMs(Date.now())); }, [schedule]);
   const base = `/merchant/businesses/${encodeURIComponent(businessId)}`;
   useEffect(() => {
     if (!date) return;
@@ -67,7 +69,7 @@ export function AppointmentAvailability({ businessId, editable }: { businessId: 
         {schedule?.slots.map(slot => (
           <li key={slot.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
             <span>{slot.local_starts_at}–{slot.local_ends_at} · {slot.booked_count}/{slot.capacity} booked · {slot.status}</span>
-            {editable && slot.booked_count === 0 && new Date(slot.starts_at).getTime() > Date.now() && (
+            {editable && slot.booked_count === 0 && new Date(slot.starts_at).getTime() > nowMs && (
               <div className="flex gap-3">
                 <button type="button" disabled={pending} className="font-semibold text-primary" onClick={() => setEditing(slot)}>Edit</button>
                 <button type="button" disabled={pending} className="font-semibold text-primary"

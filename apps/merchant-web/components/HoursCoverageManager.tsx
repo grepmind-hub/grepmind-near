@@ -17,8 +17,8 @@ export const HoursCoverageManager = ({ business, hours, onSaveHours, onSaveRadiu
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  useEffect(() => { setSchedule(hours); }, [hours]);
-  useEffect(() => { setRadius(business.serviceRadiusKm || 5); }, [business.id, business.serviceRadiusKm]);
+  useEffect(() => { queueMicrotask(() => { setSchedule(hours); }); }, [hours]);
+  useEffect(() => { queueMicrotask(() => { setRadius(business.serviceRadiusKm || 5); }); }, [business.id, business.serviceRadiusKm]);
 
   const change = (index: number, update: Partial<OperatingHoursDay>) => setSchedule(current => current.map((day, i) => i === index ? { ...day, ...update } : day));
   const save = async () => {

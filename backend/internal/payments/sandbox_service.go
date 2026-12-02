@@ -10,12 +10,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"grepmind-near/backend/internal/billing"
 	"grepmind-near/backend/internal/financialledger"
+	"grepmind-near/backend/internal/stage3ops"
 	"grepmind-near/backend/pkg/logger"
 )
 
@@ -357,6 +360,44 @@ func (s *Service) processVerifiedEvent(ctx context.Context, event VerifiedProvid
 					return "A separate attempt captured after an earlier capture; review duplicate payment"
 				}()); err != nil {
 					return err
+				}
+			}
+			var orderSource string
+			if err := tx.GetContext(ctx, &orderSource, `SELECT order_source FROM customer_orders WHERE id=$1::uuid`, a.OrderID); err == nil && orderSource == "merchant_subscription" {
+				var matchedSubID string
+				if err := tx.GetContext(ctx, &matchedSubID, `SELECT ms.id::text
+					FROM merchant_subscriptions ms
+					JOIN customer_orders co ON co.id = ms.id
+					WHERE ms.id = $1::uuid
+					  AND co.order_source = 'merchant_subscription'
+					  AND ms.business_id = co.business_id
+					  AND ms.created_by = co.customer_user_id
+					  AND ms.total_amount_minor = $2
+					  AND ms.currency = $3`, a.OrderID, a.AmountMinor, a.Currency); err != nil {
+					return errors.New("SUBSCRIPTION_REFERENCE_MISMATCH: payment does not match an owned merchant subscription")
+				}
+				if sErr := stage3ops.ActivateSubscriptionTx(ctx, tx, matchedSubID, time.Now().UTC()); sErr != nil {
+					return sErr
+				}
+			}
+			var snap struct {
+				Source     string `db:"order_source"`
+				BusinessID string `db:"seller_business_id"`
+				Synthetic  bool   `db:"is_synthetic_qa"`
+			}
+			if err := tx.QueryRowxContext(ctx, `SELECT order_source, COALESCE(seller_business_id::text,'') AS seller_business_id, is_synthetic_qa FROM order_tax_snapshots WHERE order_id=$1::uuid LIMIT 1`, a.OrderID).StructScan(&snap); err == nil && snap.Source != "" {
+				if snap.BusinessID != "" {
+					if wErr := stage3ops.RecordOrderWithholdingsTx(ctx, tx, a.OrderID, snap.BusinessID, time.Now().UTC(), snap.Synthetic); wErr != nil {
+						return wErr
+					}
+				}
+				var billingEnabled, sandboxEnabled bool
+				_ = tx.QueryRowxContext(ctx, `SELECT statutory_billing_enabled, sandbox_payment_enabled FROM financial_feature_config WHERE singleton=true`).Scan(&billingEnabled, &sandboxEnabled)
+				billEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+				if billingEnabled || ((billEnv == "qa" || billEnv == "test") && snap.Synthetic && sandboxEnabled) {
+					if _, bErr := billing.IssueDocumentsForOrderTx(ctx, tx, a.OrderID, snap.Source, "", time.Now().UTC()); bErr != nil {
+						return bErr
+					}
 				}
 			}
 			_, err = tx.ExecContext(ctx, `UPDATE payment_provider_events SET processing_state=$2,processing_result=$3,payment_attempt_id=$4,financial_journal_id=$5 WHERE id=$1`, eventID, result, "verified capture recorded", a.ID, journalID)

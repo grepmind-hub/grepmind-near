@@ -91,7 +91,7 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
   }, []);
 
   useEffect(() => {
-    void load();
+    queueMicrotask(() => { void load(); });
   }, [load]);
 
   async function mutate(

@@ -131,6 +131,12 @@ func TestFinancialFoundationPostGISAcceptance(t *testing.T) {
 	if err := configureTx.Commit(); err != nil {
 		t.Fatal(err)
 	}
+	defer func() {
+		if resetTx, err := db.BeginTxx(context.Background(), nil); err == nil {
+			_ = SetPostingEnabledTx(context.Background(), resetTx, rootID, false, "Restore financial_posting_enabled=false after isolated ledger QA")
+			_ = resetTx.Commit()
+		}
+	}()
 
 	// PostgreSQL deferred constraint trigger rejects an unbalanced journal at
 	// transaction commit, even when application balance validation is bypassed.
@@ -369,7 +375,7 @@ func TestFinancialFoundationPostGISAcceptance(t *testing.T) {
 	}
 	_ = accessCheck.Rollback()
 	var grantAudit int
-	if err := db.Get(&grantAudit, `SELECT count(*) FROM financial_audit_events WHERE event_type IN ('access_granted','access_revoked')`); err != nil {
+	if err := db.Get(&grantAudit, `SELECT count(*) FROM financial_audit_events WHERE event_type IN ('access_granted','access_revoked') AND grant_id IN (SELECT id FROM financial_access_grants WHERE user_id IN ($1,$2,$3))`, issuerID, approverID, adminID); err != nil {
 		t.Fatal(err)
 	}
 	if grantAudit != 4 {

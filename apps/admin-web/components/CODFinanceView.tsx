@@ -55,7 +55,7 @@ export function CODFinanceView({ canPost = false }: { canPost?: boolean }) {
     } finally { setLoading(false); }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { queueMicrotask(() => { void load(); }); }, [load]);
 
   async function review(item: Remittance, decision: 'verify' | 'dispute' | 'reject') {
     const note = (reason[item.id] ?? '').trim();

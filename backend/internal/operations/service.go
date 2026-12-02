@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"grepmind-near/backend/internal/discovery"
+	"grepmind-near/backend/internal/financecompliance"
 
 	"grepmind-near/backend/pkg/database"
 )
@@ -486,7 +487,9 @@ func (s *Service) CreateOrder(w http.ResponseWriter, r *http.Request, userID str
 			} else if quoteAddressID.Valid {
 				return checkoutError(409, "QUOTE_MISMATCH", "Takeaway checkout cannot contain a delivery address.")
 			}
-			if quoteCurrency != "INR" || quoteTax < 0 || quoteGrand != quoteSubtotal+quoteDelivery+quoteTax {
+			var snapGrand, snapTax int64
+			hasSnap := tx.QueryRowxContext(r.Context(), `SELECT grand_total_minor, total_tax_minor FROM checkout_tax_snapshots WHERE quote_id=$1::uuid AND quote_source='merchant'`, req.CheckoutQuoteID).Scan(&snapGrand, &snapTax) == nil
+			if quoteCurrency != "INR" || quoteTax < 0 || (hasSnap && (quoteGrand != snapGrand || quoteTax != snapTax)) || (!hasSnap && quoteGrand != quoteSubtotal+quoteDelivery+quoteTax) {
 				return checkoutError(409, "QUOTE_STALE", "Checkout quote totals are invalid. Refresh the quote.")
 			}
 			var quotedItems []checkoutQuoteItem
@@ -568,7 +571,9 @@ func (s *Service) CreateOrder(w http.ResponseWriter, r *http.Request, userID str
 				deliveryFeeMinor = configuredFeeMinor
 				deliveryFee = float64(deliveryFeeMinor) / 100
 			}
-			if foodSubtotalMinor != quoteSubtotal || foodSubtotalMinor < quoteMinimum || deliveryFeeMinor != quoteDelivery || foodSubtotalMinor+deliveryFeeMinor+quoteTax != quoteGrand {
+			var hasStatutorySnap bool
+			_ = tx.GetContext(r.Context(), &hasStatutorySnap, `SELECT EXISTS(SELECT 1 FROM checkout_tax_snapshots WHERE quote_id=$1::uuid AND quote_source='merchant')`, req.CheckoutQuoteID)
+			if foodSubtotalMinor != quoteSubtotal || foodSubtotalMinor < quoteMinimum || deliveryFeeMinor != quoteDelivery || (!hasStatutorySnap && foodSubtotalMinor+deliveryFeeMinor+quoteTax != quoteGrand) {
 				return checkoutError(409, "QUOTE_STALE", "Cart availability or checkout pricing changed. Refresh the quote.")
 			}
 			foodTaxMinor = quoteTax
@@ -616,13 +621,24 @@ func (s *Service) CreateOrder(w http.ResponseWriter, r *http.Request, userID str
 		if req.OrderType == "food_delivery" {
 			itemTotalValue = minorToDecimal(foodSubtotalMinor)
 			deliveryFeeValue = minorToDecimal(deliveryFeeMinor)
-			grandTotalValue = minorToDecimal(foodSubtotalMinor + deliveryFeeMinor + foodTaxMinor)
+			var snapGrand sql.NullInt64
+			_ = tx.GetContext(r.Context(), &snapGrand, `SELECT grand_total_minor FROM checkout_tax_snapshots WHERE quote_id=$1::uuid AND quote_source='merchant'`, consumedQuoteID)
+			if snapGrand.Valid {
+				grandTotalValue = minorToDecimal(snapGrand.Int64)
+			} else {
+				grandTotalValue = minorToDecimal(foodSubtotalMinor + deliveryFeeMinor + foodTaxMinor)
+			}
 		}
 		var idempotencyValue, requestHashValue interface{}
 		if req.OrderType == "food_delivery" {
 			idempotencyValue, requestHashValue = idempotencyKey, requestHash
 		}
 		_, err := tx.Exec(`INSERT INTO customer_orders(id,customer_user_id,business_id,order_type,status,fulfillment_type,delivery_address,delivery_address_id,delivery_address_snapshot,checkout_quote_id,checkout_idempotency_key,checkout_request_hash,payment_status,customer_notes,item_total,delivery_fee,tax_amount,grand_total,eta_minutes,reservation_at,reservation_end_at,guest_count,seating_area,room_product_id,reference_code,delivery_locality_id,payment_method) VALUES($1,$2,$3,$4,$5,NULLIF($6,''),NULLIF($7,''),NULLIF($8,'')::uuid,$9::jsonb,NULLIF($10,'')::uuid,NULLIF($11,'')::uuid,NULLIF($12,''),'not_collected',NULLIF($13,''),$14,$15,$16,$17,$18,$19,$20,$21,NULLIF($22,''),$23,$24,NULLIF($25,'')::uuid,NULLIF($26,''))`, orderID, userID, businessID, req.OrderType, status, req.FulfillmentType, strings.TrimSpace(req.DeliveryAddress), addressID, addressSnapshot, consumedQuoteID, idempotencyValue, requestHashValue, strings.TrimSpace(req.Notes), itemTotalValue, deliveryFeeValue, minorToDecimal(foodTaxMinor), grandTotalValue, eta, reservationAt, reservationEnd, guestCount, strings.TrimSpace(req.SeatingArea), roomProduct, reference, deliveryLocalityID, paymentMethod)
+		if err == nil && req.OrderType == "food_delivery" && req.CheckoutQuoteID != "" {
+			if _, snapErr := financecompliance.PromoteQuoteSnapshotToOrderTx(r.Context(), tx, req.CheckoutQuoteID, "merchant", orderID, "merchant"); snapErr != nil {
+				return snapErr
+			}
+		}
 		if err != nil {
 			return err
 		}

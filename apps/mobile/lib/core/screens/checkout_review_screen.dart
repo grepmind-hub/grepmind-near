@@ -380,6 +380,20 @@ class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
                     _row('Discount', _amount('discount_minor')),
                     _row('Delivery fee', _amount('delivery_fee_minor')),
                     _row('Tax', _amount('tax_minor')),
+                    if (_quote?['tax_breakdown'] is Map) ...[
+                      if (((_quote!['tax_breakdown'] as Map)['platform_fee_minor'] ?? 0) is num &&
+                          ((_quote!['tax_breakdown'] as Map)['platform_fee_minor'] as num) > 0)
+                        _row('Platform fee', ((_quote!['tax_breakdown'] as Map)['platform_fee_minor'] as num).toInt()),
+                      if (((_quote!['tax_breakdown'] as Map)['cgst_minor'] ?? 0) is num &&
+                          ((_quote!['tax_breakdown'] as Map)['cgst_minor'] as num) > 0)
+                        _row('CGST', ((_quote!['tax_breakdown'] as Map)['cgst_minor'] as num).toInt()),
+                      if (((_quote!['tax_breakdown'] as Map)['sgst_minor'] ?? 0) is num &&
+                          ((_quote!['tax_breakdown'] as Map)['sgst_minor'] as num) > 0)
+                        _row('SGST', ((_quote!['tax_breakdown'] as Map)['sgst_minor'] as num).toInt()),
+                      if (((_quote!['tax_breakdown'] as Map)['igst_minor'] ?? 0) is num &&
+                          ((_quote!['tax_breakdown'] as Map)['igst_minor'] as num) > 0)
+                        _row('IGST', ((_quote!['tax_breakdown'] as Map)['igst_minor'] as num).toInt()),
+                    ],
                     const Divider(height: 22),
                     _row('Total', _amount('grand_total_minor'), bold: true),
                     if (_amount('minimum_order_minor') > 0)

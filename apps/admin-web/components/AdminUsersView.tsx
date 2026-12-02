@@ -62,7 +62,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
   }, []);
 
   useEffect(() => {
-    void loadFieldExecutives();
+    queueMicrotask(() => { void loadFieldExecutives(); });
   }, [loadFieldExecutives]);
 
   async function handleGrantFieldExecutive(e: React.FormEvent) {

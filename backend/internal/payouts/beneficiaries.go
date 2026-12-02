@@ -18,16 +18,24 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"grepmind-near/backend/internal/financialledger"
 )
 
 var (
 	ifscRegex = regexp.MustCompile(`^[A-Z]{4}0[A-Z0-9]{6}$`)
 )
 
-func getEncryptionKeys() ([]byte, string, map[string][]byte) {
+func isQAEnv(env string) bool {
+	return env == "qa" || env == "test"
+}
+
+func getEncryptionKeys(env string) ([]byte, string, map[string][]byte, error) {
 	historical := make(map[string][]byte)
 	k1 := os.Getenv("PAYOUT_BENEFICIARY_ENCRYPTION_KEY")
 	if len(k1) < 32 {
+		if !isQAEnv(env) {
+			return nil, "", nil, errors.New("PAYOUT_BENEFICIARY_ENCRYPTION_KEY must be configured (>= 32 bytes) outside QA/test")
+		}
 		k1 = "grepmind_qa_bene_aes_enc_key_32b"
 	}
 	historical["v1"] = []byte(k1[:32])
@@ -41,20 +49,26 @@ func getEncryptionKeys() ([]byte, string, map[string][]byte) {
 		currentKey = historical["v2"]
 		currentVersion = "v2"
 	}
-	return currentKey, currentVersion, historical
+	return currentKey, currentVersion, historical, nil
 }
 
-func getLookupKey() []byte {
+func getLookupKey(env string) ([]byte, error) {
 	k := os.Getenv("PAYOUT_BENEFICIARY_LOOKUP_KEY")
 	if len(k) >= 32 {
-		return []byte(k[:32])
+		return []byte(k[:32]), nil
+	}
+	if !isQAEnv(env) {
+		return nil, errors.New("PAYOUT_BENEFICIARY_LOOKUP_KEY must be configured (>= 32 bytes) outside QA/test")
 	}
 	// Deterministic 32-byte fallback key for isolated QA only
-	return []byte("grepmind_qa_bene_hmac_lookup_32b")
+	return []byte("grepmind_qa_bene_hmac_lookup_32b"), nil
 }
 
-func encryptAccountNumber(plaintext string) ([]byte, error) {
-	key, version, _ := getEncryptionKeys()
+func encryptAccountNumber(env, plaintext string) ([]byte, error) {
+	key, version, _, err := getEncryptionKeys(env)
+	if err != nil {
+		return nil, err
+	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
@@ -73,8 +87,11 @@ func encryptAccountNumber(plaintext string) ([]byte, error) {
 	return result, nil
 }
 
-func decryptAccountNumber(ciphertext []byte) (string, error) {
-	_, defaultVersion, keys := getEncryptionKeys()
+func decryptAccountNumber(env string, ciphertext []byte) (string, error) {
+	_, defaultVersion, keys, err := getEncryptionKeys(env)
+	if err != nil {
+		return "", err
+	}
 	decryptWithKey := func(key, data []byte) (string, error) {
 		block, err := aes.NewCipher(key)
 		if err != nil {
@@ -113,10 +130,14 @@ func decryptAccountNumber(ciphertext []byte) (string, error) {
 	return "", errors.New("no valid encryption key available for decryption")
 }
 
-func hashAccountNumber(accountNumber string) []byte {
-	mac := hmac.New(sha256.New, getLookupKey())
+func hashAccountNumber(env, accountNumber string) ([]byte, error) {
+	lookupKey, err := getLookupKey(env)
+	if err != nil {
+		return nil, err
+	}
+	mac := hmac.New(sha256.New, lookupKey)
 	mac.Write([]byte(strings.TrimSpace(accountNumber)))
-	return mac.Sum(nil)
+	return mac.Sum(nil), nil
 }
 
 func maskAccountNumber(accountNumber string) string {
@@ -170,12 +191,16 @@ func (s *Service) RegisterMerchantBeneficiary(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	encryptedAccount, err := encryptAccountNumber(in.AccountNumber)
+	encryptedAccount, err := encryptAccountNumber(s.env, in.AccountNumber)
 	if err != nil {
 		writeError(w, 500, "ENCRYPTION_ERROR", "Failed to secure account details")
 		return
 	}
-	accountHMAC := hashAccountNumber(in.AccountNumber)
+	accountHMAC, err := hashAccountNumber(s.env, in.AccountNumber)
+	if err != nil {
+		writeError(w, 500, "ENCRYPTION_ERROR", "Failed to secure account lookup")
+		return
+	}
 	masked := maskAccountNumber(in.AccountNumber)
 
 	var id string
@@ -239,12 +264,16 @@ func (s *Service) RegisterRiderBeneficiary(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	encryptedAccount, err := encryptAccountNumber(in.AccountNumber)
+	encryptedAccount, err := encryptAccountNumber(s.env, in.AccountNumber)
 	if err != nil {
 		writeError(w, 500, "ENCRYPTION_ERROR", "Failed to secure account details")
 		return
 	}
-	accountHMAC := hashAccountNumber(in.AccountNumber)
+	accountHMAC, err := hashAccountNumber(s.env, in.AccountNumber)
+	if err != nil {
+		writeError(w, 500, "ENCRYPTION_ERROR", "Failed to secure account lookup")
+		return
+	}
 	masked := maskAccountNumber(in.AccountNumber)
 
 	var id string
@@ -351,24 +380,32 @@ func (s *Service) GetRiderBeneficiary(w http.ResponseWriter, r *http.Request, ri
 	writeJSON(w, 200, resp)
 }
 
-func (s *Service) GetBeneficiary(w http.ResponseWriter, r *http.Request, beneID string) {
+func (s *Service) GetBeneficiary(w http.ResponseWriter, r *http.Request, actorID, beneID string) {
 	if _, err := uuid.Parse(beneID); err != nil {
 		writeError(w, 400, "INVALID_ID", "Beneficiary ID must be a UUID")
 		return
 	}
 	var resp BeneficiaryResponse
 	var verifiedAt, rejection sql.NullString
-	err := s.db.QueryRowxContext(r.Context(), `SELECT 
-		id::text, beneficiary_type, COALESCE(business_id::text,''), COALESCE(rider_user_id::text,''),
-		account_holder_name, account_number_masked, ifsc_code, bank_name, verification_status, 
-		verified_at::text, rejection_reason 
-		FROM bank_beneficiaries 
-		WHERE id=$1`, beneID).Scan(
-		&resp.ID, &resp.BeneficiaryType, &resp.BusinessID, &resp.RiderUserID,
-		&resp.AccountHolderName, &resp.AccountNumberMasked, &resp.IFSC, &resp.BankName,
-		&resp.VerificationStatus, &verifiedAt, &rejection)
+	err := s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
+		if err := financialledger.AuthorizeReadTx(r.Context(), tx, actorID); err != nil {
+			return err
+		}
+		return tx.QueryRowxContext(r.Context(), `SELECT 
+			id::text, beneficiary_type, COALESCE(business_id::text,''), COALESCE(rider_user_id::text,''),
+			account_holder_name, account_number_masked, ifsc_code, bank_name, verification_status, 
+			verified_at::text, rejection_reason 
+			FROM bank_beneficiaries 
+			WHERE id=$1`, beneID).Scan(
+			&resp.ID, &resp.BeneficiaryType, &resp.BusinessID, &resp.RiderUserID,
+			&resp.AccountHolderName, &resp.AccountNumberMasked, &resp.IFSC, &resp.BankName,
+			&resp.VerificationStatus, &verifiedAt, &rejection)
+	})
 
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, financialledger.ErrUnauthorized) {
+		writeError(w, 403, "FORBIDDEN", "Admin finance read permission is required")
+		return
+	} else if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, 404, "NOT_FOUND", "Bank beneficiary not found")
 		return
 	} else if err != nil {
@@ -397,18 +434,35 @@ func (s *Service) VerifyBeneficiary(w http.ResponseWriter, r *http.Request, acto
 		EncryptedAcc  []byte
 		IFSC          string
 		CurrentStatus string
+		CreatedBy     sql.NullString
 	}
-	err := s.db.QueryRowxContext(r.Context(), `SELECT id::text, account_holder_name, account_number_encrypted, ifsc_code, verification_status 
-		FROM bank_beneficiaries WHERE id=$1`, beneID).Scan(&bene.ID, &bene.HolderName, &bene.EncryptedAcc, &bene.IFSC, &bene.CurrentStatus)
-	if errors.Is(err, sql.ErrNoRows) {
+	err := s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
+		if err := financialledger.AuthorizeTx(r.Context(), tx, actorID, "finance.post"); err != nil {
+			return err
+		}
+		return tx.QueryRowxContext(r.Context(), `SELECT id::text, account_holder_name, account_number_encrypted, ifsc_code, verification_status, created_by::text 
+			FROM bank_beneficiaries WHERE id=$1`, beneID).Scan(&bene.ID, &bene.HolderName, &bene.EncryptedAcc, &bene.IFSC, &bene.CurrentStatus, &bene.CreatedBy)
+	})
+	if errors.Is(err, financialledger.ErrUnauthorized) {
+		writeError(w, 403, "FORBIDDEN", "Finance posting permission is required to verify beneficiaries")
+		return
+	} else if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, 404, "NOT_FOUND", "Beneficiary not found")
 		return
 	} else if err != nil {
 		writeError(w, 500, "INTERNAL_ERROR", "Database error: "+err.Error())
 		return
 	}
+	if bene.CreatedBy.Valid && bene.CreatedBy.String == actorID {
+		writeError(w, 403, "SELF_APPROVAL_FORBIDDEN", "Beneficiary creator cannot verify their own beneficiary record")
+		return
+	}
+	if bene.CurrentStatus != "pending_verification" {
+		writeError(w, 409, "INVALID_STATE", "Beneficiary is not in pending_verification status")
+		return
+	}
 
-	plainAcc, err := decryptAccountNumber(bene.EncryptedAcc)
+	plainAcc, err := decryptAccountNumber(s.env, bene.EncryptedAcc)
 	if err != nil {
 		writeError(w, 500, "DECRYPTION_ERROR", "Failed to decrypt beneficiary account")
 		return
@@ -430,12 +484,15 @@ func (s *Service) VerifyBeneficiary(w http.ResponseWriter, r *http.Request, acto
 
 	err = s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
 		if vResult.Status == "verified" {
-			_, err := tx.ExecContext(r.Context(), `UPDATE bank_beneficiaries 
+			res, err := tx.ExecContext(r.Context(), `UPDATE bank_beneficiaries 
 				SET verification_status='verified', provider_beneficiary_id=$2, verification_evidence=$3, 
 				    verified_at=now(), rejection_reason=NULL, updated_at=now() 
-				WHERE id=$1`, beneID, vResult.ProviderBeneficiaryID, evidenceJSON)
+				WHERE id=$1 AND verification_status='pending_verification'`, beneID, vResult.ProviderBeneficiaryID, evidenceJSON)
 			if err != nil {
 				return err
+			}
+			if rows, _ := res.RowsAffected(); rows == 0 {
+				return errors.New("INVALID_STATE: beneficiary was already transitioned concurrently")
 			}
 			_, err = tx.ExecContext(r.Context(), `INSERT INTO bank_beneficiary_audit_events(
 				beneficiary_id, actor_user_id, event_type, reason, metadata
@@ -443,11 +500,14 @@ func (s *Service) VerifyBeneficiary(w http.ResponseWriter, r *http.Request, acto
 				beneID, actorID, evidenceJSON)
 			return err
 		} else {
-			_, err := tx.ExecContext(r.Context(), `UPDATE bank_beneficiaries 
+			res, err := tx.ExecContext(r.Context(), `UPDATE bank_beneficiaries 
 				SET verification_status='rejected', rejection_reason=$2, verification_evidence=$3, updated_at=now() 
-				WHERE id=$1`, beneID, vResult.FailureReason, evidenceJSON)
+				WHERE id=$1 AND verification_status='pending_verification'`, beneID, vResult.FailureReason, evidenceJSON)
 			if err != nil {
 				return err
+			}
+			if rows, _ := res.RowsAffected(); rows == 0 {
+				return errors.New("INVALID_STATE: beneficiary was already transitioned concurrently")
 			}
 			_, err = tx.ExecContext(r.Context(), `INSERT INTO bank_beneficiary_audit_events(
 				beneficiary_id, actor_user_id, event_type, reason, metadata

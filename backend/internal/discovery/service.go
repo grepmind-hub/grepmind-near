@@ -210,11 +210,33 @@ func NewService(db *database.DB, cfg *config.Config) *Service {
 func (s *Service) allowSynthetic(r *http.Request) bool {
 	// Synthetic QA records are strictly restricted to trusted QA or test environments.
 	// In production, synthetic records are NEVER visible to public clients, and no client-side
-	// header can bypass this rule.
+	// header can bypass this rule. In QA, only authenticated QA actors or admins may view them.
 	if s.cfg == nil {
 		return false
 	}
-	return s.cfg.Env == "qa" || s.cfg.Env == "test"
+	if s.cfg.Env == "test" {
+		return true
+	}
+	if s.cfg.Env != "qa" {
+		return false
+	}
+	if r == nil {
+		return false
+	}
+	uid, ok := auth.VerifyBearerUserID(r.Header.Get("Authorization"), s.cfg.JWTSecret)
+	if !ok || s.db == nil {
+		return false
+	}
+	var allowed bool
+	if err := s.db.GetContext(r.Context(), &allowed, `SELECT EXISTS(
+		SELECT 1 FROM users u
+		WHERE u.id=$1::uuid AND u.status='active'
+		  AND (u.phone_e164 LIKE '+91999000%' OR u.display_name LIKE 'QA %'
+		       OR EXISTS(SELECT 1 FROM user_roles ur WHERE ur.user_id=u.id AND ur.role='admin'))
+	)`, uid); err != nil {
+		return false
+	}
+	return allowed
 }
 
 // ---------- Handlers ----------

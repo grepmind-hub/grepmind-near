@@ -517,6 +517,8 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
               paymentMethod: order.paymentMethod,
             ),
             const SizedBox(height: 12),
+            OrderBillingDocumentsCard(orderId: order.id),
+            const SizedBox(height: 12),
             if (_canCancel(order)) ...[
               OutlinedButton.icon(
                 onPressed: () => _confirmCancel(order),

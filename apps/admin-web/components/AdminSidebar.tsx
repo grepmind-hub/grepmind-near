@@ -41,10 +41,23 @@ export type AdminTab =
   | 'dispatch'
   | 'rider-earnings'
   | 'finance-overview'
+  | 'gst-tax-master'
+  | 'commercial-policies'
+  | 'billing-invoices'
   | 'payment-tracking'
   | 'reconciliation-queue'
   | 'cod-finance'
-  | 'merchant-finance';
+  | 'merchant-finance'
+  | 'tcs-tds'
+  | 'accounting-reports'
+  | 'compliance-platform-legal'
+  | 'compliance-gst-tcs'
+  | 'compliance-fssai'
+  | 'compliance-trademark-licences'
+  | 'compliance-merchant-tax'
+  | 'compliance-merchant-licences'
+  | 'compliance-verification'
+  | 'compliance-monitoring';
 
 interface AdminSidebarProps {
   hideOnNarrow?: boolean;
@@ -186,41 +199,26 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       icon: WalletCards,
       badge: null,
     },
-    {
-      id: 'finance-overview' as AdminTab,
-      label: 'Finance overview',
-      description: 'Refunds, payables & remittances',
-      icon: BarChart3,
-      badge: null,
-    },
-    {
-      id: 'payment-tracking' as AdminTab,
-      label: 'Payment tracking',
-      description: 'Order attempts & reconciliation',
-      icon: Banknote,
-      badge: null,
-    },
-    {
-      id: 'reconciliation-queue' as AdminTab,
-      label: 'Reconciliation queue',
-      description: 'Attempts & recorded exceptions',
-      icon: FileCheck2,
-      badge: null,
-    },
-    {
-      id: 'cod-finance' as AdminTab,
-      label: 'COD accountability',
-      description: 'Synthetic remittance review',
-      icon: Banknote,
-      badge: null,
-    },
-    {
-      id: 'merchant-finance' as AdminTab,
-      label: 'Merchant settlements',
-      description: 'Payables, commission & simulation',
-      icon: WalletCards,
-      badge: null,
-    },
+  ];
+  const financeNavItems = [
+    { id: 'finance-overview' as AdminTab, label: 'Finance Overview', description: 'Refunds, payables & remittances', icon: BarChart3, badge: null },
+    { id: 'gst-tax-master' as AdminTab, label: 'GST Tax Master', description: 'Rates, HSN/SAC & 9(5)', icon: FileCheck2, badge: null },
+    { id: 'commercial-policies' as AdminTab, label: 'Commercial Policies', description: 'Commissions & platform fees', icon: Tag, badge: null },
+    { id: 'billing-invoices' as AdminTab, label: 'Billing & Invoices', description: 'Invoices & credit notes', icon: FileCheck2, badge: null },
+    { id: 'payment-tracking' as AdminTab, label: 'Payments', description: 'Transactions & reconciliation', icon: Banknote, badge: null },
+    { id: 'merchant-finance' as AdminTab, label: 'Settlements', description: 'Merchant, COD & rider payouts', icon: WalletCards, badge: null },
+    { id: 'tcs-tds' as AdminTab, label: 'TCS & TDS', description: 'Statutory withholdings', icon: ShieldCheck, badge: null },
+    { id: 'accounting-reports' as AdminTab, label: 'Accounting & Reports', description: 'Ledger & CA exports', icon: TrendingUp, badge: null },
+  ];
+  const complianceNavItems = [
+    { id: 'compliance-platform-legal' as AdminTab, label: 'Platform Legal Profile', description: 'Entity, PAN & TAN', icon: Building2, badge: null },
+    { id: 'compliance-gst-tcs' as AdminTab, label: 'GST & TCS Registration', description: 'Platform GSTIN & ECO TCS', icon: ShieldCheck, badge: null },
+    { id: 'compliance-fssai' as AdminTab, label: 'FSSAI Management', description: 'Central & premises licences', icon: FileCheck2, badge: null },
+    { id: 'compliance-trademark-licences' as AdminTab, label: 'Trademark & Licences', description: 'Trade & incorporation docs', icon: Tag, badge: null },
+    { id: 'compliance-merchant-tax' as AdminTab, label: 'Merchant Tax Profiles', description: 'GST status & restaurants', icon: Building2, badge: null },
+    { id: 'compliance-merchant-licences' as AdminTab, label: 'Merchant Licence Registry', description: 'Store compliance docs', icon: FileCheck2, badge: null },
+    { id: 'compliance-verification' as AdminTab, label: 'Verification Queue', description: 'Pending compliance reviews', icon: UserRoundCheck, badge: null },
+    { id: 'compliance-monitoring' as AdminTab, label: 'Compliance Monitoring', description: 'Expiries & audit trail', icon: History, badge: null },
   ];
   const merchantPortalUrl = process.env.NEXT_PUBLIC_MERCHANT_PORTAL_URL || '/merchant/';
 
@@ -294,6 +292,46 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
             );
           })}
         </nav>
+
+        {[
+          { heading: 'Finance & Taxation', items: financeNavItems },
+          { heading: 'Business Compliance', items: complianceNavItems },
+        ].map((group) => (
+          <div key={group.heading} className="mt-5">
+            <div className="px-5 mb-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#0F766E]">
+                {group.heading}
+              </p>
+            </div>
+            <nav className="space-y-1 px-3">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const isActive = currentTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => onSelectTab(item.id)}
+                    className={`group flex w-full items-center justify-between rounded-xl px-3.5 py-2 text-left text-sm font-medium transition-all ${
+                      isActive
+                        ? 'bg-[#123D36] text-white shadow-xs'
+                        : 'text-[#475467] hover:bg-[#F2F4F7] hover:text-[#172033]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <Icon className={`h-4 w-4 ${isActive ? 'text-white' : 'text-[#667085] group-hover:text-[#172033]'}`} />
+                      <div>
+                        <span className="block leading-tight">{item.label}</span>
+                        <span className={`block text-[11px] font-normal leading-none mt-0.5 ${isActive ? 'text-white/80' : 'text-[#98A2B3]'}`}>
+                          {item.description}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+        ))}
       </div>
 
       {/* Bottom Hub Summary */}

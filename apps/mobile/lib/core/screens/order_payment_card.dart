@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:grepmind_mobile/core/network/api_client.dart';
 import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/providers/cod_cash_provider.dart';
 import 'package:grepmind_mobile/core/providers/payment_workflow_provider.dart';
@@ -557,4 +558,120 @@ class _ReasonOption extends StatelessWidget {
     onPressed: () => Navigator.pop(context, code),
     child: Text(label),
   );
+}
+
+class OrderBillingDocumentsCard extends ConsumerStatefulWidget {
+  const OrderBillingDocumentsCard({super.key, required this.orderId});
+  final String orderId;
+
+  @override
+  ConsumerState<OrderBillingDocumentsCard> createState() =>
+      _OrderBillingDocumentsCardState();
+}
+
+class _OrderBillingDocumentsCardState
+    extends ConsumerState<OrderBillingDocumentsCard> {
+  bool _loading = false;
+  List<Map<String, dynamic>> _docs = const [];
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_load);
+  }
+
+  Future<void> _load() async {
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final res = await apiClient.get(
+        '/orders/${Uri.encodeComponent(widget.orderId)}/documents',
+      );
+      final raw = res.data is Map ? (res.data['data'] as List?) : null;
+      if (!mounted) return;
+      setState(() {
+        _docs = raw?.whereType<Map<String, dynamic>>().toList() ?? const [];
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Billing documents unavailable';
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_docs.isEmpty && !_loading && _error == null) {
+      return const SizedBox.shrink();
+    }
+    return Card(
+      color: context.abashyaka.card,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: context.abashyaka.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.receipt_long_outlined, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Billing Documents',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                  ),
+                ),
+                IconButton(
+                  onPressed: _loading ? null : _load,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+            ),
+            if (_loading) const LinearProgressIndicator(minHeight: 2),
+            if (_error != null)
+              Text(_error!, style: TextStyle(color: context.abashyaka.textSecondary, fontSize: 12)),
+            for (final doc in _docs) ...[
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${doc['document_number'] ?? ''} (${doc['document_type'] ?? ''})',
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                        ),
+                        Text(
+                          'Issuer: ${doc['supplier_legal_name'] ?? ''} · PDF: ${doc['pdf_status'] ?? 'pending'}',
+                          style: TextStyle(color: context.abashyaka.textSecondary, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    OrderPaymentCard._money((doc['grand_total_minor'] as num?)?.toInt() ?? 0),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }

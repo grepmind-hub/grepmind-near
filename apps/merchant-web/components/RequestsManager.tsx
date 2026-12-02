@@ -138,7 +138,7 @@ export const RequestsManager: React.FC<RequestsManagerProps> = ({
                   </div>
 
                   <p className="text-xs text-slateText-secondary leading-relaxed bg-background p-3 rounded-xl border border-borderMuted/60">
-                    "{req.description}"
+                    &ldquo;{req.description}&rdquo;
                   </p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs text-slateText-main">

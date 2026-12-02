@@ -32,9 +32,11 @@ for _ in $(seq 1 90); do
 done
 if [[ "$ready" != true ]]; then docker logs "$container_name" | tail -60 >&2; exit 1; fi
 
+docker exec "$container_name" psql -v ON_ERROR_STOP=1 -U qa4bc -d "$database_name" \
+  -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'abashyaka_api') THEN CREATE ROLE abashyaka_api NOLOGIN; END IF; END \$\$;" >/dev/null
+
 for migration in "$repo_root"/backend/migrations/[0-9][0-9][0-9]_*.sql; do
   name="$(basename "$migration")"
-  [[ $((10#${name%%_*})) -le 33 ]] || continue
   if [[ "$name" == "005_admin_analytics_and_kyc.sql" ]]; then
     docker exec "$container_name" psql -v ON_ERROR_STOP=1 -U qa4bc -d "$database_name" \
       -c "INSERT INTO categories(slug,name,sort_order) VALUES ('fashion','Fashion (legacy migration prerequisite)',11) ON CONFLICT DO NOTHING" >/dev/null
@@ -51,7 +53,9 @@ schema_count="$(docker exec "$container_name" psql -U qa4bc -d "$database_name" 
   "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('financial_accounts','financial_journals','financial_postings','financial_feature_config','financial_access_grants','financial_audit_events','payment_intents','payment_attempts','payment_provider_events','payment_reconciliation_events','payment_ledger_account_mappings','payment_refunds','payment_refund_audit_events')")"
 [[ "$schema_count" == "13" ]] || { printf 'Migration 033 schema incomplete: %s tables found.\n' "$schema_count" >&2; exit 1; }
 port="$(docker port "$container_name" 5432/tcp | sed 's/.*://')"
-export TEST_DATABASE_DSN="host=127.0.0.1 port=$port user=qa4bc password=qa4bc_disposable_only dbname=$database_name sslmode=disable"
 cd "$repo_root/backend"
-printf 'Running all Go tests with migrations 001–033 on disposable tmpfs PostGIS, port %s.\n' "$port"
-go test -count=1 ./...
+unset TEST_DATABASE_DSN TEST_DATABASE_URL
+printf 'Running full Go suite without shared DB credentials, then Phase 4B-C + Stage 0/1 checks on disposable tmpfs PostGIS, port %s.\n' "$port"
+go test -p 1 -count=1 ./...
+export TEST_DATABASE_DSN="host=127.0.0.1 port=$port user=qa4bc password=qa4bc_disposable_only dbname=$database_name sslmode=disable"
+go test -p 1 -count=1 ./internal/payments ./internal/payouts ./internal/financecompliance ./internal/billing ./internal/stage3ops ./internal/financialledger ./internal/merchantfinance

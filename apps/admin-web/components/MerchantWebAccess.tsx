@@ -24,7 +24,7 @@ export function MerchantWebAccess({ businessId, approved }: { businessId: string
 
   useEffect(() => {
     const controller = new AbortController();
-    void load(controller.signal);
+    queueMicrotask(() => { void load(controller.signal); });
     return () => controller.abort();
   }, [load]);
 

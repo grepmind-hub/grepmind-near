@@ -33,6 +33,12 @@ import type { FinanceReturn } from '@/components/FinanceOrderLink';
 import type { RelatedAttempt } from '@/components/AdminReconciliationQueue';
 import { CODFinanceView } from '@/components/CODFinanceView';
 import { MerchantSettlementFinanceView } from '@/components/MerchantSettlementFinanceView';
+import { GstTaxMasterView } from '@/components/GstTaxMasterView';
+import { BusinessComplianceView } from '@/components/BusinessComplianceView';
+import { BillingInvoicesView } from '@/components/BillingInvoicesView';
+import { CommercialPoliciesView } from '@/components/CommercialPoliciesView';
+import { WithholdingsTcsTdsView } from '@/components/WithholdingsTcsTdsView';
+import { AccountingReportsView } from '@/components/AccountingReportsView';
 import {
   api,
   setAuthToken,
@@ -506,6 +512,19 @@ export function AdminPortalClient({ initialTab = 'overview', initialPaymentOrder
           </>}
           {currentTab === 'cod-finance' && <CODFinanceView canPost={financeCapabilities.finance_post} />}
           {currentTab === 'merchant-finance' && <MerchantSettlementFinanceView canPost={financeCapabilities.finance_post} />}
+          {currentTab === 'gst-tax-master' && <GstTaxMasterView />}
+          {currentTab === 'commercial-policies' && <CommercialPoliciesView />}
+          {currentTab === 'billing-invoices' && <BillingInvoicesView />}
+          {currentTab === 'tcs-tds' && <WithholdingsTcsTdsView />}
+          {currentTab === 'accounting-reports' && <AccountingReportsView />}
+          {currentTab === 'compliance-platform-legal' && <BusinessComplianceView section="platform-legal" />}
+          {currentTab === 'compliance-gst-tcs' && <BusinessComplianceView section="gst-tcs" />}
+          {currentTab === 'compliance-fssai' && <BusinessComplianceView section="fssai" />}
+          {currentTab === 'compliance-trademark-licences' && <BusinessComplianceView section="trademark-licences" />}
+          {currentTab === 'compliance-merchant-tax' && <BusinessComplianceView section="merchant-tax" />}
+          {currentTab === 'compliance-merchant-licences' && <BusinessComplianceView section="merchant-licences" />}
+          {currentTab === 'compliance-verification' && <BusinessComplianceView section="verification-queue" />}
+          {currentTab === 'compliance-monitoring' && <BusinessComplianceView section="monitoring" />}
         </main>
       </div>
     </div>

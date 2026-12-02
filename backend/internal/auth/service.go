@@ -142,6 +142,26 @@ func (s *Service) validateAccessToken(ctx context.Context, token string, allowMe
 	return &claims.RegisteredClaims, nil
 }
 
+func VerifyBearerUserID(authHeader, jwtSecret string) (string, bool) {
+	if strings.TrimSpace(jwtSecret) == "" {
+		return "", false
+	}
+	h := strings.TrimSpace(authHeader)
+	if !strings.HasPrefix(h, "Bearer ") {
+		return "", false
+	}
+	tok := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+	if tok == "" {
+		return "", false
+	}
+	svc := &Service{cfg: &config.Config{JWTSecret: jwtSecret}, now: time.Now}
+	claims, err := svc.parseSessionToken(tok)
+	if err != nil || claims.Subject == "" {
+		return "", false
+	}
+	return claims.Subject, true
+}
+
 func (s *Service) parseSessionToken(token string) (*sessionClaims, error) {
 	claims := &sessionClaims{}
 	parsed, err := jwt.ParseWithClaims(token, claims, func(t *jwt.Token) (interface{}, error) {

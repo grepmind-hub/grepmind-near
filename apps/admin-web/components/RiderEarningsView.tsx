@@ -56,7 +56,7 @@ export function RiderEarningsView() {
       setError(e?.response?.status === 403 ? 'Earnings data is restricted to the primary superadmin.' : 'Financial records could not be loaded. No totals are shown as zero.');
     } finally { setLoading(false); }
   }, [from, to, localityID]);
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { queueMicrotask(() => { void refresh(); }); }, [refresh]);
 
   const currencies = [...new Set(overview.map(row => row.currency))];
   const total = currencies.length > 1 ? 'Multiple currencies' : money(overview.reduce((sum, row) => sum + BigInt(row.total_recorded_minor || '0'), BigInt(0)).toString(), currencies[0] ?? 'INR');

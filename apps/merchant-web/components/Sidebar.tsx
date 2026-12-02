@@ -57,7 +57,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: Users,
     },
     { id: 'offers', label: 'Offers & Promotions', icon: BadgePercent },
-    ...(accessRole === 'owner' || accessRole === 'manager' ? [{ id: 'finance', label: 'Payables & settlements', icon: WalletCards }] : []),
+    ...(accessRole === 'owner' || accessRole === 'manager' ? [
+      { id: 'finance', label: 'Payables & settlements', icon: WalletCards },
+      { id: 'compliance', label: 'Tax & licences', icon: ShieldCheck },
+    ] : []),
     {
       id: 'analytics',
       label: 'Store Analytics',

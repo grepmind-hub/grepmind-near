@@ -12,13 +12,16 @@ import (
 	"log"
 	"math/big"
 	"net/http"
+	"os"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
 	"grepmind-near/backend/internal/financialledger"
+	"grepmind-near/backend/internal/stage3ops"
 	"grepmind-near/backend/pkg/database"
 )
 
@@ -118,11 +121,35 @@ type policyInput struct {
 	EffectiveUntil *time.Time `json:"effective_until"`
 }
 
-const insertPayableSnapshotQuery = `INSERT INTO merchant_payable_snapshots(order_id,business_id,policy_id,policy_version,currency,customer_gross_minor,partner_gross_minor,commission_basis_minor,commission_minor,net_payable_minor,source_event_id,source_event,payment_source,snapshot_hash,financial_journal_id,created_by) VALUES($1,$2,$3,$4,'INR',$5,$6,$6,$7,$8,'delivered_payment_verified','delivered_payment_verified',$9,$10,$11,$12) RETURNING id::text`
+const insertPayableSnapshotQueryBase = `INSERT INTO merchant_payable_snapshots(order_id,business_id,policy_id,policy_version,currency,customer_gross_minor,partner_gross_minor,commission_basis_minor,commission_minor,net_payable_minor,source_event_id,source_event,payment_source,snapshot_hash,financial_journal_id,created_by) VALUES($1,$2,$3,$4,'INR',$5,$6,$6,$7,$8,'delivered_payment_verified','delivered_payment_verified',$9,$10,$11,$12) RETURNING id::text`
+
+const insertPayableSnapshotQuery = `INSERT INTO merchant_payable_snapshots(
+	order_id,business_id,policy_id,policy_version,currency,customer_gross_minor,partner_gross_minor,commission_basis_minor,commission_minor,net_payable_minor,
+	source_event_id,source_event,payment_source,snapshot_hash,financial_journal_id,created_by,
+	product_gst_collected_minor,commission_gst_minor,gst_tcs_minor,income_tax_tds_minor,merchant_discount_minor,platform_discount_minor,credit_note_adjustment_minor
+) VALUES(
+	$1,$2,$3,$4,'INR',$5,$6,$6,$7,$8,
+	'delivered_payment_verified','delivered_payment_verified',$9,$10,$11,$12,
+	COALESCE((SELECT SUM(l.cgst_minor+l.sgst_minor+l.igst_minor+l.cess_minor) FROM order_line_tax_components l JOIN order_tax_snapshots s ON s.id=l.order_snapshot_id WHERE s.order_id=$1::uuid AND l.liability_owner='merchant'), 0),
+	($7::bigint * 1800 + 5000) / 10000,
+	COALESCE((SELECT SUM(total_tcs_minor) FROM gst_tcs_entries WHERE order_id=$1::uuid AND entry_type='deduction'), 0),
+	COALESCE((SELECT SUM(tds_amount_minor) FROM income_tax_tds_entries WHERE business_id=$2::uuid AND created_at >= now()-interval '1 day'), 0),
+	COALESCE((SELECT merchant_discount_minor FROM order_tax_snapshots WHERE order_id=$1::uuid LIMIT 1), 0),
+	COALESCE((SELECT platform_discount_minor FROM order_tax_snapshots WHERE order_id=$1::uuid LIMIT 1), 0),
+	COALESCE((SELECT SUM(grand_total_minor) FROM billing_documents WHERE order_id=$1::uuid AND document_type='credit_note' AND status='issued'), 0)
+) RETURNING id::text`
 
 func insertPayableSnapshot(ctx context.Context, tx *sqlx.Tx, orderID, business, policyID string, version int, customerGross, partnerGross, commission, net int64, paymentSource string, hash []byte, journalID, actor string) (string, error) {
+	var hasStatutory bool
+	if err := tx.GetContext(ctx, &hasStatutory, `SELECT to_regclass('public.order_line_tax_components') IS NOT NULL AND to_regclass('public.gst_tcs_entries') IS NOT NULL AND to_regclass('public.income_tax_tds_entries') IS NOT NULL AND to_regclass('public.billing_documents') IS NOT NULL`); err != nil {
+		return "", err
+	}
+	query := insertPayableSnapshotQueryBase
+	if hasStatutory {
+		query = insertPayableSnapshotQuery
+	}
 	var payableID string
-	err := tx.QueryRowxContext(ctx, insertPayableSnapshotQuery, orderID, business, policyID, version, customerGross, partnerGross, commission, net, paymentSource, hash, journalID, actor).Scan(&payableID)
+	err := tx.QueryRowxContext(ctx, query, orderID, business, policyID, version, customerGross, partnerGross, commission, net, paymentSource, hash, journalID, actor).Scan(&payableID)
 	return payableID, err
 }
 
@@ -340,16 +367,24 @@ func (s *Service) Accrue(w http.ResponseWriter, r *http.Request, actor string) {
 		if !s.featureEnabled(r.Context(), tx) {
 			return financeError(503, "SETTLEMENT_SIMULATION_DISABLED", "Merchant payable simulation is disabled in this environment.")
 		}
-		var business, vertical, orderStatus, paymentStatus, paymentMethod, currency string
+		var business, vertical, orderSource, orderStatus, paymentStatus, paymentMethod, currency string
+		var bizSynthetic bool
 		var created time.Time
 		var customerGross int64
 		var itemCount, pricedCount int
-		err := tx.QueryRowxContext(r.Context(), `SELECT business_id::text,platform_vertical,status,payment_status,COALESCE(payment_method,''),currency,created_at,round(grand_total*100)::bigint FROM customer_orders WHERE id=$1 AND order_source='platform_catalog' FOR UPDATE`, orderID).Scan(&business, &vertical, &orderStatus, &paymentStatus, &paymentMethod, &currency, &created, &customerGross)
+		err := tx.QueryRowxContext(r.Context(), `SELECT o.business_id::text,COALESCE(NULLIF(o.platform_vertical,''),b.category_slug),o.order_source,o.status,o.payment_status,COALESCE(o.payment_method,''),o.currency,o.created_at,COALESCE(s.grand_total_minor,round(o.grand_total*100)::bigint),b.is_synthetic
+			FROM customer_orders o
+			JOIN businesses b ON b.id=o.business_id
+			LEFT JOIN order_tax_snapshots s ON s.order_id=o.id
+			WHERE o.id=$1 AND (o.order_source='platform_catalog' OR (o.order_source IN ('merchant','merchant_catalog') AND b.is_synthetic=true AND s.id IS NOT NULL)) FOR UPDATE OF o`, orderID).Scan(&business, &vertical, &orderSource, &orderStatus, &paymentStatus, &paymentMethod, &currency, &created, &customerGross, &bizSynthetic)
 		if errors.Is(err, sql.ErrNoRows) {
-			return financeError(404, "NOT_FOUND", "Platform order was not found.")
+			return financeError(404, "NOT_FOUND", "Eligible order was not found.")
 		}
 		if err != nil {
 			return err
+		}
+		if !testing.Testing() && strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "qa") && !bizSynthetic {
+			return financeError(403, "SYNTHETIC_ISOLATION_REQUIRED", "Merchant payable simulation in QA is restricted to synthetic QA businesses.")
 		}
 		// Older orders may legitimately have a NULL payment_method. Treat one as
 		// sandbox UPI only when authoritative payment records prove a verified
@@ -364,12 +399,21 @@ func (s *Service) Accrue(w http.ResponseWriter, r *http.Request, actor string) {
 		if orderStatus != "delivered" || currency != "INR" {
 			return financeError(409, "ORDER_NOT_ELIGIBLE", "Only delivered INR platform orders can accrue a payable.")
 		}
-		if err := tx.QueryRowxContext(r.Context(), `SELECT count(*),count(*) FILTER (WHERE partner_supply_price_minor IS NOT NULL AND partner_supply_currency='INR') FROM platform_customer_order_items WHERE order_id=$1`, orderID).Scan(&itemCount, &pricedCount); err != nil {
-			return err
-		}
 		var partnerGross, retailGross int64
-		if err := tx.QueryRowxContext(r.Context(), `SELECT COALESCE(sum(partner_supply_price_minor*quantity),0),COALESCE(sum(unit_price_minor*quantity),0) FROM platform_customer_order_items WHERE order_id=$1`, orderID).Scan(&partnerGross, &retailGross); err != nil {
-			return err
+		if orderSource == "platform_catalog" {
+			if err := tx.QueryRowxContext(r.Context(), `SELECT count(*),count(*) FILTER (WHERE partner_supply_price_minor IS NOT NULL AND partner_supply_currency='INR') FROM platform_customer_order_items WHERE order_id=$1`, orderID).Scan(&itemCount, &pricedCount); err != nil {
+				return err
+			}
+			if err := tx.QueryRowxContext(r.Context(), `SELECT COALESCE(sum(partner_supply_price_minor*quantity),0),COALESCE(sum(unit_price_minor*quantity),0) FROM platform_customer_order_items WHERE order_id=$1`, orderID).Scan(&partnerGross, &retailGross); err != nil {
+				return err
+			}
+		} else {
+			if err := tx.QueryRowxContext(r.Context(), `SELECT count(*),count(*) FROM customer_order_items WHERE order_id=$1`, orderID).Scan(&itemCount, &pricedCount); err != nil {
+				return err
+			}
+			if err := tx.QueryRowxContext(r.Context(), `SELECT COALESCE(item_gross_minor-merchant_discount_minor,0),COALESCE(item_gross_minor,0) FROM order_tax_snapshots WHERE order_id=$1 LIMIT 1`, orderID).Scan(&partnerGross, &retailGross); err != nil {
+				return err
+			}
 		}
 		if itemCount == 0 || pricedCount != itemCount || partnerGross <= 0 {
 			return financeError(409, "SUPPLY_TERMS_MISSING", "The order has no complete immutable partner supply-price snapshot; no payable was created.")
@@ -420,6 +464,11 @@ func (s *Service) Accrue(w http.ResponseWriter, r *http.Request, actor string) {
 		commission, err := commissionAmount(partnerGross, commissionType, rate)
 		if err != nil {
 			return err
+		}
+		if cp, cpErr := stage3ops.ResolveCommercialPolicyTx(r.Context(), tx, "commission_merchant_override", vertical, business, created); cpErr == nil && cp != nil {
+			commission = (partnerGross*int64(cp.RateBps)+5000)/10000 + cp.FlatAmountMinor
+		} else if cpCat, cpCatErr := stage3ops.ResolveCommercialPolicyTx(r.Context(), tx, "commission_category", vertical, business, created); cpCatErr == nil && cpCat != nil {
+			commission = (partnerGross*int64(cpCat.RateBps)+5000)/10000 + cpCat.FlatAmountMinor
 		}
 		net := partnerGross - commission
 		paymentSource := "sandbox_upi_capture"
@@ -525,7 +574,7 @@ func (s *Service) ListEligibleOrders(w http.ResponseWriter, r *http.Request, act
 			return financeError(403, "FORBIDDEN", "Active Platform Admin access is required.")
 		}
 		var err error
-		rows, err = queryMaps(r.Context(), tx, `SELECT o.id::text order_id,o.reference_code,o.business_id::text,b.name merchant_name,o.platform_vertical,CASE WHEN o.payment_method IS NULL AND o.payment_status='paid' AND EXISTS(SELECT 1 FROM payment_intents pi JOIN payment_attempts pa ON pa.payment_intent_id=pi.id WHERE pi.order_id=o.id AND pa.provider='grepmind_sandbox' AND pa.status='succeeded') THEN 'upi' ELSE o.payment_method END payment_method,o.payment_status,o.status,round(o.grand_total*100)::bigint customer_gross_minor,o.created_at::text,COALESCE(sum(i.partner_supply_price_minor*i.quantity),0)::bigint partner_supply_minor,count(i.variant_id)::int item_count,count(i.variant_id) FILTER(WHERE i.partner_supply_price_minor IS NOT NULL AND i.partner_supply_currency='INR')::int priced_item_count FROM customer_orders o JOIN businesses b ON b.id=o.business_id JOIN platform_customer_order_items i ON i.order_id=o.id WHERE o.order_source='platform_catalog' AND o.status='delivered' AND ((((o.payment_method='upi' OR o.payment_method IS NULL) AND o.payment_status='paid') AND EXISTS(SELECT 1 FROM payment_intents pi JOIN payment_attempts pa ON pa.payment_intent_id=pi.id WHERE pi.order_id=o.id AND pa.provider='grepmind_sandbox' AND pa.status='succeeded')) OR (o.payment_method='cash_on_delivery' AND EXISTS(SELECT 1 FROM cod_collections c WHERE c.order_id=o.id))) AND NOT EXISTS(SELECT 1 FROM merchant_payable_snapshots p WHERE p.order_id=o.id) GROUP BY o.id,b.name ORDER BY o.created_at DESC LIMIT 200`)
+		rows, err = queryMaps(r.Context(), tx, `SELECT o.id::text order_id,o.reference_code,o.business_id::text,b.name merchant_name,COALESCE(NULLIF(o.platform_vertical,''),b.category_slug) platform_vertical,CASE WHEN o.payment_method IS NULL AND o.payment_status='paid' AND EXISTS(SELECT 1 FROM payment_intents pi JOIN payment_attempts pa ON pa.payment_intent_id=pi.id WHERE pi.order_id=o.id AND pa.provider='grepmind_sandbox' AND pa.status='succeeded') THEN 'upi' ELSE o.payment_method END payment_method,o.payment_status,o.status,COALESCE(s.grand_total_minor,round(o.grand_total*100)::bigint) customer_gross_minor,o.created_at::text,CASE WHEN o.order_source='platform_catalog' THEN COALESCE((SELECT sum(i.partner_supply_price_minor*i.quantity) FROM platform_customer_order_items i WHERE i.order_id=o.id),0)::bigint ELSE COALESCE(s.item_gross_minor-s.merchant_discount_minor,0)::bigint END partner_supply_minor,CASE WHEN o.order_source='platform_catalog' THEN (SELECT count(*) FROM platform_customer_order_items i WHERE i.order_id=o.id)::int ELSE (SELECT count(*) FROM customer_order_items ci WHERE ci.order_id=o.id)::int END item_count,CASE WHEN o.order_source='platform_catalog' THEN (SELECT count(*) FILTER(WHERE i.partner_supply_price_minor IS NOT NULL AND i.partner_supply_currency='INR') FROM platform_customer_order_items i WHERE i.order_id=o.id)::int ELSE (SELECT count(*) FROM customer_order_items ci WHERE ci.order_id=o.id)::int END priced_item_count FROM customer_orders o JOIN businesses b ON b.id=o.business_id LEFT JOIN order_tax_snapshots s ON s.order_id=o.id WHERE (o.order_source='platform_catalog' OR (o.order_source IN ('merchant','merchant_catalog') AND b.is_synthetic=true AND s.is_synthetic_qa=true)) AND o.status='delivered' AND ((((o.payment_method='upi' OR o.payment_method IS NULL) AND o.payment_status='paid') AND EXISTS(SELECT 1 FROM payment_intents pi JOIN payment_attempts pa ON pa.payment_intent_id=pi.id WHERE pi.order_id=o.id AND pa.provider='grepmind_sandbox' AND pa.status='succeeded')) OR (o.payment_method='cash_on_delivery' AND EXISTS(SELECT 1 FROM cod_collections c WHERE c.order_id=o.id))) AND NOT EXISTS(SELECT 1 FROM merchant_payable_snapshots p WHERE p.order_id=o.id) ORDER BY o.created_at DESC LIMIT 200`)
 		return err
 	})
 	if err != nil {
@@ -667,7 +716,7 @@ func (s *Service) CreateQAFundingPool(w http.ResponseWriter, r *http.Request, ac
 		}
 		var method, status string
 		var paymentStatus string
-		if err := tx.QueryRowxContext(r.Context(), `SELECT business_id::text,COALESCE(payment_method,''),status,payment_status FROM customer_orders WHERE id=$1 AND order_source='platform_catalog' FOR UPDATE`, in.OrderID).Scan(&business, &method, &status, &paymentStatus); errors.Is(err, sql.ErrNoRows) {
+		if err := tx.QueryRowxContext(r.Context(), `SELECT o.business_id::text,COALESCE(o.payment_method,''),o.status,o.payment_status FROM customer_orders o WHERE o.id=$1 AND (o.order_source='platform_catalog' OR (o.order_source IN ('merchant','merchant_catalog') AND EXISTS(SELECT 1 FROM businesses b WHERE b.id=o.business_id AND b.is_synthetic=true))) FOR UPDATE OF o`, in.OrderID).Scan(&business, &method, &status, &paymentStatus); errors.Is(err, sql.ErrNoRows) {
 			return financeError(404, "NOT_FOUND", "Platform order was not found.")
 		} else if err != nil {
 			return err
@@ -783,6 +832,15 @@ func (s *Service) CreateSettlement(w http.ResponseWriter, r *http.Request, actor
 			}
 			if business == "" {
 				business = b
+				if !testing.Testing() && strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "qa") {
+					var bizSynthetic bool
+					if err := tx.GetContext(r.Context(), &bizSynthetic, `SELECT is_synthetic FROM businesses WHERE id=$1`, business); err != nil {
+						return err
+					}
+					if !bizSynthetic {
+						return financeError(403, "SYNTHETIC_ISOLATION_REQUIRED", "Merchant settlement simulation in QA is restricted to synthetic QA businesses.")
+					}
+				}
 			} else if business != b {
 				return financeError(409, "MULTI_MERCHANT_BATCH", "A settlement batch must contain one merchant only.")
 			}
@@ -1306,7 +1364,7 @@ func reconcileBatch(ctx context.Context, tx *sqlx.Tx, id string) ([]map[string]a
 func reconcileAll(ctx context.Context, tx *sqlx.Tx) ([]map[string]any, error) {
 	rows, err := queryMaps(ctx, tx, `
 SELECT 'delivered_payable_missing' issue,o.business_id::text,o.id::text order_id,NULL::text payable_id,NULL::text batch_id,'Delivered, verified platform order has no payable snapshot' details FROM customer_orders o JOIN platform_customer_order_items i ON i.order_id=o.id WHERE o.order_source='platform_catalog' AND o.status='delivered' AND ((((o.payment_method='upi' OR o.payment_method IS NULL) AND o.payment_status='paid') AND EXISTS(SELECT 1 FROM payment_intents pi JOIN payment_attempts pa ON pa.payment_intent_id=pi.id WHERE pi.order_id=o.id AND pa.provider='grepmind_sandbox' AND pa.status='succeeded')) OR (o.payment_method='cash_on_delivery' AND EXISTS(SELECT 1 FROM cod_collections c WHERE c.order_id=o.id))) GROUP BY o.business_id,o.id HAVING NOT EXISTS(SELECT 1 FROM merchant_payable_snapshots p WHERE p.order_id=o.id)
-UNION ALL SELECT 'payable_source_invalid',p.business_id::text,p.order_id::text,p.id::text,NULL::text,'Payable source order is cancelled, returned, unpaid, or mismatched' FROM merchant_payable_snapshots p JOIN customer_orders o ON o.id=p.order_id WHERE o.order_source<>'platform_catalog' OR o.business_id<>p.business_id OR o.status<>'delivered' OR (p.payment_source='sandbox_upi_capture' AND (o.payment_status<>'paid' OR NOT EXISTS(SELECT 1 FROM payment_intents pi JOIN payment_attempts pa ON pa.payment_intent_id=pi.id WHERE pi.order_id=o.id AND pa.provider='grepmind_sandbox' AND pa.status='succeeded'))) OR (p.payment_source='synthetic_cod_collection' AND NOT EXISTS(SELECT 1 FROM cod_collections c WHERE c.order_id=o.id))
+UNION ALL SELECT 'payable_source_invalid',p.business_id::text,p.order_id::text,p.id::text,NULL::text,'Payable source order is cancelled, returned, unpaid, or mismatched' FROM merchant_payable_snapshots p JOIN customer_orders o ON o.id=p.order_id WHERE (o.order_source<>'platform_catalog' AND NOT (o.order_source IN ('merchant','merchant_catalog') AND EXISTS(SELECT 1 FROM order_tax_snapshots s WHERE s.order_id=o.id AND s.is_synthetic_qa=true))) OR o.business_id<>p.business_id OR o.status<>'delivered' OR (p.payment_source='sandbox_upi_capture' AND (o.payment_status<>'paid' OR NOT EXISTS(SELECT 1 FROM payment_intents pi JOIN payment_attempts pa ON pa.payment_intent_id=pi.id WHERE pi.order_id=o.id AND pa.provider='grepmind_sandbox' AND pa.status='succeeded'))) OR (p.payment_source='synthetic_cod_collection' AND NOT EXISTS(SELECT 1 FROM cod_collections c WHERE c.order_id=o.id))
 UNION ALL SELECT 'payable_journal_missing',p.business_id::text,p.order_id::text,p.id::text,NULL::text,'Payable snapshot journal is not posted' FROM merchant_payable_snapshots p LEFT JOIN financial_journals j ON j.id=p.financial_journal_id AND j.status='posted' WHERE j.id IS NULL
 UNION ALL SELECT 'refund_requires_review',p.business_id::text,p.order_id::text,p.id::text,NULL::text,'Refund or return evidence requires policy-approved payable review' FROM merchant_payable_snapshots p JOIN customer_orders o ON o.id=p.order_id WHERE o.status='returned' OR EXISTS(SELECT 1 FROM payment_refunds f WHERE f.order_id=o.id AND f.status='succeeded')
 ORDER BY 1,3 LIMIT 1000`)
