@@ -5,6 +5,8 @@ import 'package:grepmind_mobile/core/network/api_client.dart';
 import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/providers/cod_cash_provider.dart';
 import 'package:grepmind_mobile/core/providers/payment_workflow_provider.dart';
+import 'package:grepmind_mobile/core/screens/billing_pdf_viewer_screen.dart';
+import 'package:grepmind_mobile/core/services/billing_document_service.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
 
 class OrderPaymentCard extends ConsumerWidget {
@@ -659,12 +661,53 @@ class _OrderBillingDocumentsCardState
                           'Issuer: ${doc['supplier_legal_name'] ?? ''} · PDF: ${doc['pdf_status'] ?? 'pending'}',
                           style: TextStyle(color: context.abashyaka.textSecondary, fontSize: 12),
                         ),
+                        if (doc['is_synthetic_qa'] == true)
+                          const Text(
+                            'TEST / NOT A TAX INVOICE',
+                            style: TextStyle(
+                              color: Color(0xFFB45309),
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                       ],
                     ),
                   ),
-                  Text(
-                    OrderPaymentCard._money((doc['grand_total_minor'] as num?)?.toInt() ?? 0),
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        OrderPaymentCard._money((doc['grand_total_minor'] as num?)?.toInt() ?? 0),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 4),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () {
+                          final id = (doc['id'] ?? '').toString();
+                          if (id.isEmpty) return;
+                          final docNum = (doc['document_number'] ?? 'Invoice').toString();
+                          final dio = apiClient.dio;
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => BillingPdfViewerScreen(
+                                title: docNum,
+                                documentNumber: docNum,
+                                pdfPath: '/billing/documents/$id/pdf',
+                                service: BillingDocumentService(dio),
+                                isSyntheticQa: doc['is_synthetic_qa'] == true,
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+                        label: const Text('View PDF', style: TextStyle(fontSize: 12)),
+                      ),
+                    ],
                   ),
                 ],
               ),

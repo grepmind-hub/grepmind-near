@@ -47,6 +47,11 @@ dependencies:
   # Networking
   dio: ^5.5.0
 
+  # PDF preview, storage & sharing
+  printing: ^5.13.4
+  share_plus: ^10.1.4
+  path_provider: ^2.1.5
+
   # Local secure storage
   flutter_secure_storage: ^9.2.2
 

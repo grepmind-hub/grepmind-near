@@ -5,6 +5,7 @@ import 'package:grepmind_mobile/core/network/api_client.dart';
 import 'package:grepmind_mobile/core/models/merchant_finance.dart';
 import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/providers/merchant_finance_provider.dart';
+import 'package:grepmind_mobile/core/screens/merchant_billing_documents_screen.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
 import 'package:grepmind_mobile/core/widgets/abashyaka_wave_header.dart';
 import 'package:grepmind_mobile/core/widgets/fluid_wave_painter.dart';
@@ -73,6 +74,29 @@ class _MerchantEarningsScreenState
     final palette = context.abashyaka;
     return Scaffold(
       backgroundColor: palette.canvas,
+      floatingActionButton: _businessId == null
+          ? null
+          : FloatingActionButton.extended(
+              backgroundColor: const Color(0xFF00545B),
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.receipt_long_outlined),
+              label: const Text('Invoices & Billing'),
+              onPressed: () {
+                final bName = ref
+                        .read(merchantProfileProvider(''))
+                        .profile?['name']
+                        ?.toString() ??
+                    'Merchant Store';
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => MerchantBillingDocumentsScreen(
+                      businessId: _businessId!,
+                      businessName: bName,
+                    ),
+                  ),
+                );
+              },
+            ),
       body: Column(
         children: [
           AbashyakaWaveHeader(
