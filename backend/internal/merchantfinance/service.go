@@ -819,7 +819,7 @@ func (s *Service) CreateSettlement(w http.ResponseWriter, r *http.Request, actor
 			var created time.Time
 			var adjustment int64
 			var allocated bool
-			if err := tx.QueryRowxContext(r.Context(), `SELECT p.business_id::text,p.order_id::text,p.net_payable_minor,p.payment_source,p.created_at,COALESCE((SELECT sum(CASE WHEN a.adjustment_type='credit' THEN a.amount_minor ELSE -a.amount_minor END) FROM merchant_payable_adjustments a WHERE a.payable_id=p.id AND a.status='approved'),0),EXISTS(SELECT 1 FROM merchant_settlement_batch_items bi WHERE bi.payable_id=p.id) FROM merchant_payable_snapshots p WHERE p.id=$1 FOR UPDATE`, pid).Scan(&b, &order, &amount, &paymentSource, &created, &adjustment, &allocated); errors.Is(err, sql.ErrNoRows) {
+			if err := tx.QueryRowxContext(r.Context(), `SELECT p.business_id::text,p.order_id::text,p.net_payable_minor,p.payment_source,p.created_at,COALESCE((SELECT sum(CASE WHEN a.adjustment_type='credit' THEN a.amount_minor ELSE -a.amount_minor END) FROM merchant_payable_adjustments a WHERE a.payable_id=p.id AND a.status='approved'),0),EXISTS(SELECT 1 FROM merchant_settlement_batch_items bi JOIN merchant_settlement_batches sb ON sb.id=bi.batch_id WHERE bi.payable_id=p.id AND sb.status <> 'cancelled') FROM merchant_payable_snapshots p WHERE p.id=$1 FOR UPDATE`, pid).Scan(&b, &order, &amount, &paymentSource, &created, &adjustment, &allocated); errors.Is(err, sql.ErrNoRows) {
 				return financeError(404, "PAYABLE_NOT_FOUND", "A selected payable was not found.")
 			} else if err != nil {
 				return err
@@ -1230,7 +1230,7 @@ func (s *Service) ReviewAdjustment(w http.ResponseWriter, r *http.Request, actor
 			return audit(r.Context(), tx, actor, "payable_adjustment_rejected", business, "", payable, "", "", in.Reason, map[string]any{"adjustment_id": id})
 		}
 		var inSettlementBatch bool
-		if err := tx.GetContext(r.Context(), &inSettlementBatch, `SELECT EXISTS(SELECT 1 FROM merchant_settlement_batch_items WHERE payable_id=$1)`, payable); err != nil {
+		if err := tx.GetContext(r.Context(), &inSettlementBatch, `SELECT EXISTS(SELECT 1 FROM merchant_settlement_batch_items bi JOIN merchant_settlement_batches sb ON sb.id=bi.batch_id WHERE bi.payable_id=$1 AND sb.status <> 'cancelled')`, payable); err != nil {
 			return err
 		}
 		if inSettlementBatch {

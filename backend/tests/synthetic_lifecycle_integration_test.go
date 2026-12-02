@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -576,5 +577,195 @@ func TestSyntheticStatutoryScenariosAndReportsPostGIS(t *testing.T) {
 	s3Svc.ExportCAReportCSV(recNonSynCSV, reqNonSynCSV, rootID)
 	if recNonSynCSV.Code != http.StatusOK || strings.Contains(recNonSynCSV.Body.String(), "platform_eco") {
 		t.Fatalf("expected non_synthetic CSV to exclude synthetic platform_eco, got %d: %s", recNonSynCSV.Code, recNonSynCSV.Body.String())
+	}
+}
+
+// TestSettlementAllocationLifecycle062PostGIS verifies migration 062:
+// - Cancelling a draft batch preserves historical batch items and releases active allocation.
+// - Approved -248p adjustment + replacement 16852p batch succeeds.
+// - Concurrent CreateSettlement calls on the same payable allow at most one winner.
+// - Cancelling a simulated/reconciled batch is rejected at the database level.
+func TestSettlementAllocationLifecycle062PostGIS(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_DSN is not set; skipping PostGIS 062 allocation lifecycle test")
+	}
+	t.Setenv("APP_ENV", "qa")
+
+	db, err := database.Open(dsn, 10, 5, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var rootID string
+	if err := db.Get(&rootID, `SELECT id::text FROM users WHERE phone_e164='+910000000000' AND status='active'`); err != nil {
+		t.Fatal(err)
+	}
+	p2, p3, p4 := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	qaCust := uuid.NewString()
+	for _, u := range []struct{ id, phone, name string }{
+		{p2, "+91999101" + uuid.NewString()[:4], "QA 062 P2"},
+		{p3, "+91999102" + uuid.NewString()[:4], "QA 062 P3"},
+		{p4, "+91999103" + uuid.NewString()[:4], "QA 062 P4"},
+		{qaCust, "+91999104" + uuid.NewString()[:4], "QA 062 Cust"},
+	} {
+		if _, err := db.Exec(`INSERT INTO users(id,phone_e164,display_name,status) VALUES($1,$2,$3,'active')`, u.id, u.phone, u.name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO user_roles(user_id,role) VALUES ($1,'admin'),($2,'admin'),($3,'admin'),($4,'customer')`, p2, p3, p4, qaCust); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO financial_access_grants(user_id,permission,granted_by,approved_by,reason) VALUES
+		($1,'finance.post',$4,$5,'QA 062 test'),
+		($2,'finance.post',$4,$5,'QA 062 test'),
+		($3,'finance.post',$4,$5,'QA 062 test')`, p2, p3, p4, qaCust, rootID); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PAYMENT_SANDBOX_QA_USER_IDS", qaCust)
+	if _, err := db.Exec(`UPDATE financial_feature_config SET payment_intent_creation_enabled=true, payment_attempt_creation_enabled=true, sandbox_payment_enabled=true, sandbox_merchant_settlement_enabled=true, financial_posting_enabled=true, upi_enabled=false, cod_enabled=false, merchant_settlement_enabled=false, real_money_enabled=false, updated_by=$1, change_reason='QA 062 test' WHERE singleton=true`, rootID); err != nil {
+		t.Fatal(err)
+	}
+
+	bizID, prodID, addrID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO businesses(id,owner_user_id,name,slug,category_slug,address_text,locality,city,postal_code,location,status,verification_status,delivery_enabled,delivery_fee,min_order_amount,delivery_time_mins,is_synthetic)
+		VALUES($1,$2,'QA 062 Grocery',$3,'grocery','QA Lane','Chhatia','Jajpur','754023',ST_SetSRID(ST_MakePoint(86.1,20.6),4326)::geography,'approved','verified',true,20.00,50.00,25,true)`, bizID, rootID, "qa-062-"+bizID[:8]); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = db.Exec(`INSERT INTO professional_profiles(business_id,service_radius_m) VALUES($1,10000)`, bizID)
+	_, _ = db.Exec(`INSERT INTO business_hours(business_id,weekday,opens_at,closes_at,is_closed) SELECT $1, d, '00:00:00'::time, '23:59:59'::time, false FROM generate_series(0,6) AS d`, bizID)
+	_, _ = db.Exec(`INSERT INTO products(id,business_id,name,price,inventory_mode,available_quantity,stock_status,is_published) VALUES($1,$2,'QA Oil',180.00,'finite',10,'in_stock',true)`, prodID, bizID)
+	_, _ = db.Exec(`INSERT INTO merchant_tax_profiles(business_id,legal_business_name,trade_name,entity_type,pan,gstin,gst_classification,is_restaurant,state_code,interstate_allowed,status,created_by,reviewed_by,reviewed_at) VALUES($1,'QA 062','QA 062','proprietorship','AAACA0001A','21AAACA0001A1Z5','regular_gst',false,'21',false,'approved',$2,$3,now())`, bizID, qaCust, rootID)
+	_, _ = db.Exec(`INSERT INTO tax_rules(rule_name,scope_type,product_id,hsn_sac_code,gst_rate_bps,cess_bps,is_tax_inclusive,is_exempt,is_nil_rated,is_section_9_5,tcs_applicable,tds_applicable,liability_owner,state_code,effective_from,status,created_by,approved_by,approved_at) VALUES('QA 062 Oil 5%','product',$1,'1514',500,0,false,false,false,false,true,true,'merchant','21',now()-interval '1 day','approved',$2,$3,now())`, prodID, qaCust, rootID)
+	_, _ = db.Exec(`INSERT INTO merchant_commission_policies(policy_key,version,business_id,vertical,calculation_basis,commission_type,percentage_bps,effective_from,status,policy_hash,created_by,approved_by,approval_reason,approved_at) VALUES($1,1,$2,'grocery','partner_supply','percentage_bps',500,now()-interval '1 day','approved',decode(repeat('ab',32),'hex'),$3,$4,'QA 062 comm',now())`, "qa_062_"+bizID[:8], bizID, qaCust, rootID)
+	_, _ = db.Exec(`INSERT INTO customer_addresses(id,customer_user_id,label,recipient_name,address_line1,locality,city,state,postal_code,contact_phone,is_default) VALUES($1,$2,'Home','QA Cust','QA Lane','Chhatia','Jajpur','Odisha','754023','+919991040001',true)`, addrID, qaCust)
+	_, _ = db.Exec(`INSERT INTO financial_accounts(id,account_code,display_name,account_class,currency,normal_side) VALUES($1,'qa_provider_clearing','QA clearing','asset','INR','debit'),($2,'qa_customer_receipts','QA receipts','liability','INR','credit') ON CONFLICT DO NOTHING`, uuid.NewString(), uuid.NewString())
+	_, _ = db.Exec(`INSERT INTO payment_ledger_account_mappings(purpose, account_id) SELECT 'provider_clearing', id FROM financial_accounts WHERE account_code='qa_provider_clearing' AND currency='INR' UNION ALL SELECT 'customer_receipts_unapplied', id FROM financial_accounts WHERE account_code='qa_customer_receipts' AND currency='INR' ON CONFLICT DO NOTHING`)
+
+	opsSvc := operations.NewService(db)
+	prov, _ := payments.NewSandboxProvider([]byte("sandbox-qa-webhook-secret-minimum-32-chars-2026"), "sandbox-qa-key-1", 5*time.Minute)
+	paySvc := payments.NewServiceWithProvider(db, prov)
+	mfSvc := merchantfinance.NewService(db, "qa")
+
+	qb, _ := json.Marshal(map[string]any{"fulfillment_type": "delivery", "address_id": addrID, "items": []map[string]any{{"product_id": prodID, "quantity": 1}}})
+	rq := httptest.NewRequest(http.MethodPost, "/api/v1/businesses/"+bizID+"/orders/quote", bytes.NewReader(qb))
+	rq.SetPathValue("id", bizID)
+	rcq := httptest.NewRecorder()
+	opsSvc.CreateCheckoutQuote(rcq, rq, qaCust)
+	if rcq.Code != 201 {
+		t.Fatalf("quote failed: %d %s", rcq.Code, rcq.Body.String())
+	}
+	var qResp struct{ Data struct{ QuoteID string `json:"quote_id"` } `json:"data"` }
+	_ = json.Unmarshal(rcq.Body.Bytes(), &qResp)
+
+	ob, _ := json.Marshal(map[string]any{"order_type": "food_delivery", "fulfillment_type": "delivery", "checkout_quote_id": qResp.Data.QuoteID, "payment_method": "upi"})
+	ro := httptest.NewRequest(http.MethodPost, "/api/v1/businesses/"+bizID+"/orders", bytes.NewReader(ob))
+	ro.SetPathValue("id", bizID)
+	ro.Header.Set("Idempotency-Key", uuid.NewString())
+	rco := httptest.NewRecorder()
+	opsSvc.CreateOrder(rco, ro, qaCust)
+	var oResp struct{ Data struct{ ID string `json:"id"` } `json:"data"` }
+	_ = json.Unmarshal(rco.Body.Bytes(), &oResp)
+	ordID := oResp.Data.ID
+
+	ri := httptest.NewRequest(http.MethodPost, "/api/v1/orders/"+ordID+"/payment-intent", nil)
+	ri.SetPathValue("id", ordID)
+	ri.Header.Set("Idempotency-Key", uuid.NewString())
+	paySvc.CreateIntent(httptest.NewRecorder(), ri, qaCust)
+	rs := httptest.NewRequest(http.MethodPost, "/api/v1/orders/"+ordID+"/payment-sessions", nil)
+	rs.SetPathValue("id", ordID)
+	rs.Header.Set("Idempotency-Key", uuid.NewString())
+	paySvc.CreateSandboxSession(httptest.NewRecorder(), rs, qaCust)
+	rsim := httptest.NewRequest(http.MethodPost, "/api/v1/orders/"+ordID+"/sandbox-payment-outcomes", bytes.NewReader([]byte(`{"status":"succeeded"}`)))
+	rsim.SetPathValue("id", ordID)
+	paySvc.SimulatePaymentOutcome(httptest.NewRecorder(), rsim, qaCust)
+	_, _ = db.Exec(`UPDATE customer_orders SET status='delivered' WHERE id=$1::uuid`, ordID)
+
+	racc := httptest.NewRequest(http.MethodPost, "/api/v1/admin/merchant-payables/orders/"+ordID+"/accrue", nil)
+	racc.SetPathValue("orderId", ordID)
+	mfSvc.Accrue(httptest.NewRecorder(), racc, rootID)
+	var payableID string
+	if err := db.Get(&payableID, `SELECT id::text FROM merchant_payable_snapshots WHERE order_id=$1::uuid`, ordID); err != nil {
+		t.Fatal(err)
+	}
+	poolBody, _ := json.Marshal(map[string]any{"order_id": ordID, "amount_minor": 18000, "funding_reference": "QA-062-POOL-" + ordID[:8], "reason": "QA 062 funding pool"})
+	mfSvc.CreateQAFundingPool(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/v1/admin/merchant-settlements/qa-funding-pools", bytes.NewReader(poolBody)), rootID, "qa")
+
+	// 1. Create initial draft batch (17100p) and cancel it
+	today := time.Now().UTC().Format("2006-01-02")
+	cs1, _ := json.Marshal(map[string]any{"payable_ids": []string{payableID}, "period_start": today, "period_end": today, "idempotency_key": uuid.NewString()})
+	rc1 := httptest.NewRecorder()
+	mfSvc.CreateSettlement(rc1, httptest.NewRequest(http.MethodPost, "/api/v1/admin/merchant-settlements", bytes.NewReader(cs1)), rootID)
+	if rc1.Code != 201 {
+		t.Fatalf("draft CreateSettlement failed: %d %s", rc1.Code, rc1.Body.String())
+	}
+	var b1 struct{ Data struct{ ID string `json:"id"` } `json:"data"` }
+	_ = json.Unmarshal(rc1.Body.Bytes(), &b1)
+	if _, err := db.Exec(`UPDATE merchant_settlement_batches SET status='cancelled' WHERE id=$1::uuid`, b1.Data.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify historical batch item is preserved & active allocation is released
+	var histItems, activeAlloc int
+	_ = db.Get(&histItems, `SELECT count(*) FROM merchant_settlement_batch_items WHERE batch_id=$1::uuid`, b1.Data.ID)
+	_ = db.Get(&activeAlloc, `SELECT count(*) FROM merchant_settlement_active_allocations WHERE payable_id=$1::uuid`, payableID)
+	if histItems != 1 || activeAlloc != 0 {
+		t.Fatalf("expected histItems=1, activeAlloc=0 after cancel, got %d, %d", histItems, activeAlloc)
+	}
+
+	// 2. Apply approved -248p adjustment -> 16852p
+	adjBody, _ := json.Marshal(map[string]any{"payable_id": payableID, "adjustment_type": "debit", "amount_minor": 248, "reason_code": "contract_correction", "reason": "QA 062 commission GST + TCS", "idempotency_key": uuid.NewString()})
+	rca := httptest.NewRecorder()
+	mfSvc.RequestAdjustment(rca, httptest.NewRequest(http.MethodPost, "/api/v1/admin/merchant-payables/"+payableID+"/adjustments", bytes.NewReader(adjBody)), rootID)
+	var aResp struct{ Data struct{ ID string `json:"id"` } `json:"data"` }
+	_ = json.Unmarshal(rca.Body.Bytes(), &aResp)
+	rap := httptest.NewRequest(http.MethodPost, "/api/v1/admin/merchant-payable-adjustments/"+aResp.Data.ID+"/review", bytes.NewReader([]byte(`{"decision":"approve","reason":"QA 062 approve -248p"}`)))
+	rap.SetPathValue("adjustmentId", aResp.Data.ID)
+	rcap := httptest.NewRecorder()
+	mfSvc.ReviewAdjustment(rcap, rap, p2)
+	if rcap.Code != 200 {
+		t.Fatalf("ReviewAdjustment failed: %d %s", rcap.Code, rcap.Body.String())
+	}
+
+	// 3. Concurrent CreateSettlement race: only 1 of 2 goroutines may succeed
+	var wg sync.WaitGroup
+	codes := make([]int, 2)
+	var winnerID string
+	var mu sync.Mutex
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			cs, _ := json.Marshal(map[string]any{"payable_ids": []string{payableID}, "period_start": today, "period_end": today, "idempotency_key": uuid.NewString()})
+			rec := httptest.NewRecorder()
+			mfSvc.CreateSettlement(rec, httptest.NewRequest(http.MethodPost, "/api/v1/admin/merchant-settlements", bytes.NewReader(cs)), rootID)
+			codes[idx] = rec.Code
+			if rec.Code == 201 {
+				var br struct{ Data struct{ ID string `json:"id"` } `json:"data"` }
+				_ = json.Unmarshal(rec.Body.Bytes(), &br)
+				mu.Lock()
+				winnerID = br.Data.ID
+				mu.Unlock()
+			}
+		}(i)
+	}
+	wg.Wait()
+	if !((codes[0] == 201 && codes[1] != 201) || (codes[1] == 201 && codes[0] != 201)) {
+		t.Fatalf("expected exactly one concurrent CreateSettlement winner, got codes=%v", codes)
+	}
+
+	// 4. Complete 4-eye transitions and verify simulated batch cannot be cancelled
+	for _, st := range []struct{ action, actor string }{{"review", p2}, {"approve", p3}, {"simulate", p4}, {"reconcile", p2}} {
+		rt := httptest.NewRequest(http.MethodPost, "/api/v1/admin/merchant-settlements/"+winnerID+"/"+st.action, bytes.NewReader([]byte(`{"reason":"QA 062 4-eye transition"}`)))
+		rt.SetPathValue("batchId", winnerID)
+		rct := httptest.NewRecorder()
+		mfSvc.TransitionSettlement(rct, rt, st.actor, st.action)
+		if rct.Code != 200 {
+			t.Fatalf("Transition(%s) failed: %d %s", st.action, rct.Code, rct.Body.String())
+		}
+	}
+	if _, err := db.Exec(`UPDATE merchant_settlement_batches SET status='cancelled' WHERE id=$1::uuid`, winnerID); err == nil {
+		t.Fatal("expected cancelling reconciled batch to fail at DB trigger level")
 	}
 }
