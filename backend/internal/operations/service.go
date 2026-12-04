@@ -648,8 +648,9 @@ func (s *Service) CreateOrder(w http.ResponseWriter, r *http.Request, userID str
 			}
 		}
 		if req.OrderType == "food_delivery" && paymentMethod == "cash_on_delivery" {
-			totalMinor := foodSubtotalMinor + deliveryFeeMinor + foodTaxMinor
-			if _, err := tx.ExecContext(r.Context(), `INSERT INTO cod_obligations(order_id,customer_user_id,amount_minor,currency,policy_version) VALUES($1,$2,$3,'INR','synthetic-qa-v1') ON CONFLICT (order_id) DO NOTHING`, orderID, userID, totalMinor); err != nil {
+			if _, err := tx.ExecContext(r.Context(), `INSERT INTO cod_obligations(order_id,customer_user_id,amount_minor,currency,policy_version)
+				SELECT id,customer_user_id,round(grand_total*100)::bigint,currency,'synthetic-qa-v1'
+				FROM customer_orders WHERE id=$1 AND customer_user_id=$2 ON CONFLICT (order_id) DO NOTHING`, orderID, userID); err != nil {
 				if strings.Contains(err.Error(), "COD obligation") || strings.Contains(err.Error(), "P0001") {
 					return &checkoutFailure{status: 409, code: "COD_UNAVAILABLE", message: "Cash on Delivery is currently unavailable for this order."}
 				}

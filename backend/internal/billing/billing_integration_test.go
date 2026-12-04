@@ -1,15 +1,18 @@
 package billing
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/minio/minio-go/v7"
 	"grepmind-near/backend/internal/financialledger"
 	"grepmind-near/backend/pkg/database"
 )
@@ -62,6 +65,12 @@ func TestBillingLifecyclePDFCreditNoteAndAuthPostGIS(t *testing.T) {
 	}
 
 	// Create order tax snapshot with both merchant goods line AND Section 9(5) ECO line -> 2 supplier-specific docs
+	var originalProfile string
+	if err := db.QueryRow(`INSERT INTO platform_legal_profiles(legal_name,trade_name,entity_type,registered_address,state_code,status,created_by,approved_by,approved_at,effective_from)
+		VALUES('Abashyaka Demo Earlier','Abashyaka Demo','llp','Demo Earlier Registered Office','21','approved',$1,$2,now(),now()-interval '1 day')
+		RETURNING id::text`, custID, rootID).Scan(&originalProfile); err != nil {
+		t.Fatal(err)
+	}
 	orderID := uuid.NewString()
 	snapID := uuid.NewString()
 	if _, err := db.Exec(`INSERT INTO order_tax_snapshots(
@@ -80,6 +89,13 @@ func TestBillingLifecyclePDFCreditNoteAndAuthPostGIS(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := db.Exec(`UPDATE platform_legal_profiles SET status='superseded',effective_to=clock_timestamp() WHERE id=$1`, originalProfile); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO platform_legal_profiles(legal_name,trade_name,entity_type,registered_address,state_code,status,created_by,approved_by,approved_at)
+		VALUES('Abashyaka Demo Replacement','Abashyaka Demo','llp','Demo Replacement Registered Office','21','approved',$1,$2,now())`, custID, rootID); err != nil {
+		t.Fatal(err)
+	}
 	var docs []BillingDocument
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -93,6 +109,11 @@ func TestBillingLifecyclePDFCreditNoteAndAuthPostGIS(t *testing.T) {
 	if len(docs) != 2 {
 		_ = tx.Rollback()
 		t.Fatalf("expected 2 supplier-specific documents (merchant + platform_eco), got %d", len(docs))
+	}
+	for _, doc := range docs {
+		if doc.IssuerType == "platform_eco" && (doc.SupplierLegalName != "Abashyaka Demo Earlier" || doc.SupplierAddress != "Demo Earlier Registered Office") {
+			t.Fatalf("platform document changed issuer after profile replacement: %+v", doc)
+		}
 	}
 	// Duplicate call must be idempotent (same document IDs and numbers)
 	docsDup, err := IssueDocumentsForOrderTx(ctx, tx, orderID, "merchant", rootID, time.Now().UTC())
@@ -132,6 +153,12 @@ func TestBillingLifecyclePDFCreditNoteAndAuthPostGIS(t *testing.T) {
 		_ = txL.Rollback()
 		t.Fatal("expected CREDIT_LIMIT_EXCEEDED error when exceeding original document amount")
 	}
+	last, err := IssueCreditNoteTx(ctx, txL, docs[0].ID, "cn-remainder-"+orderID, rootID, "Remaining return", docs[0].GrandTotalMinor-cn.GrandTotalMinor, time.Now().UTC())
+	if err != nil || cn.TaxableTotalMinor+last.TaxableTotalMinor != docs[0].TaxableTotalMinor ||
+		cn.CGSTMinor+last.CGSTMinor != docs[0].CGSTMinor || cn.SGSTMinor+last.SGSTMinor != docs[0].SGSTMinor ||
+		cn.IGSTMinor+last.IGSTMinor != docs[0].IGSTMinor || cn.CessMinor+last.CessMinor != docs[0].CessMinor {
+		t.Fatalf("partial and final credit notes do not exhaust original tax components: %v", err)
+	}
 	if err := txL.Commit(); err != nil {
 		t.Fatal(err)
 	}
@@ -139,8 +166,24 @@ func TestBillingLifecyclePDFCreditNoteAndAuthPostGIS(t *testing.T) {
 	// Private PDF generation + cross-customer / cross-merchant authorization denial
 	svc := NewService(db)
 	t.Setenv("BILLING_PRIVATE_STORAGE_DIR", t.TempDir())
-	if _, _, err := svc.GeneratePDFForDocument(ctx, docs[0].ID, rootID); err != nil {
+	minioEndpoint := os.Getenv("MINIO_ENDPOINT")
+	if minioEndpoint != "" {
+		t.Setenv("MINIO_ENDPOINT", "127.0.0.1:0")
+		if _, _, err := svc.GeneratePDFForDocument(ctx, docs[0].ID, rootID); err == nil {
+			t.Fatal("PDF generation succeeded while MinIO was unreachable")
+		}
+		var status string
+		if err := db.Get(&status, "SELECT pdf_status FROM billing_documents WHERE id=$1", docs[0].ID); err != nil || status != "failed" {
+			t.Fatalf("storage failure status=%q: %v", status, err)
+		}
+		t.Setenv("MINIO_ENDPOINT", minioEndpoint)
+	}
+	invoiceKey, invoiceSHA, err := svc.GeneratePDFForDocument(ctx, docs[0].ID, rootID)
+	if err != nil {
 		t.Fatalf("GeneratePDFForDocument failed: %v", err)
+	}
+	if key, sha, err := svc.GeneratePDFForDocument(ctx, docs[0].ID, rootID); err != nil || key != invoiceKey || sha != invoiceSHA || len(sha) != 64 {
+		t.Fatalf("invoice storage replay changed identity: %v", err)
 	}
 
 	recDenyCust := httptest.NewRecorder()
@@ -157,6 +200,59 @@ func TestBillingLifecyclePDFCreditNoteAndAuthPostGIS(t *testing.T) {
 	svc.DownloadDocumentPDF(recOKCust, httptest.NewRequest(http.MethodGet, "/", nil), custID, docs[0].ID, "customer", custID)
 	if recOKCust.Code != http.StatusOK || recOKCust.Header().Get("Content-Type") != "application/pdf" {
 		t.Fatalf("expected 200 application/pdf for owning customer, got %d (%s)", recOKCust.Code, recOKCust.Header().Get("Content-Type"))
+	}
+	noteKey, _, err := svc.GeneratePDFForDocument(ctx, cn.ID, rootID)
+	if err != nil {
+		t.Fatalf("generate private credit-note PDF: %v", err)
+	}
+	notePDF := httptest.NewRecorder()
+	svc.DownloadDocumentPDF(notePDF, httptest.NewRequest(http.MethodGet, "/", nil), custID, cn.ID, "customer", custID)
+	if notePDF.Code != http.StatusOK || !bytes.HasPrefix(notePDF.Body.Bytes(), []byte("%PDF-")) {
+		t.Fatalf("authorized credit-note PDF retrieval returned %d", notePDF.Code)
+	}
+	wrongCustomer := httptest.NewRecorder()
+	svc.DownloadDocumentPDF(wrongCustomer, httptest.NewRequest(http.MethodGet, "/", nil), otherCustID, cn.ID, "customer", otherCustID)
+	if wrongCustomer.Code != http.StatusForbidden {
+		t.Fatalf("cross-customer credit-note PDF access returned %d", wrongCustomer.Code)
+	}
+	if minioEndpoint != "" {
+		client, bucket, configured, err := billingMinIOClient()
+		if err != nil || !configured {
+			t.Fatalf("private MinIO configuration: %v", err)
+		}
+		for _, pdf := range []struct {
+			key     string
+			content []byte
+		}{{invoiceKey, recOKCust.Body.Bytes()}, {noteKey, notePDF.Body.Bytes()}} {
+			info, err := client.StatObject(ctx, bucket, pdf.key, minio.StatObjectOptions{})
+			if err != nil || info.ContentType != "application/pdf" || info.Size != int64(len(pdf.content)) ||
+				!bytes.Contains(pdf.content, []byte("TEST / NOT A TAX INVOICE")) {
+				t.Fatalf("unexpected private PDF metadata or watermark for %s: %v", pdf.key, err)
+			}
+			scheme := "http"
+			if strings.EqualFold(os.Getenv("MINIO_USE_SSL"), "true") {
+				scheme = "https"
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, scheme+"://"+minioEndpoint+"/"+bucket+"/"+pdf.key, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			if res.StatusCode != http.StatusForbidden {
+				t.Fatalf("anonymous MinIO object request returned HTTP %d", res.StatusCode)
+			}
+		}
+		for _, scope := range []string{"merchant", "admin"} {
+			rec := httptest.NewRecorder()
+			svc.DownloadDocumentPDF(rec, httptest.NewRequest(http.MethodGet, "/", nil), rootID, cn.ID, scope, bizID)
+			if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), notePDF.Body.Bytes()) {
+				t.Fatalf("authorized %s credit note download returned HTTP %d", scope, rec.Code)
+			}
+		}
 	}
 
 	// Concurrent invoice numbering test (10 goroutines -> 10 unique numbers)

@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -78,6 +80,41 @@ func handleAuthOrDBErr(w http.ResponseWriter, err error) {
 
 // --- Platform Legal Profiles ---
 
+func (s *Service) GetPublicBusinessProfile(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var profile struct {
+		Version           string `json:"version" db:"version"`
+		LegalName         string `json:"legal_name" db:"legal_name"`
+		TradeName         string `json:"trade_name" db:"trade_name"`
+		RegisteredAddress string `json:"registered_address" db:"registered_address"`
+		Synthetic bool `json:"synthetic" db:"synthetic"`
+		Details publicProfileDetails `json:"public_details" db:"-"`
+		Registrations json.RawMessage `json:"registrations" db:"registrations"`
+	}
+	var details []byte
+	err := s.db.QueryRowxContext(r.Context(), `SELECT p.id::text,legal_name,trade_name,registered_address,is_synthetic_profile,public_details,
+		COALESCE((SELECT jsonb_agg(jsonb_build_object('type',r.registration_type,'number',r.registration_number)
+			ORDER BY r.registration_type,r.registration_number) FROM approved_public_platform_registrations r WHERE r.legal_profile_id=p.id),'[]'::jsonb)
+		FROM platform_legal_profiles p WHERE status='approved' AND effective_from<=now()
+			AND (effective_to IS NULL OR effective_to>now())
+			AND (NOT is_synthetic_profile OR $1)
+		ORDER BY is_synthetic_profile DESC,approved_at DESC NULLS LAST,id LIMIT 1`, publicProfileQA()).Scan(
+		&profile.Version,&profile.LegalName,&profile.TradeName,&profile.RegisteredAddress,&profile.Synthetic,&details,&profile.Registrations)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "BUSINESS_PROFILE_UNAVAILABLE", "An approved business profile is unavailable.")
+		return
+	}
+	if err != nil || json.Unmarshal(details,&profile.Details)!=nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to load business profile.")
+		return
+	}
+	writeJSON(w, http.StatusOK, profile)
+}
+
+func publicProfileQA() bool {
+	env:=strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+	return env=="qa" || env=="test"
+}
 func (s *Service) ListPlatformLegalProfiles(w http.ResponseWriter, r *http.Request, actorID string) {
 	if err := s.authorizeRead(r.Context(), actorID); err != nil {
 		handleAuthOrDBErr(w, err)
@@ -88,7 +125,7 @@ func (s *Service) ListPlatformLegalProfiles(w http.ResponseWriter, r *http.Reque
 		COALESCE(pan,'') AS pan, COALESCE(tan,'') AS tan, COALESCE(cin_or_llpin,'') AS cin_or_llpin,
 		COALESCE(ca_reference,'') AS ca_reference, effective_from, effective_to, status,
 		COALESCE(rejection_reason,'') AS rejection_reason, created_by::text, COALESCE(approved_by::text,'') AS approved_by,
-		approved_at, created_at
+		approved_at, created_at, public_details::text AS public_details_json,is_synthetic_profile
 		FROM platform_legal_profiles ORDER BY created_at DESC LIMIT 50`)
 	if err != nil {
 		writeError(w, 500, "INTERNAL_ERROR", "Failed to load platform legal profiles.")
@@ -115,6 +152,8 @@ func (s *Service) CreatePlatformLegalProfile(w http.ResponseWriter, r *http.Requ
 		TAN               string `json:"tan"`
 		CinOrLlpin        string `json:"cin_or_llpin"`
 		CAReference       string `json:"ca_reference"`
+		Details publicProfileDetails `json:"public_details"`
+		Synthetic bool `json:"synthetic"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeError(w, 400, "INVALID_REQUEST", "Invalid JSON payload.")
@@ -125,14 +164,19 @@ func (s *Service) CreatePlatformLegalProfile(w http.ResponseWriter, r *http.Requ
 		if err := financialledger.AuthorizeTx(r.Context(), tx, actorID, "finance.configure"); err != nil {
 			return err
 		}
+		if in.Synthetic && !publicProfileQA() {
+			return financialledger.ErrUnauthorized
+		}
+		details,err:=in.Details.validatedJSON()
+		if err!=nil { return err }
 		if err := tx.QueryRowxContext(r.Context(), `INSERT INTO platform_legal_profiles(
-			legal_name, trade_name, entity_type, registered_address, state_code, pan, tan, cin_or_llpin, ca_reference, status, created_by
-		) VALUES($1,$2,$3,$4,$5,NULLIF($6,''),NULLIF($7,''),NULLIF($8,''),NULLIF($9,''),'pending_approval',$10)
+			legal_name, trade_name, entity_type, registered_address, state_code, pan, tan, cin_or_llpin, ca_reference, status, created_by,public_details,is_synthetic_profile
+		) VALUES($1,$2,$3,$4,$5,NULLIF($6,''),NULLIF($7,''),NULLIF($8,''),NULLIF($9,''),'pending_approval',$10,$11::jsonb,$12)
 		RETURNING id::text`,
 			strings.TrimSpace(in.LegalName), strings.TrimSpace(in.TradeName), strings.TrimSpace(in.EntityType),
 			strings.TrimSpace(in.RegisteredAddress), strings.TrimSpace(in.StateCode),
 			strings.ToUpper(strings.TrimSpace(in.PAN)), strings.ToUpper(strings.TrimSpace(in.TAN)),
-			strings.TrimSpace(in.CinOrLlpin), strings.TrimSpace(in.CAReference), actorID).Scan(&id); err != nil {
+			strings.TrimSpace(in.CinOrLlpin), strings.TrimSpace(in.CAReference), actorID,string(details),in.Synthetic).Scan(&id); err != nil {
 			return err
 		}
 		return recordAuditTx(r.Context(), tx, "platform_legal_profile", id, "created", actorID, in.CAReference, map[string]any{"legal_name": in.LegalName})
@@ -162,9 +206,16 @@ func (s *Service) DecidePlatformLegalProfile(w http.ResponseWriter, r *http.Requ
 			return err
 		}
 		var createdBy, status string
-		if err := tx.QueryRowxContext(r.Context(), `SELECT created_by::text, status FROM platform_legal_profiles WHERE id=$1 FOR UPDATE`, profileID).Scan(&createdBy, &status); err != nil {
+		var synthetic bool
+		if in.Decision == "approved" {
+			if _, err := tx.ExecContext(r.Context(), `SELECT pg_advisory_xact_lock(hashtext('platform_legal_profile_approval'))`); err != nil {
+				return err
+			}
+		}
+		if err := tx.QueryRowxContext(r.Context(), `SELECT created_by::text, status,is_synthetic_profile FROM platform_legal_profiles WHERE id=$1 FOR UPDATE`, profileID).Scan(&createdBy, &status,&synthetic); err != nil {
 			return err
 		}
+		if synthetic && !publicProfileQA() { return financialledger.ErrUnauthorized }
 		if createdBy == actorID {
 			return errors.New("SELF_APPROVAL_FORBIDDEN: creator cannot approve or reject their own platform legal profile")
 		}
@@ -172,10 +223,16 @@ func (s *Service) DecidePlatformLegalProfile(w http.ResponseWriter, r *http.Requ
 			return errors.New("INVALID_STATE: profile is not pending approval")
 		}
 		if in.Decision == "approved" {
-			if _, err := tx.ExecContext(r.Context(), `UPDATE platform_legal_profiles SET status='superseded', effective_to=now(), updated_at=now() WHERE status='approved' AND id<>$1`, profileID); err != nil {
+			var effectiveAt time.Time
+			if err := tx.GetContext(r.Context(), &effectiveAt, "SELECT clock_timestamp()"); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(r.Context(), `UPDATE platform_legal_profiles SET status='approved', approved_by=$2, approved_at=now(), updated_at=now() WHERE id=$1`, profileID, actorID); err != nil {
+			if _, err := tx.ExecContext(r.Context(), `UPDATE platform_legal_profiles
+				SET status='superseded', effective_to=$2, updated_at=$2 WHERE status='approved' AND id<>$1 AND is_synthetic_profile=$3`, profileID, effectiveAt,synthetic); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(r.Context(), `UPDATE platform_legal_profiles
+				SET status='approved', approved_by=$2, approved_at=$3, effective_from=$3, updated_at=$3 WHERE id=$1`, profileID, actorID, effectiveAt); err != nil {
 				return err
 			}
 		} else {

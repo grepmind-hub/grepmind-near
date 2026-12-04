@@ -154,6 +154,7 @@ func main() {
 	}()
 	dispatchCtx, stopDispatch := context.WithCancel(context.Background())
 	dispatchSvc.Start(dispatchCtx)
+	go merchantfinance.RunAccountingWorker(dispatchCtx, db, cfg.Env)
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
@@ -240,6 +241,7 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	merchantFinanceSvc := merchantfinance.NewService(authSvc.DB(), config.Load().Env)
 	financeAccessSvc := financialaccess.NewService(authSvc.DB(), config.Load().Env)
 	complianceSvc := financecompliance.NewService(authSvc.DB())
+	mux.HandleFunc("GET /api/v1/platform/business-profile", complianceSvc.GetPublicBusinessProfile)
 	billingSvc := billing.NewService(authSvc.DB())
 	stage3Svc := stage3ops.NewService(authSvc.DB())
 	var payoutProvider payouts.PayoutProvider
@@ -839,7 +841,7 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("POST /api/v1/admin/finance/settlements", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		merchantFinanceSvc.CreateSettlement(w, r, uid)
 	}))
-	for _, action := range []string{"review", "approve", "simulate", "reconcile"} {
+	for _, action := range []string{"review", "approve", "simulate", "reconcile", "cancel", "request-funding-release", "approve-funding-release"} {
 		transition := action
 		mux.HandleFunc("POST /api/v1/admin/finance/settlements/{batchId}/"+transition, requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 			merchantFinanceSvc.TransitionSettlement(w, r, uid, transition)
@@ -1019,6 +1021,14 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("GET /api/v1/admin/finance/ca-reports/export.csv", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		stage3Svc.ExportCAReportCSV(w, r, uid)
 	}))
+	mux.HandleFunc("GET /api/v1/admin/finance/ca-reports/rows", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		stage3Svc.GetCAReportRows(w, r, uid)
+	}))
+	for _, format := range []string{"rows", "csv", "xlsx"} {
+		mux.HandleFunc("GET /api/v1/merchant/businesses/{businessId}/finance/reports/"+format, requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+			stage3Svc.MerchantCAReport(w, r, uid, r.PathValue("businessId"), format)
+		}))
+	}
 	mux.HandleFunc("GET /api/v1/admin/finance/ca-reports/export.xlsx", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		stage3Svc.ExportCAReportXLSX(w, r, uid)
 	}))
@@ -1066,6 +1076,12 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 		}
 		writeJSON(w, 201, map[string]string{"transfer_id": transferID, "status": "ready"})
 	}))
+	mux.HandleFunc("GET /api/v1/admin/finance/rider-treasury", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		payoutSvc.ListTreasury(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/finance/rider-treasury/{action}", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		payoutSvc.TreasuryAction(w, r, uid, r.PathValue("action"))
+	}))
 	mux.HandleFunc("POST /api/v1/admin/finance/riders/{riderId}/settlement-batches", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		var req payouts.CreateRiderSettlementRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
@@ -1086,6 +1102,10 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		if err := payoutSvc.ApproveRiderSettlementBatch(r.Context(), r.PathValue("batchId"), uid, in.Reason); err != nil {
+			if errors.Is(err, payouts.ErrInsufficientTreasuryFunding) {
+				writeError(w, http.StatusConflict, "INSUFFICIENT_TREASURY_FUNDING", "Verified synthetic treasury funds are insufficient.")
+				return
+			}
 			if errors.Is(err, financialledger.ErrUnauthorized) {
 				writeError(w, 403, "FORBIDDEN", err.Error())
 				return

@@ -50,6 +50,10 @@ type apiError struct {
 func (e *apiError) Error() string                         { return e.message }
 func financeError(status int, code, message string) error { return &apiError{status, code, message} }
 func writeError(w http.ResponseWriter, err error) {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.ConstraintName == "merchant_verified_refund_accounting_required" {
+		err = financeError(http.StatusConflict, "REFUND_ACCOUNTING_REQUIRED", "Complete accounting for the verified refund before merchant settlement.")
+	}
 	var e *apiError
 	if errors.As(err, &e) {
 		w.Header().Set("Content-Type", "application/json")
@@ -126,30 +130,42 @@ const insertPayableSnapshotQueryBase = `INSERT INTO merchant_payable_snapshots(o
 const insertPayableSnapshotQuery = `INSERT INTO merchant_payable_snapshots(
 	order_id,business_id,policy_id,policy_version,currency,customer_gross_minor,partner_gross_minor,commission_basis_minor,commission_minor,net_payable_minor,
 	source_event_id,source_event,payment_source,snapshot_hash,financial_journal_id,created_by,
-	product_gst_collected_minor,commission_gst_minor,gst_tcs_minor,income_tax_tds_minor,merchant_discount_minor,platform_discount_minor,credit_note_adjustment_minor
+	product_gst_collected_minor,commission_gst_minor,gst_tcs_minor,income_tax_tds_minor,merchant_discount_minor,platform_discount_minor,credit_note_adjustment_minor,
+	authorized_deductions_minor,calculation_version
 ) VALUES(
 	$1,$2,$3,$4,'INR',$5,$6,$6,$7,$8,
 	'delivered_payment_verified','delivered_payment_verified',$9,$10,$11,$12,
 	COALESCE((SELECT SUM(l.cgst_minor+l.sgst_minor+l.igst_minor+l.cess_minor) FROM order_line_tax_components l JOIN order_tax_snapshots s ON s.id=l.order_snapshot_id WHERE s.order_id=$1::uuid AND l.liability_owner='merchant'), 0),
-	($7::bigint * 1800 + 5000) / 10000,
-	COALESCE((SELECT SUM(total_tcs_minor) FROM gst_tcs_entries WHERE order_id=$1::uuid AND entry_type='deduction'), 0),
-	COALESCE((SELECT SUM(tds_amount_minor) FROM income_tax_tds_entries WHERE business_id=$2::uuid AND created_at >= now()-interval '1 day'), 0),
+	$13::bigint,
+	COALESCE((SELECT SUM(CASE WHEN entry_type='deduction' THEN total_tcs_minor ELSE -total_tcs_minor END)
+		FROM gst_tcs_entries WHERE order_id=$1::uuid AND business_id=$2::uuid
+		AND is_synthetic_qa=EXISTS(SELECT 1 FROM order_tax_snapshots WHERE order_id=$1::uuid AND is_synthetic_qa)), 0),
+	COALESCE((SELECT SUM(CASE WHEN entry_type='deduction' THEN tds_amount_minor ELSE -tds_amount_minor END)
+		FROM income_tax_tds_entries WHERE order_id=$1::uuid AND business_id=$2::uuid
+		AND is_synthetic_qa=EXISTS(SELECT 1 FROM order_tax_snapshots WHERE order_id=$1::uuid AND is_synthetic_qa)), 0),
 	COALESCE((SELECT merchant_discount_minor FROM order_tax_snapshots WHERE order_id=$1::uuid LIMIT 1), 0),
 	COALESCE((SELECT platform_discount_minor FROM order_tax_snapshots WHERE order_id=$1::uuid LIMIT 1), 0),
-	COALESCE((SELECT SUM(grand_total_minor) FROM billing_documents WHERE order_id=$1::uuid AND document_type='credit_note' AND status='issued'), 0)
+	COALESCE((SELECT SUM(grand_total_minor) FROM billing_documents WHERE order_id=$1::uuid AND document_type='credit_note' AND status='issued'), 0),
+	$14::bigint,$15::integer
 ) RETURNING id::text`
 
-func insertPayableSnapshot(ctx context.Context, tx *sqlx.Tx, orderID, business, policyID string, version int, customerGross, partnerGross, commission, net int64, paymentSource string, hash []byte, journalID, actor string) (string, error) {
+func insertPayableSnapshot(ctx context.Context, tx *sqlx.Tx, orderID, business, policyID string, version int, customerGross, partnerGross, commission, net int64, paymentSource string, hash []byte, journalID, actor string, commissionGST int64, recognizeStatutory bool) (string, error) {
 	var hasStatutory bool
 	if err := tx.GetContext(ctx, &hasStatutory, `SELECT to_regclass('public.order_line_tax_components') IS NOT NULL AND to_regclass('public.gst_tcs_entries') IS NOT NULL AND to_regclass('public.income_tax_tds_entries') IS NOT NULL AND to_regclass('public.billing_documents') IS NOT NULL`); err != nil {
 		return "", err
 	}
 	query := insertPayableSnapshotQueryBase
+	args := []any{orderID, business, policyID, version, customerGross, partnerGross, commission, net, paymentSource, hash, journalID, actor}
 	if hasStatutory {
 		query = insertPayableSnapshotQuery
+		calculationVersion := 1
+		if recognizeStatutory {
+			calculationVersion = 2
+		}
+		args = append(args, commissionGST, partnerGross-commission-net, calculationVersion)
 	}
 	var payableID string
-	err := tx.QueryRowxContext(ctx, query, orderID, business, policyID, version, customerGross, partnerGross, commission, net, paymentSource, hash, journalID, actor).Scan(&payableID)
+	err := tx.QueryRowxContext(ctx, query, args...).Scan(&payableID)
 	return payableID, err
 }
 
@@ -386,6 +402,15 @@ func (s *Service) Accrue(w http.ResponseWriter, r *http.Request, actor string) {
 		if !testing.Testing() && strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "qa") && !bizSynthetic {
 			return financeError(403, "SYNTHETIC_ISOLATION_REQUIRED", "Merchant payable simulation in QA is restricted to synthetic QA businesses.")
 		}
+		// Return the immutable result before re-resolving effective policies.
+		var postedPayable string
+		if err := tx.GetContext(r.Context(), &postedPayable, `SELECT id::text FROM merchant_payable_snapshots
+			WHERE order_id=$1 AND source_event='delivered_payment_verified'`, orderID); err == nil {
+			result = map[string]any{"id": postedPayable, "order_id": orderID, "status": "accrued", "idempotent_replay": true}
+			return nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 		// Older orders may legitimately have a NULL payment_method. Treat one as
 		// sandbox UPI only when authoritative payment records prove a verified
 		// sandbox capture; never rewrite the immutable historical order row.
@@ -447,73 +472,147 @@ func (s *Service) Accrue(w http.ResponseWriter, r *http.Request, actor string) {
 		} else {
 			return financeError(409, "PAYMENT_SOURCE_UNSUPPORTED", "This order has no supported verified payment source.")
 		}
-		policyID, version, commissionType, _, rate, _, err := selectPolicy(r.Context(), tx, business, vertical, created)
-		if err != nil {
+		var policyID, commissionType string
+		var version int
+		var rate int64
+		var cp *stage3ops.ResolvedCommercialPolicy
+		var termsAvailable bool
+		if err := tx.GetContext(r.Context(), &termsAvailable, `SELECT to_regclass('public.checkout_commercial_terms') IS NOT NULL`); err != nil {
 			return err
 		}
-		// Load the selected policy's correct numeric input while holding its version stable.
-		var bps, fixed sql.NullInt64
-		if err := tx.QueryRowxContext(r.Context(), `SELECT percentage_bps,fixed_minor FROM merchant_commission_policies WHERE id=$1 AND status='approved' FOR SHARE`, policyID).Scan(&bps, &fixed); err != nil {
-			return err
+		var pinned bool
+		if bizSynthetic && termsAvailable {
+			var commercial stage3ops.ResolvedCommercialPolicy
+			err = tx.QueryRowxContext(r.Context(), `SELECT COALESCE(c.commission_policy_id::text,''),COALESCE(c.commission_policy_version,0),
+				COALESCE(c.commission_type,''),COALESCE(c.commission_rate,0),COALESCE(c.commercial_commission_policy_id::text,''),
+				COALESCE(c.commercial_rate_bps,0),COALESCE(c.commercial_flat_minor,0),COALESCE(c.commission_gst_bps,0)
+				FROM order_tax_snapshots o JOIN checkout_tax_snapshots q ON q.id=o.quote_snapshot_id
+				JOIN checkout_commercial_terms c ON c.checkout_tax_snapshot_id=q.id
+				WHERE o.order_id=$1 AND o.seller_business_id=$2 AND q.seller_business_id=$2
+				  AND o.customer_user_id=q.customer_user_id AND o.currency=q.currency AND o.is_synthetic_qa AND q.is_synthetic_qa`,
+				orderID, business).Scan(&policyID, &version, &commissionType, &rate, &commercial.ID,
+				&commercial.RateBps, &commercial.FlatAmountMinor, &commercial.GSTRateBps)
+			if err == nil {
+				pinned = true
+				if policyID == "" {
+					return financeError(409, "COMMISSION_POLICY_MISSING", "No applicable commission policy was approved at checkout.")
+				}
+				if commercial.ID != "" {
+					cp = &commercial
+				}
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
 		}
-		if commissionType == "percentage_bps" {
-			rate = bps.Int64
-		} else {
-			rate = fixed.Int64
+		if !pinned {
+			// Existing orders remain eligible for the manual version 1 workflow.
+			// Never infer version 2 commercial or withholding terms retroactively.
+			var fixed int64
+			policyID, version, commissionType, _, rate, fixed, err = selectPolicy(r.Context(), tx, business, vertical, created)
+			if err != nil {
+				return err
+			}
+			if commissionType == "fixed_minor" {
+				rate = fixed
+			}
 		}
 		commission, err := commissionAmount(partnerGross, commissionType, rate)
 		if err != nil {
 			return err
 		}
-		if cp, cpErr := stage3ops.ResolveCommercialPolicyTx(r.Context(), tx, "commission_merchant_override", vertical, business, created); cpErr == nil && cp != nil {
-			commission = (partnerGross*int64(cp.RateBps)+5000)/10000 + cp.FlatAmountMinor
-		} else if cpCat, cpCatErr := stage3ops.ResolveCommercialPolicyTx(r.Context(), tx, "commission_category", vertical, business, created); cpCatErr == nil && cpCat != nil {
-			commission = (partnerGross*int64(cpCat.RateBps)+5000)/10000 + cpCat.FlatAmountMinor
+		var commissionGST, tcs, tds int64
+		if cp != nil {
+			percentage, err := commissionAmount(partnerGross, "percentage_bps", cp.RateBps)
+			if err != nil {
+				return err
+			}
+			if cp.FlatAmountMinor > partnerGross-percentage {
+				return financeError(409, "COMMISSION_EXCEEDS_PAYABLE", "Commercial commission exceeds the partner supply amount.")
+			}
+			commission = percentage + cp.FlatAmountMinor
+		}
+		var recognizeStatutory bool
+		if bizSynthetic && cp != nil {
+			if err := tx.GetContext(r.Context(), &recognizeStatutory, `SELECT EXISTS(
+				SELECT 1 FROM order_tax_snapshots WHERE order_id=$1 AND seller_business_id=$2 AND is_synthetic_qa)`, orderID, business); err != nil {
+				return err
+			}
+		}
+		if recognizeStatutory {
+			commissionGST, err = commissionAmount(commission, "percentage_bps", cp.GSTRateBps)
+			if err != nil {
+				return err
+			}
+			if err := tx.QueryRowxContext(r.Context(), `SELECT
+				COALESCE((SELECT SUM(CASE WHEN entry_type='deduction' THEN total_tcs_minor ELSE -total_tcs_minor END)
+					FROM gst_tcs_entries WHERE order_id=$1 AND business_id=$2 AND is_synthetic_qa),0),
+				COALESCE((SELECT SUM(CASE WHEN entry_type='deduction' THEN tds_amount_minor ELSE -tds_amount_minor END)
+					FROM income_tax_tds_entries WHERE order_id=$1 AND business_id=$2 AND is_synthetic_qa),0)`,
+				orderID, business).Scan(&tcs, &tds); err != nil {
+				return err
+			}
 		}
 		net := partnerGross - commission
+		for _, deduction := range []int64{commissionGST, tcs, tds} {
+			if deduction < 0 || deduction > net {
+				return financeError(409, "PAYABLE_INVALID", "Statutory deductions exceed the available payable.")
+			}
+			net -= deduction
+		}
 		paymentSource := "sandbox_upi_capture"
 		if paymentMethod == "cash_on_delivery" {
 			paymentSource = "synthetic_cod_collection"
 		}
 		fingerprintInput := map[string]any{"order_id": orderID, "business_id": business, "customer_gross_minor": customerGross, "partner_gross_minor": partnerGross, "commission_basis_minor": partnerGross, "commission_minor": commission, "net_payable_minor": net, "policy_id": policyID, "policy_version": version, "payment_source": paymentSource, "currency": "INR", "calculation_version": 1}
+		if recognizeStatutory {
+			fingerprintInput["calculation_version"] = 2
+			fingerprintInput["commercial_policy_id"] = cp.ID
+			fingerprintInput["commission_gst_minor"] = commissionGST
+			fingerprintInput["gst_tcs_minor"] = tcs
+			fingerprintInput["income_tax_tds_minor"] = tds
+		}
 		hash, err := fingerprint(fingerprintInput)
 		if err != nil {
 			return err
 		}
-		var existing string
-		var savedHash []byte
-		err = tx.QueryRowxContext(r.Context(), `SELECT id::text,snapshot_hash FROM merchant_payable_snapshots WHERE order_id=$1 AND source_event='delivered_payment_verified' FOR UPDATE`, orderID).Scan(&existing, &savedHash)
-		if err == nil {
-			if !strings.EqualFold(hex.EncodeToString(savedHash), hex.EncodeToString(hash)) {
-				return financeError(409, "PAYABLE_SNAPSHOT_CONFLICT", "A payable already exists with a different immutable calculation.")
-			}
-			result = map[string]any{"id": existing, "order_id": orderID, "status": "accrued", "idempotent_replay": true}
-			return nil
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		var costID, payableID, commissionID string
+		var costID, payableID string
 		if err := tx.QueryRowxContext(r.Context(), `SELECT id::text FROM financial_accounts WHERE account_code='merchant_fulfillment_cost' AND currency='INR' AND is_enabled`).Scan(&costID); err != nil {
 			return err
 		}
 		if err := tx.QueryRowxContext(r.Context(), `SELECT id::text FROM financial_accounts WHERE account_code='merchant_payable_liability' AND currency='INR' AND is_enabled`).Scan(&payableID); err != nil {
 			return err
 		}
-		if err := tx.QueryRowxContext(r.Context(), `SELECT id::text FROM financial_accounts WHERE account_code='platform_commission_clearing' AND currency='INR' AND is_enabled`).Scan(&commissionID); err != nil {
-			return err
-		}
 		lines := []financialledger.Line{{AccountID: costID, Side: "debit", Amount: partnerGross, Memo: "Partner supply entitlement; contract classification pending"}}
 		if net > 0 {
 			lines = append(lines, financialledger.Line{AccountID: payableID, Side: "credit", Amount: net, Memo: "Merchant payable snapshot"})
 		}
-		if commission > 0 {
-			lines = append(lines, financialledger.Line{AccountID: commissionID, Side: "credit", Amount: commission, Memo: "Commission clearing; revenue classification pending"})
+		commissionAccount := "platform_commission_clearing"
+		if recognizeStatutory {
+			commissionAccount = "platform_commission_revenue"
+		}
+		for _, credit := range []struct {
+			account string
+			amount  int64
+		}{
+			{commissionAccount, commission},
+			{"platform_output_gst_liability", commissionGST},
+			{"gst_tcs_payable_liability", tcs},
+			{"income_tax_tds_payable_liability", tds},
+		} {
+			if credit.amount == 0 {
+				continue
+			}
+			var id string
+			if err := tx.GetContext(r.Context(), &id, `SELECT id::text FROM financial_accounts WHERE account_code=$1 AND currency='INR' AND is_enabled`, credit.account); err != nil {
+				return err
+			}
+			lines = append(lines, financialledger.Line{AccountID: id, Side: "credit", Amount: credit.amount})
 		}
 		journal, err := financialledger.PostJournalTx(r.Context(), tx, financialledger.PostInput{Currency: "INR", SourceType: "merchant_payable_accrual", SourceID: orderID, SourceEvent: "delivered_payment_verified", IdempotencyKey: "merchant-payable:" + orderID, Description: "Merchant payable accrual snapshot", ActorUserID: actor, Reason: "Accrue an eligible delivered order using its approved policy snapshot", Lines: lines})
 		if err != nil {
 			return err
 		}
-		payableIDOut, err := insertPayableSnapshot(r.Context(), tx, orderID, business, policyID, version, customerGross, partnerGross, commission, net, paymentSource, hash, journal.ID, actor)
+		payableIDOut, err := insertPayableSnapshot(r.Context(), tx, orderID, business, policyID, version, customerGross, partnerGross, commission, net, paymentSource, hash, journal.ID, actor, commissionGST, recognizeStatutory)
 		if err != nil {
 			return err
 		}
@@ -556,8 +655,18 @@ func (s *Service) ListPayables(w http.ResponseWriter, r *http.Request, actor str
 		if err := financialledger.AuthorizeReadTx(r.Context(), tx, actor); err != nil {
 			return financeError(403, "FORBIDDEN", "Active Platform Admin access is required.")
 		}
+		var supported bool
+		if err := tx.GetContext(r.Context(), &supported, "SELECT to_regprocedure('public.qa_refund_adjusted_payable(uuid)') IS NOT NULL"); err != nil {
+			return err
+		}
+		corrected := "NULL::bigint"
+		if supported {
+			corrected = "public.qa_refund_adjusted_payable(p.id)"
+		}
 		var err error
-		rows, err = queryMaps(r.Context(), tx, `SELECT p.id::text,p.order_id::text,o.reference_code,p.business_id::text,b.name merchant_name,p.policy_id::text,p.policy_version,p.currency,p.customer_gross_minor,p.partner_gross_minor,p.commission_minor,p.net_payable_minor,p.payment_source,p.funding_state,p.financial_journal_id::text,p.created_at::text,COALESCE((SELECT sum(CASE WHEN a.adjustment_type='credit' THEN a.amount_minor ELSE -a.amount_minor END) FROM merchant_payable_adjustments a WHERE a.payable_id=p.id AND a.status='approved'),0) adjustment_minor,CASE WHEN EXISTS(SELECT 1 FROM merchant_settlement_batch_items bi JOIN merchant_settlement_batches sb ON sb.id=bi.batch_id WHERE bi.payable_id=p.id AND sb.status IN ('approved','simulated','reconciled')) THEN 'allocated' ELSE 'unallocated' END allocation_state FROM merchant_payable_snapshots p JOIN customer_orders o ON o.id=p.order_id JOIN businesses b ON b.id=p.business_id WHERE ($1='' OR p.business_id::text=$1) AND ($2='' OR p.currency=$2) ORDER BY p.created_at DESC LIMIT $3`, r.URL.Query().Get("business_id"), r.URL.Query().Get("currency"), limit)
+		rows, err = queryMaps(r.Context(), tx, `SELECT p.id::text,p.order_id::text,o.reference_code,p.business_id::text,b.name merchant_name,p.policy_id::text,p.policy_version,p.currency,p.customer_gross_minor,p.partner_gross_minor,p.commission_minor,p.net_payable_minor,p.payment_source,p.funding_state,p.financial_journal_id::text,p.created_at::text,COALESCE((SELECT sum(CASE WHEN a.adjustment_type='credit' THEN a.amount_minor ELSE -a.amount_minor END) FROM merchant_payable_adjustments a WHERE a.payable_id=p.id AND a.status='approved'),0) adjustment_minor,
+			`+corrected+` AS refund_adjusted_payable_minor,
+			CASE WHEN EXISTS(SELECT 1 FROM merchant_settlement_batch_items bi JOIN merchant_settlement_batches sb ON sb.id=bi.batch_id WHERE bi.payable_id=p.id AND sb.status<>'cancelled') THEN 'allocated' ELSE 'unallocated' END allocation_state FROM merchant_payable_snapshots p JOIN customer_orders o ON o.id=p.order_id JOIN businesses b ON b.id=p.business_id WHERE ($1='' OR p.business_id::text=$1) AND ($2='' OR p.currency=$2) ORDER BY p.created_at DESC LIMIT $3`, r.URL.Query().Get("business_id"), r.URL.Query().Get("currency"), limit)
 		return err
 	})
 	if err != nil {
@@ -758,6 +867,17 @@ type createBatchInput struct {
 	IdempotencyKey string   `json:"idempotency_key"`
 }
 
+func reservedFundingRelation(ctx context.Context, tx *sqlx.Tx) (string, error) {
+	var supported bool
+	if err := tx.GetContext(ctx, &supported, "SELECT to_regclass('public.merchant_settlement_reserved_funding') IS NOT NULL"); err != nil {
+		return "", err
+	}
+	if supported {
+		return "public.merchant_settlement_reserved_funding", nil
+	}
+	return "public.merchant_settlement_funding_allocations", nil
+}
+
 func (s *Service) CreateSettlement(w http.ResponseWriter, r *http.Request, actor string) {
 	if !s.qaEnvironment {
 		writeError(w, financeError(404, "NOT_FOUND", "Merchant finance simulation is available only in isolated QA."))
@@ -797,9 +917,18 @@ func (s *Service) CreateSettlement(w http.ResponseWriter, r *http.Request, actor
 		if !s.featureEnabled(r.Context(), tx) {
 			return financeError(503, "SETTLEMENT_SIMULATION_DISABLED", "Settlement simulation is disabled in this environment.")
 		}
+		reservations, err := reservedFundingRelation(r.Context(), tx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(r.Context(), `SELECT o.id FROM customer_orders o
+			WHERE EXISTS (SELECT 1 FROM merchant_payable_snapshots p WHERE p.order_id=o.id AND p.id=ANY($1::uuid[]))
+			ORDER BY o.id FOR UPDATE`, in.PayableIDs); err != nil {
+			return err
+		}
 		var existing string
 		var saved []byte
-		err := tx.QueryRowxContext(r.Context(), `SELECT id::text,request_fingerprint FROM merchant_settlement_batches WHERE created_by=$1 AND idempotency_key=$2 FOR UPDATE`, actor, key.String()).Scan(&existing, &saved)
+		err = tx.QueryRowxContext(r.Context(), `SELECT id::text,request_fingerprint FROM merchant_settlement_batches WHERE created_by=$1 AND idempotency_key=$2`, actor, key.String()).Scan(&existing, &saved)
 		if err == nil {
 			if !equalHash(saved, fp) {
 				return financeError(409, "IDEMPOTENCY_CONFLICT", "Idempotency key was reused with a different settlement request.")
@@ -813,13 +942,19 @@ func (s *Service) CreateSettlement(w http.ResponseWriter, r *http.Request, actor
 		var business string
 		var total, payableTotal, adjustmentTotal int64
 		var fundingModes = map[string]bool{}
+		itemAmounts := make(map[string]int64, len(in.PayableIDs))
+		var refundAdjustedSupported bool
+		if err := tx.GetContext(r.Context(), &refundAdjustedSupported,
+			"SELECT to_regprocedure('public.qa_refund_adjusted_payable(uuid)') IS NOT NULL"); err != nil {
+			return err
+		}
 		for _, pid := range in.PayableIDs {
 			var b, order, paymentSource string
 			var amount int64
 			var created time.Time
 			var adjustment int64
 			var allocated bool
-			if err := tx.QueryRowxContext(r.Context(), `SELECT p.business_id::text,p.order_id::text,p.net_payable_minor,p.payment_source,p.created_at,COALESCE((SELECT sum(CASE WHEN a.adjustment_type='credit' THEN a.amount_minor ELSE -a.amount_minor END) FROM merchant_payable_adjustments a WHERE a.payable_id=p.id AND a.status='approved'),0),EXISTS(SELECT 1 FROM merchant_settlement_batch_items bi JOIN merchant_settlement_batches sb ON sb.id=bi.batch_id WHERE bi.payable_id=p.id AND sb.status <> 'cancelled') FROM merchant_payable_snapshots p WHERE p.id=$1 FOR UPDATE`, pid).Scan(&b, &order, &amount, &paymentSource, &created, &adjustment, &allocated); errors.Is(err, sql.ErrNoRows) {
+			if err := tx.QueryRowxContext(r.Context(), `SELECT p.business_id::text,p.order_id::text,p.net_payable_minor,p.payment_source,p.created_at,COALESCE((SELECT sum(CASE WHEN a.adjustment_type='credit' THEN a.amount_minor ELSE -a.amount_minor END) FROM merchant_payable_adjustments a WHERE a.payable_id=p.id AND a.status='approved'),0),EXISTS(SELECT 1 FROM merchant_settlement_batch_items bi JOIN merchant_settlement_batches sb ON sb.id=bi.batch_id WHERE bi.payable_id=p.id AND sb.status <> 'cancelled') FROM merchant_payable_snapshots p WHERE p.id=$1`, pid).Scan(&b, &order, &amount, &paymentSource, &created, &adjustment, &allocated); errors.Is(err, sql.ErrNoRows) {
 				return financeError(404, "PAYABLE_NOT_FOUND", "A selected payable was not found.")
 			} else if err != nil {
 				return err
@@ -848,12 +983,26 @@ func (s *Service) CreateSettlement(w http.ResponseWriter, r *http.Request, actor
 			if !ok {
 				return financeError(409, "AMOUNT_OVERFLOW", "Payable adjustment total exceeds the supported range.")
 			}
+			if refundAdjustedSupported {
+				var corrected sql.NullInt64
+				if err := tx.GetContext(r.Context(), &corrected, "SELECT public.qa_refund_adjusted_payable($1)", pid); err != nil {
+					return err
+				}
+				if corrected.Valid {
+					available = corrected.Int64
+					if available <= 0 {
+						return financeError(409, "PAYABLE_NOT_POSITIVE", "A non-positive payable cannot be simulated for settlement.")
+					}
+					adjustment = available - amount
+				}
+			}
 			if available <= 0 {
 				return financeError(409, "PAYABLE_NOT_POSITIVE", "A non-positive payable cannot be simulated for settlement.")
 			}
+			itemAmounts[pid] = available
 			if paymentSource == "sandbox_upi_capture" {
 				var pool bool
-				if err := tx.GetContext(r.Context(), &pool, `SELECT EXISTS(SELECT 1 FROM merchant_settlement_qa_funding_pools q WHERE q.order_id=$1 AND q.amount_minor-(SELECT COALESCE(sum(a.amount_minor),0) FROM merchant_settlement_funding_allocations a WHERE a.funding_type='synthetic_qa_pool' AND a.funding_source_id=q.id)>= $2)`, order, available); err != nil {
+				if err := tx.GetContext(r.Context(), &pool, `SELECT EXISTS(SELECT 1 FROM merchant_settlement_qa_funding_pools q WHERE q.order_id=$1 AND q.amount_minor-(SELECT COALESCE(sum(a.amount_minor),0) FROM `+reservations+` a WHERE a.funding_type='synthetic_qa_pool' AND a.funding_source_id=q.id)>= $2)`, order, available); err != nil {
 					return err
 				}
 				if !pool {
@@ -868,8 +1017,23 @@ func (s *Service) CreateSettlement(w http.ResponseWriter, r *http.Request, actor
 				} else if err != nil {
 					return err
 				}
-				if err := tx.GetContext(r.Context(), &collection, `SELECT EXISTS(SELECT 1 FROM cod_remittances r WHERE r.rider_user_id=$1 AND r.state='verified' AND r.amount_minor-(SELECT COALESCE(sum(a.amount_minor),0) FROM merchant_settlement_funding_allocations a WHERE a.funding_type='verified_cod_remittance' AND a.funding_source_id=r.id)>=$2)`, rider, available); err != nil {
+				attributed, err := hasAttributedCODFunding(r.Context(), tx, rider)
+				if err != nil {
 					return err
+				}
+				if attributed {
+					if len(in.PayableIDs) != 1 {
+						return financeError(409, "COD_SINGLE_ORDER_REQUIRED", "Attributed COD funding requires a single-order settlement.")
+					}
+					parts, err := eligibleCODFunding(r.Context(), tx, order, available)
+					if err != nil {
+						return err
+					}
+					collection = len(parts) != 0
+				} else {
+					if err := tx.GetContext(r.Context(), &collection, `SELECT EXISTS(SELECT 1 FROM cod_remittances r WHERE r.rider_user_id=$1 AND r.state='verified' AND r.amount_minor-(SELECT COALESCE(sum(a.amount_minor),0) FROM `+reservations+` a WHERE a.funding_type='verified_cod_remittance' AND a.funding_source_id=r.id)>=$2)`, rider, available); err != nil {
+						return err
+					}
 				}
 				if !collection {
 					return financeError(409, "COD_REMITTANCE_REQUIRED", "No unallocated finance-verified remittance covers this COD payable.")
@@ -901,11 +1065,7 @@ func (s *Service) CreateSettlement(w http.ResponseWriter, r *http.Request, actor
 			return err
 		}
 		for _, pid := range in.PayableIDs {
-			var amount int64
-			if err := tx.GetContext(r.Context(), &amount, `SELECT p.net_payable_minor+COALESCE((SELECT sum(CASE WHEN a.adjustment_type='credit' THEN a.amount_minor ELSE -a.amount_minor END) FROM merchant_payable_adjustments a WHERE a.payable_id=p.id AND a.status='approved'),0) FROM merchant_payable_snapshots p WHERE p.id=$1`, pid); err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(r.Context(), `INSERT INTO merchant_settlement_batch_items(batch_id,payable_id,business_id,amount_minor,currency) VALUES($1,$2,$3,$4,'INR')`, id, pid, business, amount); err != nil {
+			if _, err := tx.ExecContext(r.Context(), `INSERT INTO merchant_settlement_batch_items(batch_id,payable_id,business_id,amount_minor,currency) VALUES($1,$2,$3,$4,'INR')`, id, pid, business, itemAmounts[pid]); err != nil {
 				return err
 			}
 		}
@@ -933,8 +1093,32 @@ func (s *Service) ListSettlements(w http.ResponseWriter, r *http.Request, actor 
 		if err := financialledger.AuthorizeReadTx(r.Context(), tx, actor); err != nil {
 			return financeError(403, "FORBIDDEN", "Active Platform Admin access is required.")
 		}
+		var releaseSupported bool
+		if err := tx.GetContext(r.Context(), &releaseSupported,
+			"SELECT to_regclass('public.qa_settlement_funding_release_requests') IS NOT NULL"); err != nil {
+			return err
+		}
+		releaseFields := "false AS funding_release_supported,NULL::text AS funding_release_reason,NULL::text AS funding_release_requested_by"
+		if releaseSupported {
+			releaseFields = `(b.funding_mode='synthetic_qa_pool' OR EXISTS (
+				SELECT 1 FROM merchant_settlement_funding_allocations f
+				WHERE f.batch_id=b.id AND to_jsonb(f)->>'cod_collection_id' IS NOT NULL
+			)) AS funding_release_supported,
+				(SELECT q.reason FROM public.qa_settlement_funding_release_requests q WHERE q.batch_id=b.id) AS funding_release_reason,
+				(SELECT q.requested_by::text FROM public.qa_settlement_funding_release_requests q WHERE q.batch_id=b.id) AS funding_release_requested_by`
+		}
 		var e error
-		rows, e = queryMaps(r.Context(), tx, `SELECT b.id::text,b.business_id::text,m.name merchant_name,b.currency,b.period_start::text,b.period_end::text,b.payable_minor,b.adjustment_minor,b.simulated_net_minor,b.funding_mode,b.status,b.created_by::text,b.reviewed_by::text,b.approved_by::text,b.simulated_by::text,b.created_at::text,b.simulated_at::text,'SIMULATED ONLY — NOT A REAL PAYOUT'::text disclosure FROM merchant_settlement_batches b JOIN businesses m ON m.id=b.business_id ORDER BY b.created_at DESC LIMIT 200`)
+		rows, e = queryMaps(r.Context(), tx, `SELECT b.id::text,b.business_id::text,m.name merchant_name,b.currency,b.period_start::text,b.period_end::text,b.payable_minor,b.adjustment_minor,b.simulated_net_minor,b.funding_mode,b.status,b.created_by::text,b.reviewed_by::text,b.approved_by::text,b.simulated_by::text,b.created_at::text,b.simulated_at::text,'SIMULATED ONLY — NOT A REAL PAYOUT'::text disclosure,
+			EXISTS (SELECT 1 FROM merchant_settlement_batch_items i JOIN merchant_payable_snapshots p ON p.id=i.payable_id
+				JOIN payment_refunds r ON r.order_id=p.order_id JOIN payment_provider_events e ON e.refund_id=r.id
+				WHERE i.batch_id=b.id AND r.status<>'succeeded' AND e.event_type='refund.succeeded'
+				  AND e.processing_state='reconciliation_required' AND e.amount_minor=r.amount_minor AND e.currency=r.currency) AS pending_refund_reconciliation,
+			cancellation.reason AS cancellation_reason,cancellation.actor_user_id::text AS cancelled_by,
+			cancellation.created_at::text AS cancelled_at,`+releaseFields+`
+			FROM merchant_settlement_batches b JOIN businesses m ON m.id=b.business_id
+			LEFT JOIN LATERAL (SELECT e.reason,e.actor_user_id,e.created_at FROM merchant_settlement_events e
+				WHERE e.batch_id=b.id AND e.event_type='cancelled' ORDER BY e.created_at DESC,e.id DESC LIMIT 1) cancellation ON true
+			ORDER BY b.created_at DESC LIMIT 200`)
 		return e
 	})
 	if err != nil {
@@ -965,6 +1149,32 @@ func (s *Service) TransitionSettlement(w http.ResponseWriter, r *http.Request, a
 		writeError(w, financeError(400, "VALIDATION_ERROR", "Batch ID must be a UUID."))
 		return
 	}
+	if action == "request-funding-release" || action == "approve-funding-release" {
+		var outcome string
+		if err := s.db.GetContext(r.Context(), &outcome,
+			"SELECT public.qa_release_approved_merchant_funding($1,$2,$3,$4)",
+			id, actor, strings.TrimSpace(in.Reason), action == "approve-funding-release"); err != nil {
+			var dbErr *pgconn.PgError
+			if errors.As(err, &dbErr) {
+				log.Printf("merchant funding release database error: action=%s SQLSTATE=%s constraint=%s", action, dbErr.Code, dbErr.ConstraintName)
+			}
+			writeError(w, err)
+			return
+		}
+		switch outcome {
+		case "requested", "released":
+			writeJSON(w, http.StatusOK, map[string]string{"id": id, "funding_release_status": outcome})
+		case "forbidden", "self_approval":
+			writeError(w, financeError(403, "FUNDING_RELEASE_FORBIDDEN", "Funding release requires finance posting access and independent approval."))
+		case "not_found":
+			writeError(w, financeError(404, "NOT_FOUND", "Settlement batch was not found."))
+		case "disabled":
+			writeError(w, financeError(503, "SETTLEMENT_SIMULATION_DISABLED", "Settlement funding release is disabled."))
+		default:
+			writeError(w, financeError(409, "FUNDING_RELEASE_CONFLICT", "Funding release is unavailable for this batch or requires reconciliation."))
+		}
+		return
+	}
 	err := s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
 		if err := authorize(r.Context(), tx, actor, "finance.post"); err != nil {
 			return err
@@ -977,6 +1187,41 @@ func (s *Service) TransitionSettlement(w http.ResponseWriter, r *http.Request, a
 		if err := tx.QueryRowxContext(r.Context(), `SELECT business_id::text,funding_mode,status,created_by::text,simulated_net_minor FROM merchant_settlement_batches WHERE id=$1 FOR UPDATE`, id).Scan(&business, &mode, &status, &createdBy, &amount); errors.Is(err, sql.ErrNoRows) {
 			return financeError(404, "NOT_FOUND", "Settlement batch was not found.")
 		} else if err != nil {
+			return err
+		}
+		if action == "cancel" {
+			if status == "cancelled" {
+				return nil
+			}
+			if status != "draft" && status != "reviewed" {
+				return financeError(409, "INVALID_STATE", "Only unfunded draft or reviewed settlements can be cancelled.")
+			}
+			if _, err := tx.ExecContext(r.Context(), `SELECT o.id FROM customer_orders o
+				WHERE EXISTS (SELECT 1 FROM merchant_settlement_batch_items i
+					JOIN merchant_payable_snapshots p ON p.id=i.payable_id WHERE i.batch_id=$1 AND p.order_id=o.id)
+				ORDER BY o.id FOR UPDATE`, id); err != nil {
+				return err
+			}
+			var committed bool
+			if err := tx.GetContext(r.Context(), &committed, `SELECT b.financial_journal_id IS NOT NULL OR
+				EXISTS (SELECT 1 FROM merchant_settlement_funding_allocations f WHERE f.batch_id=b.id) OR
+				EXISTS (SELECT 1 FROM payout_transfers p WHERE p.merchant_batch_id=b.id) OR
+				EXISTS (SELECT 1 FROM financial_journals j WHERE j.source_type='merchant_settlement_simulation' AND j.source_id=b.id::text)
+				FROM merchant_settlement_batches b WHERE b.id=$1`, id); err != nil {
+				return err
+			}
+			if committed {
+				return financeError(409, "SETTLEMENT_ALREADY_FUNDED", "A settlement with funding, a journal or a transfer cannot be cancelled here.")
+			}
+			// Migration 062 releases active allocations on the transition.
+			// The original batch items remain immutable.
+			if _, err := tx.ExecContext(r.Context(), "UPDATE merchant_settlement_batches SET status='cancelled' WHERE id=$1", id); err != nil {
+				return err
+			}
+			reason := strings.TrimSpace(in.Reason)
+			_, err := tx.ExecContext(r.Context(), `INSERT INTO merchant_settlement_events(batch_id,actor_user_id,event_type,reason,metadata)
+				VALUES($1,$2,'cancelled',$3,jsonb_build_object('previous_status',$4::text,'amount_minor',$5::bigint))`,
+				id, actor, reason, status, amount)
 			return err
 		}
 		next := ""
@@ -1001,11 +1246,35 @@ func (s *Service) TransitionSettlement(w http.ResponseWriter, r *http.Request, a
 				return financeError(403, "SEPARATION_OF_DUTIES", "Settlement preparation, review, approval and simulation require separate finance principals.")
 			}
 		}
+		if action == "approve" || action == "simulate" {
+			if _, err := tx.ExecContext(r.Context(), `SELECT o.id FROM customer_orders o
+				WHERE EXISTS (SELECT 1 FROM merchant_settlement_batch_items i JOIN merchant_payable_snapshots p ON p.id=i.payable_id
+					WHERE i.batch_id=$1 AND p.order_id=o.id) ORDER BY o.id FOR UPDATE`, id); err != nil {
+				return err
+			}
+		}
 		if action == "approve" {
+			reservations, err := reservedFundingRelation(r.Context(), tx)
+			if err != nil {
+				return err
+			}
 			// Allocate funding while holding the batch and each funding source lock.
 			items, err := queryMaps(r.Context(), tx, `SELECT bi.payable_id::text,bi.amount_minor,p.order_id::text,p.payment_source FROM merchant_settlement_batch_items bi JOIN merchant_payable_snapshots p ON p.id=bi.payable_id WHERE bi.batch_id=$1 ORDER BY bi.payable_id FOR UPDATE OF bi,p`, id)
 			if err != nil {
 				return err
+			}
+			if mode == "verified_cod_remittance" {
+				// Lock COD riders before querying remittance availability so
+				// a waiting approval takes a fresh read snapshot.
+				if _, err := tx.ExecContext(r.Context(), `SELECT u.id FROM users u
+				WHERE EXISTS (
+					SELECT 1 FROM merchant_settlement_batch_items bi
+					JOIN merchant_payable_snapshots p ON p.id=bi.payable_id AND p.payment_source='synthetic_cod_collection'
+					JOIN cod_collections c ON c.order_id=p.order_id
+					WHERE bi.batch_id=$1 AND c.rider_user_id=u.id
+				) ORDER BY u.id FOR UPDATE`, id); err != nil {
+					return err
+				}
 			}
 			for _, item := range items {
 				pid := fmt.Sprint(item["payable_id"])
@@ -1014,12 +1283,20 @@ func (s *Service) TransitionSettlement(w http.ResponseWriter, r *http.Request, a
 				if mode == "synthetic_qa_pool" {
 					var poolID string
 					var poolAmount int64
-					err := tx.QueryRowxContext(r.Context(), `SELECT q.id::text,q.amount_minor-(SELECT COALESCE(sum(a.amount_minor),0) FROM merchant_settlement_funding_allocations a WHERE a.funding_type='synthetic_qa_pool' AND a.funding_source_id=q.id) FROM merchant_settlement_qa_funding_pools q JOIN payment_intents i ON i.order_id=q.order_id JOIN payment_attempts pa ON pa.payment_intent_id=i.id AND pa.status='succeeded' WHERE q.order_id=$1 AND q.business_id=$2 AND q.amount_minor-(SELECT COALESCE(sum(a.amount_minor),0) FROM merchant_settlement_funding_allocations a WHERE a.funding_type='synthetic_qa_pool' AND a.funding_source_id=q.id)>=$3 ORDER BY q.created_at LIMIT 1 FOR UPDATE OF q`, order, business, needed).Scan(&poolID, &poolAmount)
-					if errors.Is(err, sql.ErrNoRows) || poolAmount < needed {
+					err := tx.QueryRowxContext(r.Context(), `SELECT q.id::text,q.amount_minor FROM merchant_settlement_qa_funding_pools q JOIN payment_intents i ON i.order_id=q.order_id JOIN payment_attempts pa ON pa.payment_intent_id=i.id AND pa.status='succeeded' WHERE q.order_id=$1 AND q.business_id=$2 AND q.amount_minor-(SELECT COALESCE(sum(a.amount_minor),0) FROM `+reservations+` a WHERE a.funding_type='synthetic_qa_pool' AND a.funding_source_id=q.id)>=$3 ORDER BY q.created_at,q.id LIMIT 1 FOR UPDATE OF q`, order, business, needed).Scan(&poolID, &poolAmount)
+					if errors.Is(err, sql.ErrNoRows) {
 						return financeError(409, "FUNDS_UNAVAILABLE", "Synthetic QA pool is missing or insufficient.")
 					}
 					if err != nil {
 						return err
+					}
+					var reserved int64
+					if err := tx.GetContext(r.Context(), &reserved, `SELECT COALESCE(sum(amount_minor),0) FROM `+reservations+`
+						WHERE funding_type='synthetic_qa_pool' AND funding_source_id=$1`, poolID); err != nil {
+						return err
+					}
+					if poolAmount-reserved < needed {
+						return financeError(409, "FUNDS_UNAVAILABLE", "Synthetic QA pool is missing or insufficient.")
 					}
 					if _, err := tx.ExecContext(r.Context(), `INSERT INTO merchant_settlement_funding_allocations(batch_id,funding_type,funding_source_id,amount_minor,currency) VALUES($1,'synthetic_qa_pool',$2,$3,'INR')`, id, poolID, needed); err != nil {
 						return err
@@ -1031,7 +1308,31 @@ func (s *Service) TransitionSettlement(w http.ResponseWriter, r *http.Request, a
 					}
 					var remittanceID string
 					var available int64
-					err := tx.QueryRowxContext(r.Context(), `SELECT r.id::text,r.amount_minor-(SELECT COALESCE(sum(a.amount_minor),0) FROM merchant_settlement_funding_allocations a WHERE a.funding_type='verified_cod_remittance' AND a.funding_source_id=r.id) FROM cod_remittances r WHERE r.rider_user_id=$1 AND r.state='verified' AND r.amount_minor-(SELECT COALESCE(sum(a.amount_minor),0) FROM merchant_settlement_funding_allocations a WHERE a.funding_type='verified_cod_remittance' AND a.funding_source_id=r.id)>=$2 ORDER BY r.reviewed_at LIMIT 1 FOR UPDATE OF r`, rider, needed).Scan(&remittanceID, &available)
+					attributed, policyErr := hasAttributedCODFunding(r.Context(), tx, rider)
+					if policyErr != nil {
+						return policyErr
+					}
+					if attributed {
+						if len(items) != 1 {
+							return financeError(409, "COD_SINGLE_ORDER_REQUIRED", "Attributed COD funding requires a single-order settlement.")
+						}
+						parts, err := eligibleCODFunding(r.Context(), tx, order, needed)
+						if err != nil {
+							return err
+						}
+						if len(parts) == 0 {
+							return financeError(409, "COD_REMITTANCE_REQUIRED", "This order requires full verified remittance coverage.")
+						}
+						for _, part := range parts {
+							if _, err := tx.ExecContext(r.Context(), `INSERT INTO merchant_settlement_funding_allocations
+								(batch_id,funding_type,funding_source_id,amount_minor,currency,cod_collection_id)
+								VALUES($1,'verified_cod_remittance',$2,$3,'INR',$4)`, id, part.Remittance, part.Amount, part.Collection); err != nil {
+								return err
+							}
+						}
+						continue
+					}
+					err := tx.QueryRowxContext(r.Context(), `SELECT r.id::text,r.amount_minor-(SELECT COALESCE(sum(a.amount_minor),0) FROM merchant_settlement_funding_allocations a WHERE a.funding_type='verified_cod_remittance' AND a.funding_source_id=r.id) FROM cod_remittances r WHERE r.rider_user_id=$1 AND r.state='verified' AND r.amount_minor-(SELECT COALESCE(sum(a.amount_minor),0) FROM merchant_settlement_funding_allocations a WHERE a.funding_type='verified_cod_remittance' AND a.funding_source_id=r.id)>=$2 ORDER BY r.reviewed_at,r.id LIMIT 1 FOR UPDATE OF r`, rider, needed).Scan(&remittanceID, &available)
 					if errors.Is(err, sql.ErrNoRows) || available < needed {
 						return financeError(409, "COD_REMITTANCE_REQUIRED", "Verified rider remittance does not cover this payable.")
 					}
@@ -1097,7 +1398,7 @@ func (s *Service) TransitionSettlement(w http.ResponseWriter, r *http.Request, a
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"id": id, "status": map[string]string{"review": "reviewed", "approve": "approved", "simulate": "simulated_only", "reconcile": "reconciled"}[action], "real_transfer": false})
+	writeJSON(w, 200, map[string]any{"id": id, "status": map[string]string{"review": "reviewed", "approve": "approved", "simulate": "simulated_only", "reconcile": "reconciled", "cancel": "cancelled"}[action], "real_transfer": false})
 }
 
 // settlementTransitionUpdate reserves $1 for the batch ID and $2 for its next
@@ -1208,10 +1509,11 @@ func (s *Service) ReviewAdjustment(w http.ResponseWriter, r *http.Request, actor
 		if err := authorize(r.Context(), tx, actor, "finance.post"); err != nil {
 			return err
 		}
-		var payable, business, requester, kind string
+		var payable, business, requester, kind, recovery string
 		var amount int64
 		var status string
-		if err := tx.QueryRowxContext(r.Context(), `SELECT payable_id::text,business_id::text,requested_by::text,adjustment_type,amount_minor,status FROM merchant_payable_adjustments WHERE id=$1 FOR UPDATE`, id).Scan(&payable, &business, &requester, &kind, &amount, &status); errors.Is(err, sql.ErrNoRows) {
+		if err := tx.QueryRowxContext(r.Context(), `SELECT payable_id::text,business_id::text,requested_by::text,adjustment_type,amount_minor,status,
+			COALESCE(to_jsonb(a)->>'recovery_refund_id','') FROM merchant_payable_adjustments a WHERE id=$1 FOR UPDATE`, id).Scan(&payable, &business, &requester, &kind, &amount, &status, &recovery); errors.Is(err, sql.ErrNoRows) {
 			return financeError(404, "NOT_FOUND", "Payable adjustment was not found.")
 		} else if err != nil {
 			return err
@@ -1220,6 +1522,9 @@ func (s *Service) ReviewAdjustment(w http.ResponseWriter, r *http.Request, actor
 			return financeError(403, "SELF_APPROVAL_FORBIDDEN", "The requester cannot review their own payable adjustment.")
 		}
 		if status != "requested" {
+			if recovery != "" && status == "approved" && in.Decision == "approve" {
+				return nil
+			}
 			return financeError(409, "INVALID_STATE", "Only requested adjustments can be reviewed.")
 		}
 		if in.Decision == "reject" {
@@ -1228,6 +1533,11 @@ func (s *Service) ReviewAdjustment(w http.ResponseWriter, r *http.Request, actor
 				return err
 			}
 			return audit(r.Context(), tx, actor, "payable_adjustment_rejected", business, "", payable, "", "", in.Reason, map[string]any{"adjustment_id": id})
+		}
+		// Recheck allocation after taking the same order lock as batch creation.
+		if _, err := tx.ExecContext(r.Context(), `SELECT o.id FROM customer_orders o
+			JOIN merchant_payable_snapshots p ON p.order_id=o.id WHERE p.id=$1 FOR UPDATE OF o`, payable); err != nil {
+			return err
 		}
 		var inSettlementBatch bool
 		if err := tx.GetContext(r.Context(), &inSettlementBatch, `SELECT EXISTS(SELECT 1 FROM merchant_settlement_batch_items bi JOIN merchant_settlement_batches sb ON sb.id=bi.batch_id WHERE bi.payable_id=$1 AND sb.status <> 'cancelled')`, payable); err != nil {
@@ -1240,6 +1550,20 @@ func (s *Service) ReviewAdjustment(w http.ResponseWriter, r *http.Request, actor
 		if err := tx.GetContext(r.Context(), &open, `SELECT p.net_payable_minor+COALESCE((SELECT sum(CASE WHEN a.adjustment_type='credit' THEN a.amount_minor ELSE -a.amount_minor END) FROM merchant_payable_adjustments a WHERE a.payable_id=p.id AND a.status='approved'),0)-COALESCE((SELECT sum(bi.amount_minor) FROM merchant_settlement_batch_items bi JOIN merchant_settlement_batches b ON b.id=bi.batch_id WHERE bi.payable_id=p.id AND b.status IN ('simulated','reconciled')),0) FROM merchant_payable_snapshots p WHERE p.id=$1 FOR UPDATE`, payable); err != nil {
 			return err
 		}
+		var refundAdjustedSupported bool
+		if err := tx.GetContext(r.Context(), &refundAdjustedSupported,
+			"SELECT to_regprocedure('public.qa_refund_adjusted_payable(uuid)') IS NOT NULL"); err != nil {
+			return err
+		}
+		if refundAdjustedSupported {
+			var corrected sql.NullInt64
+			if err := tx.GetContext(r.Context(), &corrected, "SELECT public.qa_refund_adjusted_payable($1)", payable); err != nil {
+				return err
+			}
+			if corrected.Valid {
+				open = corrected.Int64
+			}
+		}
 		delta := amount
 		if kind == "debit" {
 			delta = -amount
@@ -1251,8 +1575,22 @@ func (s *Service) ReviewAdjustment(w http.ResponseWriter, r *http.Request, actor
 		if adjustedOpen < 0 {
 			return financeError(409, "NEGATIVE_PAYABLE_FORBIDDEN", "This adjustment would create a negative payable; no automatic clawback is allowed.")
 		}
+		counterparty, description := "merchant_fulfillment_cost", "Authorized merchant payable adjustment"
+		if recovery != "" {
+			if _, err := tx.ExecContext(r.Context(), "SELECT pg_advisory_xact_lock(hashtextextended($1,7951))", recovery); err != nil {
+				return err
+			}
+			var available sql.NullInt64
+			if err := tx.GetContext(r.Context(), &available, "SELECT public.qa_merchant_recovery_offset_available($1,$2)", recovery, payable); err != nil {
+				return err
+			}
+			if !available.Valid || available.Int64 < amount {
+				return financeError(409, "RECOVERY_OFFSET_UNAVAILABLE", "The recovery is ineligible or has insufficient outstanding balance.")
+			}
+			counterparty, description = "merchant_refund_recoverable", "Authorized merchant recovery offset"
+		}
 		var costID, payableAccount string
-		for code, target := range map[string]*string{"merchant_fulfillment_cost": &costID, "merchant_payable_liability": &payableAccount} {
+		for code, target := range map[string]*string{counterparty: &costID, "merchant_payable_liability": &payableAccount} {
 			if err := tx.GetContext(r.Context(), target, `SELECT id::text FROM financial_accounts WHERE account_code=$1 AND currency='INR'`, code); err != nil {
 				return err
 			}
@@ -1261,9 +1599,9 @@ func (s *Service) ReviewAdjustment(w http.ResponseWriter, r *http.Request, actor
 		if delta > 0 {
 			lines = append(lines, financialledger.Line{AccountID: costID, Side: "debit", Amount: delta}, financialledger.Line{AccountID: payableAccount, Side: "credit", Amount: delta})
 		} else {
-			lines = append(lines, financialledger.Line{AccountID: payableAccount, Side: "debit", Amount: -delta}, financialledger.Line{AccountID: costID, Side: "credit", Amount: -delta, Memo: "Reverse partner fulfillment cost under approved payable adjustment"})
+			lines = append(lines, financialledger.Line{AccountID: payableAccount, Side: "debit", Amount: -delta}, financialledger.Line{AccountID: costID, Side: "credit", Amount: -delta, Memo: description})
 		}
-		j, err := financialledger.PostJournalTx(r.Context(), tx, financialledger.PostInput{Currency: "INR", SourceType: "merchant_payable_adjustment", SourceID: id, SourceEvent: "approved", IdempotencyKey: "merchant-adjustment:" + id, Description: "Authorized merchant payable adjustment", ActorUserID: actor, Reason: strings.TrimSpace(in.Reason), Lines: lines})
+		j, err := financialledger.PostJournalTx(r.Context(), tx, financialledger.PostInput{Currency: "INR", SourceType: "merchant_payable_adjustment", SourceID: id, SourceEvent: "approved", IdempotencyKey: "merchant-adjustment:" + id, Description: description, ActorUserID: actor, Reason: strings.TrimSpace(in.Reason), Lines: lines})
 		if err != nil {
 			return err
 		}
@@ -1306,12 +1644,13 @@ func (s *Service) RequestAdjustment(w http.ResponseWriter, r *http.Request, acto
 		return
 	}
 	var in struct {
-		PayableID      string `json:"payable_id"`
-		AmountMinor    int64  `json:"amount_minor"`
-		AdjustmentType string `json:"adjustment_type"`
-		ReasonCode     string `json:"reason_code"`
-		Reason         string `json:"reason"`
-		IdempotencyKey string `json:"idempotency_key"`
+		PayableID        string `json:"payable_id"`
+		AmountMinor      int64  `json:"amount_minor"`
+		AdjustmentType   string `json:"adjustment_type"`
+		ReasonCode       string `json:"reason_code"`
+		Reason           string `json:"reason"`
+		IdempotencyKey   string `json:"idempotency_key"`
+		RecoveryRefundID string `json:"recovery_refund_id,omitempty"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		writeError(w, err)
@@ -1326,6 +1665,12 @@ func (s *Service) RequestAdjustment(w http.ResponseWriter, r *http.Request, acto
 		writeError(w, financeError(400, "VALIDATION_ERROR", "Idempotency key must be a UUID."))
 		return
 	}
+	if in.RecoveryRefundID != "" {
+		if _, err := uuid.Parse(in.RecoveryRefundID); err != nil || in.AdjustmentType != "debit" || in.ReasonCode != "refund_review" {
+			writeError(w, financeError(400, "VALIDATION_ERROR", "A recovery offset requires a refund ID and a debit refund review adjustment."))
+			return
+		}
+	}
 	fp, _ := fingerprint(in)
 	var id string
 	err = s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
@@ -1338,7 +1683,20 @@ func (s *Service) RequestAdjustment(w http.ResponseWriter, r *http.Request, acto
 		} else if err != nil {
 			return err
 		}
-		if err := tx.QueryRowxContext(r.Context(), `INSERT INTO merchant_payable_adjustments(payable_id,business_id,amount_minor,currency,adjustment_type,reason_code,idempotency_key,request_fingerprint,requested_by) VALUES($1,$2,$3,'INR',$4,$5,$6,$7,$8) ON CONFLICT(requested_by,idempotency_key) DO NOTHING RETURNING id::text`, in.PayableID, business, in.AmountMinor, in.AdjustmentType, in.ReasonCode, key.String(), fp, actor).Scan(&id); errors.Is(err, sql.ErrNoRows) {
+		columns, values := "", ""
+		args := []any{in.PayableID, business, in.AmountMinor, in.AdjustmentType, in.ReasonCode, key.String(), fp, actor}
+		if in.RecoveryRefundID != "" {
+			var available sql.NullInt64
+			if err := tx.GetContext(r.Context(), &available, "SELECT public.qa_merchant_recovery_offset_available($1,$2)", in.RecoveryRefundID, in.PayableID); err != nil {
+				return err
+			}
+			if !available.Valid {
+				return financeError(409, "RECOVERY_OFFSET_UNAVAILABLE", "The recovery and payable must belong to the same eligible merchant and tax identity.")
+			}
+			columns, values = ",recovery_refund_id", ",$9"
+			args = append(args, in.RecoveryRefundID)
+		}
+		if err := tx.QueryRowxContext(r.Context(), `INSERT INTO merchant_payable_adjustments(payable_id,business_id,amount_minor,currency,adjustment_type,reason_code,idempotency_key,request_fingerprint,requested_by`+columns+`) VALUES($1,$2,$3,'INR',$4,$5,$6,$7,$8`+values+`) ON CONFLICT(requested_by,idempotency_key) DO NOTHING RETURNING id::text`, args...).Scan(&id); errors.Is(err, sql.ErrNoRows) {
 			var oldHash []byte
 			if e := tx.QueryRowxContext(r.Context(), `SELECT id::text,request_fingerprint FROM merchant_payable_adjustments WHERE requested_by=$1 AND idempotency_key=$2`, actor, key.String()).Scan(&id, &oldHash); e != nil {
 				return e
@@ -1346,6 +1704,7 @@ func (s *Service) RequestAdjustment(w http.ResponseWriter, r *http.Request, acto
 			if !equalHash(oldHash, fp) {
 				return financeError(409, "IDEMPOTENCY_CONFLICT", "Idempotency key was reused with a different adjustment.")
 			}
+			return nil
 		} else if err != nil {
 			return err
 		}

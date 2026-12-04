@@ -387,7 +387,7 @@ func (s *Service) processVerifiedEvent(ctx context.Context, event VerifiedProvid
 			}
 			if err := tx.QueryRowxContext(ctx, `SELECT order_source, COALESCE(seller_business_id::text,'') AS seller_business_id, is_synthetic_qa FROM order_tax_snapshots WHERE order_id=$1::uuid LIMIT 1`, a.OrderID).StructScan(&snap); err == nil && snap.Source != "" {
 				if snap.BusinessID != "" {
-					if wErr := stage3ops.RecordOrderWithholdingsTx(ctx, tx, a.OrderID, snap.BusinessID, time.Now().UTC(), snap.Synthetic); wErr != nil {
+					if wErr := stage3ops.RecordOrderWithholdingsTx(ctx, tx, a.OrderID, snap.BusinessID, a.ID, time.Now().UTC(), snap.Synthetic); wErr != nil {
 						return wErr
 					}
 				}

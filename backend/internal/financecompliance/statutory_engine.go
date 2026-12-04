@@ -39,33 +39,33 @@ func checkedMul(a, b int64) (int64, error) {
 }
 
 type StatutoryLineInput struct {
-	LineIndex            int
-	ProductID            string
-	VariantID            string
-	ServiceID            string
-	CategorySlug         string
-	Description          string
-	HSNSACCode           string
-	Quantity             int
-	UnitPriceMinor       int64
+	LineIndex             int
+	ProductID             string
+	VariantID             string
+	ServiceID             string
+	CategorySlug          string
+	Description           string
+	HSNSACCode            string
+	Quantity              int
+	UnitPriceMinor        int64
 	MerchantDiscountMinor int64
 	PlatformDiscountMinor int64
 }
 
 type StatutoryQuoteInput struct {
-	QuoteID              string
-	QuoteSource          string // merchant | platform
-	CustomerUserID       string
-	SellerBusinessID     string
-	PlaceOfSupplyState   string
-	PricingMethod        string // inclusive | exclusive
-	DeliveryFeeMinor     int64
-	PlatformFeeMinor     int64
-	FeeGSTRateBps        int64
-	Lines                []StatutoryLineInput
-	AtTime               time.Time
-	IsSyntheticQA        bool
-	RequireFoodLicence   bool
+	QuoteID            string
+	QuoteSource        string // merchant | platform
+	CustomerUserID     string
+	SellerBusinessID   string
+	PlaceOfSupplyState string
+	PricingMethod      string // inclusive | exclusive
+	DeliveryFeeMinor   int64
+	PlatformFeeMinor   int64
+	FeeGSTRateBps      int64
+	Lines              []StatutoryLineInput
+	AtTime             time.Time
+	IsSyntheticQA      bool
+	RequireFoodLicence bool
 }
 
 type StatutoryLineSnapshot struct {
@@ -176,10 +176,21 @@ func ResolveAndCalculateOrderTaxTx(ctx context.Context, tx *sqlx.Tx, in Statutor
 	}
 
 	var platformGSTIN sql.NullString
-	_ = tx.GetContext(ctx, &platformGSTIN, `SELECT registration_number FROM platform_registrations
-		WHERE registration_type='gst_regular' AND status='approved'
-		  AND (expires_at IS NULL OR expires_at >= $1::date)
-		ORDER BY approved_at DESC NULLS LAST LIMIT 1`, in.AtTime)
+	if err := tx.GetContext(ctx, &platformGSTIN, `WITH active_profile AS (
+		SELECT id FROM platform_legal_profiles WHERE status='approved'
+			AND effective_from <= $1 AND (effective_to IS NULL OR effective_to > $1)
+			AND (NOT is_synthetic_profile OR $2)
+		ORDER BY is_synthetic_profile DESC,approved_at DESC NULLS LAST,id LIMIT 1
+	)
+	SELECT registration_number FROM platform_registrations
+	WHERE registration_type='gst_regular' AND status='approved'
+		AND (issued_at IS NULL OR issued_at <= $1::date)
+		AND (expires_at IS NULL OR expires_at >= $1::date)
+		AND (legal_profile_id=(SELECT id FROM active_profile)
+			OR (legal_profile_id IS NULL AND NOT EXISTS (SELECT 1 FROM active_profile)))
+	ORDER BY approved_at DESC NULLS LAST,id LIMIT 1`, in.AtTime,in.IsSyntheticQA); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return StatutoryQuoteSnapshot{}, err
+	}
 
 	snap := StatutoryQuoteSnapshot{
 		SnapshotID:           uuid.NewString(),

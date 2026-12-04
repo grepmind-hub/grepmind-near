@@ -129,7 +129,7 @@ async function refreshAccessToken(): Promise<string | null> {
   return refreshInFlight;
 }
 
-export async function merchantApi<T = any>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
+async function merchantResponse(path: string, init: RequestInit, retry: boolean): Promise<Response> {
   const token = localStorage.getItem('grepmind_merchant_token');
   const headers = new Headers(init.headers);
   if (token) headers.set('Authorization', `Bearer ${token}`);
@@ -139,14 +139,34 @@ export async function merchantApi<T = any>(path: string, init: RequestInit = {},
   const response = await fetch(`/api/v1${path}`, { ...init, headers });
   if (response.status === 401 && retry && !path.startsWith('/auth/')) {
     const next = await refreshAccessToken();
-    if (next) return merchantApi<T>(path, init, false);
+    if (next) return merchantResponse(path, init, false);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('merchant-session-expired'));
   }
+  return response;
+}
+
+export async function merchantApi<T = any>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
+  const response = await merchantResponse(path, init, retry);
   const json = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new MerchantApiError(json?.error?.message || `Request failed (${response.status})`, response.status);
   }
   return json?.data as T;
+}
+
+export async function downloadMerchantFinanceReport(businessId: string, report: 'merchant_payables' | 'merchant_settlements', format: 'csv' | 'xlsx') {
+  const path = `/merchant/businesses/${encodeURIComponent(businessId)}/finance/reports/${format}?type=${report}`;
+  const response = await merchantResponse(path, {}, true);
+  if (!response.ok) {
+    const json = await response.json().catch(() => ({}));
+    throw new MerchantApiError(json?.error?.message || 'Report export unavailable.', response.status);
+  }
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `abashyaka-${report}-TEST-DATA-NOT-FOR-STATUTORY-FILING.${format}`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function uploadMediaFile(

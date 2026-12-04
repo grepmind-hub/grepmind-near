@@ -344,4 +344,50 @@ func TestCODSyntheticCollectionAndRemittancePostGIS(t *testing.T) {
 	if unauthorized != 1 {
 		t.Fatal("collection journal was not balanced")
 	}
+	// The component fixture commits the collection through the service above,
+	// then supplies the four records that delivery confirmation would commit.
+	if _, err := db.Exec(`UPDATE businesses SET is_synthetic=true WHERE id=$1`, businessID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE customer_orders SET status='delivered' WHERE id=$1`, orderID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE delivery_jobs SET execution_state='delivered' WHERE id=$1`, jobID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE delivery_assignments SET state='released',ended_at=now() WHERE id=$1`, assignmentID); err != nil {
+		t.Fatal(err)
+	}
+	eventID := uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO delivery_execution_events(id,job_id,actor_user_id,actor_type,event_type,from_state,to_state)
+		VALUES($1,$2,$3,'rider','customer_otp_verified','en_route','delivered')`, eventID, jobID, riderID); err != nil {
+		t.Fatal(err)
+	}
+	var verified int64
+	if err := db.Get(&verified, `SELECT amount_minor FROM public.qa_verified_cod_receipt($1,$2)`, orderID, eventID); err != nil || verified != 500 {
+		t.Fatalf("verified receipt=%d: %v", verified, err)
+	}
+	var matches int
+	if err := db.Get(&matches, `SELECT count(*) FROM public.qa_verified_cod_receipt($1,$2)`, orderID, uuid.NewString()); err != nil || matches != 0 {
+		t.Fatalf("unrelated delivery evidence returned %d receipts: %v", matches, err)
+	}
+	apiTx, err := db.BeginTxx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer apiTx.Rollback()
+	if _, err := apiTx.Exec(`SET LOCAL ROLE abashyaka_api`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := apiTx.Exec(`SELECT public.record_qa_fulfillment_accounting($1)`, jobID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := apiTx.Get(&matches, `SELECT count(*) FROM public.qa_fulfillment_accounting_events WHERE order_id=$1`, orderID); err != nil || matches != 1 {
+		t.Fatalf("expected exactly one COD event, got %d: %v", matches, err)
+	}
+	if _, err := apiTx.Exec(`SELECT * FROM public.qa_verified_cod_receipt($1,$2)`, orderID, eventID); err == nil || !strings.Contains(err.Error(), "42501") {
+		t.Fatalf("API role must be denied direct evidence execution: %v", err)
+	}
 }

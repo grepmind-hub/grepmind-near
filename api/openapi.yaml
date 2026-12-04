@@ -51,6 +51,32 @@ tags:
     description: Health checks
 
 paths:
+  /api/v1/platform/business-profile:
+    get:
+      summary: Read the currently approved public platform business profile
+      security: []
+      responses:
+        '200':
+          description: Approved profile
+          headers:
+            Cache-Control:
+              schema: {type: string, example: no-store}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [version, legal_name, trade_name, registered_address]
+                    properties:
+                      version: {type: string, format: uuid}
+                      legal_name: {type: string}
+                      trade_name: {type: string}
+                      registered_address: {type: string}
+        '404':
+          description: No approved public platform profile is available
   /rider/earnings/summary:
     get:
       tags: [rider-earnings]
@@ -3943,7 +3969,7 @@ paths:
         '201': {description: Refund request recorded as requested and awaiting finance review}
         '200': {description: Exact idempotent refund replay}
         '404': {description: Order not found for this customer}
-        '409': {description: Unpaid/ineligible order, conflicting key, or amount exceeds remaining captured balance}
+        '409': {description: Unpaid or ineligible order, incomplete automatic order accounting, conflicting key, or amount exceeds remaining captured balance}
 
   /admin/payments/refunds/{id}/review:
     post:
@@ -5764,6 +5790,42 @@ paths:
       responses:
         '200': {description: Payable snapshots with funding/allocation status; no external transfer is implied}
         '403': {description: Active Platform Admin access required}
+  /admin/finance/rider-treasury:
+    get:
+      summary: Read synthetic rider treasury sources, funding balances and reservation history
+      responses:
+        '200': {description: Recent treasury funding and settlement records}
+        '403': {description: Finance read authorization required}
+        '404': {description: Synthetic treasury is unavailable outside QA}
+  /admin/finance/rider-treasury/{action}:
+    post:
+      summary: Register, verify or release synthetic rider treasury funding
+      description: Source and funding registration require finance configuration permission. Verification requires another authorized principal. A release cancels an approved batch before a payout transfer exists and requires independent finance posting approval.
+      parameters:
+        - in: path
+          name: action
+          required: true
+          schema: {type: string, enum: [source, register, verify, request-release, approve-release]}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                target_id: {type: string, format: uuid}
+                reference: {type: string, description: Synthetic QA-BANK or QA-FUND reference}
+                amount_minor: {type: integer, format: int64, minimum: 1}
+                reason: {type: string, minLength: 5, maxLength: 100}
+      responses:
+        '200': {description: Treasury action recorded or replayed}
+        '400': {description: Invalid treasury data}
+        '403': {description: Missing authorization or self-approval}
+        '404': {description: Record missing or synthetic treasury unavailable}
+        '409': {description: Treasury reference or settlement conflicts with the action}
+        '503': {description: Synthetic treasury gates are disabled}
+
   /admin/finance/qa-funding-pools:
     post:
       summary: Record explicit synthetic QA funding for an eligible sandbox UPI order
@@ -5801,13 +5863,13 @@ paths:
         '409': {description: Payable allocation or funding eligibility conflict}
   /admin/finance/settlements/{batchId}/{action}:
     post:
-      summary: Review, approve, simulate, or reconcile a settlement batch
-      description: Each transition requires separate finance principals. Simulate posts to a synthetic clearing account only.
+      summary: Transition a settlement batch or release approved QA funding
+      description: Review, approval and simulation require separate finance principals. Finance posting access permits idempotent cancellation of an unfunded draft or reviewed batch. An approved, unexecuted synthetic UPI settlement requires a separate funding release request and independent approval. Release retains the original reservation and items, restores available funding, and cancels the batch without creating a journal.
       tags: [merchant-finance]
       security: [{bearerAuth: []}]
       parameters:
         - {in: path, name: batchId, required: true, schema: {type: string, format: uuid}}
-        - {in: path, name: action, required: true, schema: {type: string, enum: [review, approve, simulate, reconcile]}}
+        - {in: path, name: action, required: true, schema: {type: string, enum: [review, approve, simulate, reconcile, cancel, request-funding-release, approve-funding-release]}}
       requestBody:
         required: true
         content:
@@ -5848,7 +5910,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, required: [payable_id, amount_minor, adjustment_type, reason_code, reason, idempotency_key], properties: {payable_id: {type: string, format: uuid}, amount_minor: {type: integer, minimum: 1}, adjustment_type: {type: string, enum: [credit, debit]}, reason_code: {type: string, enum: [refund_review, return_review, contract_correction, other]}, reason: {type: string, minLength: 10}, idempotency_key: {type: string, format: uuid}}}
+            schema: {type: object, required: [payable_id, amount_minor, adjustment_type, reason_code, reason, idempotency_key], properties: {payable_id: {type: string, format: uuid}, amount_minor: {type: integer, minimum: 1}, adjustment_type: {type: string, enum: [credit, debit]}, reason_code: {type: string, enum: [refund_review, return_review, contract_correction, other]}, reason: {type: string, minLength: 10}, idempotency_key: {type: string, format: uuid}, recovery_refund_id: {type: string, format: uuid, description: "Isolated QA only. Links a debit refund_review adjustment to an outstanding post-settlement recovery for the same merchant and pinned tax identity."}}}
       responses:
         '201': {description: Adjustment request recorded; it requires independent review}
   /admin/finance/payable-adjustments/{adjustmentId}/review:
@@ -5866,6 +5928,48 @@ paths:
       responses:
         '200': {description: Reviewed adjustment with balanced journal if approved}
         '403': {description: Finance post grant required; requester cannot self review}
+  /admin/finance/ca-reports/rows:
+    get:
+      summary: Preview an authorized accounting register
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: type, in: query, required: true, schema: { type: string } }
+        - { name: scope, in: query, schema: { type: string, enum: [non_synthetic, synthetic_only, combined] } }
+        - { name: financial_year, in: query, schema: { type: string, example: '2026-27' } }
+        - { name: date_from, in: query, schema: { type: string, format: date } }
+        - { name: date_to, in: query, schema: { type: string, format: date } }
+        - { name: business_id, in: query, schema: { type: string, format: uuid } }
+        - { name: rider_user_id, in: query, description: Applicable to rider registers, schema: { type: string, format: uuid } }
+        - { name: order_id, in: query, description: Applicable to order-level registers, schema: { type: string, format: uuid } }
+        - { name: reference_code, in: query, description: Exact order reference for applicable registers, schema: { type: string } }
+        - { name: payment_method, in: query, description: Applicable to payment and contribution registers, schema: { type: string } }
+        - { name: settlement_status, in: query, description: Applicable to settlement registers, schema: { type: string } }
+        - { name: category, in: query, description: Applicable to contribution registers, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 1001 } }
+      responses:
+        '200': { description: Ordered report headers and a page of rows with a total count }
+        '400': { description: Invalid or unavailable report filter }
+        '403': { description: Finance access denied }
+        '422': { description: Report exceeds the row limit }
+  /merchant/businesses/{businessId}/finance/reports/{format}:
+    get:
+      summary: Review or download an authorized merchant payable or settlement report in isolated QA
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: businessId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: format, in: path, required: true, schema: { type: string, enum: [rows, csv, xlsx] } }
+        - { name: type, in: query, required: true, schema: { type: string, enum: [merchant_payables, merchant_settlements] } }
+        - { name: financial_year, in: query, schema: { type: string } }
+        - { name: date_from, in: query, schema: { type: string, format: date } }
+        - { name: date_to, in: query, schema: { type: string, format: date } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 1001 } }
+      responses:
+        '200': { description: Scoped report page or spreadsheet download }
+        '400': { description: Invalid report filter }
+        '404': { description: Business report unavailable to the requester }
+        '422': { description: Report exceeds the row limit }
   /merchant/businesses/{businessId}/finance/overview:
     get:
       summary: Read this merchant's server-derived financial overview

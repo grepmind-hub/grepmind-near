@@ -25,6 +25,13 @@ const SECTION_META: Record<ComplianceSection, { title: string; subtitle: string 
   monitoring: { title: 'Compliance Monitoring', subtitle: 'Expiry alerts (30-day window) and immutable compliance audit trail.' },
 };
 
+const fieldClass = 'mt-1 w-full rounded-xl border border-[#D0D5DD] px-3 py-2.5 text-sm';
+const entityTypes = [
+  ['proprietorship', 'Proprietorship'], ['partnership', 'Partnership'], ['llp', 'LLP'],
+  ['private_limited', 'Private limited'], ['public_limited', 'Public limited'], ['opc', 'One person company'],
+  ['trust', 'Trust'], ['other', 'Other'],
+];
+
 export function BusinessComplianceView({ section }: { section: ComplianceSection }) {
   const [rows, setRows] = useState<Record<string, any>[]>([]);
   const [auditRows, setAuditRows] = useState<Record<string, any>[]>([]);
@@ -32,13 +39,11 @@ export function BusinessComplianceView({ section }: { section: ComplianceSection
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  // Quick draft form for Platform Legal Profile
-  const [legalName, setLegalName] = useState('');
-  const [tradeName, setTradeName] = useState('');
-  const [address, setAddress] = useState('');
-  const [stateCode, setStateCode] = useState('21');
+  const [saving, setSaving] = useState(false);
+  const [approvedProfiles, setApprovedProfiles] = useState<Record<string, any>[]>([]);
 
   const meta = SECTION_META[section];
+  const publicProfile = section === 'platform-legal' ? rows.find((profile) => profile.status === 'approved') : undefined;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -48,7 +53,11 @@ export function BusinessComplianceView({ section }: { section: ComplianceSection
         const res = await api.get<{ data: Record<string, any>[] }>('/admin/compliance/platform-legal-profiles');
         setRows(res.data.data ?? []);
       } else if (section === 'gst-tcs') {
-        const res = await api.get<{ data: Record<string, any>[] }>('/admin/compliance/platform-registrations');
+        const [res, profiles] = await Promise.all([
+          api.get<{ data: Record<string, any>[] }>('/admin/compliance/platform-registrations'),
+          api.get<{ data: Record<string, any>[] }>('/admin/compliance/platform-legal-profiles'),
+        ]);
+        setApprovedProfiles((profiles.data.data ?? []).filter((profile) => profile.status === 'approved'));
         setRows((res.data.data ?? []).filter((r) => r.registration_type === 'gst_regular' || r.registration_type === 'gst_tcs'));
       } else if (section === 'fssai') {
         const res = await api.get<{ data: Record<string, any>[] }>('/admin/compliance/licences');
@@ -89,25 +98,24 @@ export function BusinessComplianceView({ section }: { section: ComplianceSection
     queueMicrotask(() => { void load(); });
   }, [load]);
 
-  async function createLegalProfile(e: React.FormEvent) {
+  async function createDraft(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const form = e.currentTarget;
+    const values = Object.fromEntries(new FormData(form));
+    const endpoint = section === 'platform-legal' ? 'platform-legal-profiles' :
+      section === 'gst-tcs' ? 'platform-registrations' : 'licences';
     setNotice('');
     setError('');
+    setSaving(true);
     try {
-      await api.post('/admin/compliance/platform-legal-profiles', {
-        legal_name: legalName,
-        trade_name: tradeName,
-        entity_type: 'private_limited',
-        registered_address: address,
-        state_code: stateCode,
-      });
-      setLegalName('');
-      setTradeName('');
-      setAddress('');
-      setNotice('Platform legal profile draft submitted for maker-checker approval.');
+      await api.post(`/admin/compliance/${endpoint}`, section === 'fssai' ? { ...values, owner_type: 'platform' } : values);
+      form.reset();
+      setNotice('Submitted for independent approval.');
       await load();
     } catch (err: any) {
-      setError(err?.response?.data?.error?.message ?? 'Failed to save platform legal profile.');
+      setError(err?.response?.data?.error?.message ?? 'Failed to submit the record.');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -154,15 +162,60 @@ export function BusinessComplianceView({ section }: { section: ComplianceSection
       {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</div>}
       {notice && <div className="rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm text-teal-900">{notice}</div>}
 
-      {section === 'platform-legal' && (
-        <form onSubmit={createLegalProfile} className="grid gap-3 rounded-2xl border border-[#E4E7EC] bg-white p-5 md:grid-cols-4">
-          <input required value={legalName} onChange={(e) => setLegalName(e.target.value)} placeholder="Legal entity name" className="rounded-xl border border-[#D0D5DD] px-3 py-2.5 text-sm" />
-          <input required value={tradeName} onChange={(e) => setTradeName(e.target.value)} placeholder="Trade name" className="rounded-xl border border-[#D0D5DD] px-3 py-2.5 text-sm" />
-          <input required value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Registered address" className="rounded-xl border border-[#D0D5DD] px-3 py-2.5 text-sm" />
-          <div className="flex gap-2">
-            <input required value={stateCode} onChange={(e) => setStateCode(e.target.value)} placeholder="State (21)" className="w-24 rounded-xl border border-[#D0D5DD] px-3 py-2.5 text-sm" />
-            <button type="submit" className="flex-1 min-h-11 rounded-xl bg-[#00545B] px-4 text-sm font-semibold text-white hover:bg-[#123D36]">Save Draft</button>
-          </div>
+      {publicProfile && <section aria-label="Published platform information" className="rounded-2xl border border-[#E4E7EC] bg-white p-5 text-sm">
+        <h3 className="font-semibold text-[#172033]">Published platform information</h3>
+        <dl className="mt-2 space-y-1">
+          <dt className="font-medium">Legal entity</dt><dd>{publicProfile.legal_name}</dd>
+          <dt className="font-medium">Trade name</dt><dd>{publicProfile.trade_name}</dd>
+          <dt className="font-medium">Registered address</dt><dd>{publicProfile.registered_address}</dd>
+        </dl>
+      </section>}
+
+      {['platform-legal', 'gst-tcs', 'fssai'].includes(section) && (
+        <form key={section} onSubmit={createDraft} className="rounded-2xl border border-[#E4E7EC] bg-white p-5">
+          <fieldset disabled={saving} className="grid gap-3 text-sm md:grid-cols-3">
+            {section === 'platform-legal' ? <>
+              <label>Legal entity name<input className={fieldClass} name="legal_name" required minLength={2} maxLength={200} /></label>
+              <label>Trade name<input className={fieldClass} name="trade_name" required minLength={2} maxLength={200} /></label>
+              <label>Entity type<select className={fieldClass} name="entity_type" required defaultValue="">
+                <option value="" disabled>Select entity type</option>
+                {entityTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select></label>
+              <label className="md:col-span-2">Registered address<textarea className={fieldClass} name="registered_address" required minLength={5} maxLength={500} /></label>
+              <label>State code<input className={fieldClass} name="state_code" required pattern="[0-9]{2}" maxLength={2} inputMode="numeric" /></label>
+              <label>PAN<input className={fieldClass} name="pan" pattern="[A-Za-z]{5}[0-9]{4}[A-Za-z]" maxLength={10} /></label>
+              <label>TAN<input className={fieldClass} name="tan" pattern="[A-Za-z]{4}[0-9]{5}[A-Za-z]" maxLength={10} /></label>
+              <label>CIN or LLPIN<input className={fieldClass} name="cin_or_llpin" maxLength={80} /></label>
+              <label>CA reference<input className={fieldClass} name="ca_reference" maxLength={200} /></label>
+            </> : <>
+              {section === 'gst-tcs' ? <>
+                <label>Approved legal profile<select className={fieldClass} name="legal_profile_id" required defaultValue="">
+                  <option value="" disabled>Select approved profile</option>
+                  {approvedProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.legal_name}</option>)}
+                </select></label>
+                <label>Registration type<select className={fieldClass} name="registration_type">
+                  <option value="gst_regular">GST registration</option><option value="gst_tcs">GST TCS registration</option>
+                </select></label>
+                <label>Registration number<input className={fieldClass} name="registration_number" required /></label>
+                <label>State code<input className={fieldClass} name="state_code" pattern="[0-9]{2}" maxLength={2} inputMode="numeric" /></label>
+              </> : <>
+                <label>Licence type<select className={fieldClass} name="licence_type">
+                  <option value="fssai_central">Central licence</option><option value="fssai_state">State licence</option>
+                  <option value="fssai_registration">FSSAI registration</option>
+                </select></label>
+                <label>Licence number<input className={fieldClass} name="licence_number" required /></label>
+              </>}
+              <label>Issuing authority<input className={fieldClass} name="issuing_authority" required /></label>
+              <label>Issued on<input className={fieldClass} type="date" name="issued_at" /></label>
+              <label>Expires on<input className={fieldClass} type="date" name="expires_at" /></label>
+            </>}
+            <div className="md:col-span-3">
+              <button type="submit" disabled={section === 'gst-tcs' && approvedProfiles.length === 0}
+                className="min-h-11 rounded-xl bg-[#00545B] px-4 text-sm font-semibold text-white hover:bg-[#123D36] disabled:opacity-50">
+                {saving ? 'Submitting…' : 'Submit for approval'}
+              </button>
+            </div>
+          </fieldset>
         </form>
       )}
 

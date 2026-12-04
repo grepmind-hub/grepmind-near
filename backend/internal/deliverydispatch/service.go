@@ -28,6 +28,7 @@ type Service struct {
 	db                    *database.DB
 	hub                   *notifications.Hub
 	enabled               bool
+	qaAccounting          bool
 	offerTimeout          time.Duration
 	availabilityLease     time.Duration
 	verificationKey       [32]byte
@@ -57,6 +58,7 @@ func NewService(db *database.DB, hub *notifications.Hub, cfg *config.Config, com
 	}
 	key := sha256.Sum256([]byte("grepmind-near/delivery-verification/v1:" + configSecret(cfg)))
 	s := &Service{db: db, hub: hub, enabled: enabled, offerTimeout: offerTimeout, availabilityLease: lease, verificationKey: key}
+	s.qaAccounting = cfg != nil && (cfg.Env == "qa" || cfg.Env == "test")
 	if len(completionRecorder) > 0 {
 		s.completionRecorder = completionRecorder[0]
 	}

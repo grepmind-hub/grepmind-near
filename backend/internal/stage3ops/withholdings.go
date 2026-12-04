@@ -54,9 +54,9 @@ type TDSCalcInput struct {
 }
 
 type TDSCalcResult struct {
-	Applicable   bool  `json:"applicable"`
-	AppliedBps   int64 `json:"applied_rate_bps"`
-	TDSAmount    int64 `json:"tds_amount_minor"`
+	Applicable bool  `json:"applicable"`
+	AppliedBps int64 `json:"applied_rate_bps"`
+	TDSAmount  int64 `json:"tds_amount_minor"`
 }
 
 // CalculateIncomeTaxTDS computes income-tax withholding with PAN-level threshold accumulation.
@@ -226,9 +226,22 @@ func scanRows(ctx context.Context, db interface {
 // RecordOrderWithholdingsTx computes and persists GST TCS and Income-tax TDS entries for an order.
 // Uses a transaction-scoped advisory lock on (PAN, FY) so concurrent orders under the same PAN
 // serialize threshold accumulation safely.
-func RecordOrderWithholdingsTx(ctx context.Context, tx *sqlx.Tx, orderID, businessID string, atTime time.Time, isSyntheticQA bool) error {
+func RecordOrderWithholdingsTx(ctx context.Context, tx *sqlx.Tx, orderID, businessID, captureAttemptID string, atTime time.Time, isSyntheticQA bool) error {
+	return recordOrderWithholdingsTx(ctx, tx, orderID, businessID, "verified_payment_capture", captureAttemptID, atTime, isSyntheticQA)
+}
+
+// RecordCODWithholdingsTx is called by synthetic cash collection in the same transaction as its posted journal.
+func RecordCODWithholdingsTx(ctx context.Context, tx *sqlx.Tx, orderID, businessID, collectionID string, atTime time.Time) error {
+	return recordOrderWithholdingsTx(ctx, tx, orderID, businessID, "verified_cod_collection", collectionID, atTime, true)
+}
+
+func recordOrderWithholdingsTx(ctx context.Context, tx *sqlx.Tx, orderID, businessID, sourceType, sourceID string, atTime time.Time, isSyntheticQA bool) error {
 	if atTime.IsZero() {
 		atTime = time.Now().UTC()
+	}
+	// Serialize replays for the same order even if the merchant's profile changes.
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "order-withholding:"+orderID); err != nil {
+		return err
 	}
 	var snap struct {
 		TaxableTotalMinor int64  `db:"taxable_total_minor"`
@@ -246,7 +259,15 @@ func RecordOrderWithholdingsTx(ctx context.Context, tx *sqlx.Tx, orderID, busine
 		PAN        sql.NullString `db:"pan"`
 		StateCode  string         `db:"state_code"`
 	}
-	if err := tx.QueryRowxContext(ctx, `SELECT gst_classification, entity_type, pan, state_code FROM merchant_tax_profiles WHERE business_id=$1::uuid AND status='approved' ORDER BY effective_from DESC LIMIT 1`, businessID).StructScan(&profile); err != nil {
+	profileQuery := `SELECT gst_classification, entity_type, pan, state_code FROM merchant_tax_profiles WHERE business_id=$1::uuid AND status='approved' ORDER BY effective_from DESC LIMIT 1`
+	profileArgs := []any{businessID}
+	if sourceType == "verified_cod_collection" {
+		profileQuery = `SELECT p.gst_classification,p.entity_type,p.pan,p.state_code
+			FROM merchant_tax_profiles p JOIN order_tax_snapshots s ON s.merchant_tax_profile_id=p.id
+			WHERE p.business_id=$1::uuid AND s.order_id=$2::uuid AND s.seller_business_id=p.business_id AND s.is_synthetic_qa`
+		profileArgs = append(profileArgs, orderID)
+	}
+	if err := tx.QueryRowxContext(ctx, profileQuery, profileArgs...).StructScan(&profile); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -254,10 +275,12 @@ func RecordOrderWithholdingsTx(ctx context.Context, tx *sqlx.Tx, orderID, busine
 	}
 
 	var non95Base int64
-	_ = tx.GetContext(ctx, &non95Base, `SELECT COALESCE(SUM(l.taxable_value_minor),0)
+	if err := tx.GetContext(ctx, &non95Base, `SELECT COALESCE(SUM(l.taxable_value_minor),0)
 		FROM order_line_tax_components l
 		JOIN order_tax_snapshots s ON s.id = l.order_snapshot_id
-		WHERE s.order_id=$1::uuid AND NOT l.is_section_9_5`, orderID)
+		WHERE s.order_id=$1::uuid AND NOT l.is_section_9_5`, orderID); err != nil {
+		return err
+	}
 
 	periodMonth := atTime.UTC().Format("2006-01")
 	yr := atTime.UTC().Year()
@@ -284,7 +307,9 @@ func RecordOrderWithholdingsTx(ctx context.Context, tx *sqlx.Tx, orderID, busine
 		})
 		if tcsRes.Applicable {
 			var exists bool
-			_ = tx.GetContext(ctx, &exists, `SELECT EXISTS(SELECT 1 FROM gst_tcs_entries WHERE order_id=$1::uuid AND entry_type='deduction')`, orderID)
+			if err := tx.GetContext(ctx, &exists, `SELECT EXISTS(SELECT 1 FROM gst_tcs_entries WHERE order_id=$1::uuid AND entry_type='deduction')`, orderID); err != nil {
+				return err
+			}
 			if !exists {
 				if _, err := tx.ExecContext(ctx, `INSERT INTO gst_tcs_entries(
 					rule_id, business_id, order_id, period_month, entry_type, taxable_base_minor,
@@ -296,6 +321,8 @@ func RecordOrderWithholdingsTx(ctx context.Context, tx *sqlx.Tx, orderID, busine
 				}
 			}
 		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
 	}
 
 	// 2. Income-tax TDS with PAN-level advisory lock
@@ -317,8 +344,10 @@ func RecordOrderWithholdingsTx(ctx context.Context, tx *sqlx.Tx, orderID, busine
 			return err
 		}
 		var priorGross int64
-		_ = tx.GetContext(ctx, &priorGross, `SELECT COALESCE(SUM(CASE WHEN entry_type='deduction' THEN gross_base_minor ELSE -gross_base_minor END),0)
-			FROM income_tax_tds_entries WHERE COALESCE(pan,'BIZ:'||business_id::text)=$1 AND financial_year=$2`, panKey, fy)
+		if err := tx.GetContext(ctx, &priorGross, `SELECT COALESCE(SUM(CASE WHEN entry_type='deduction' THEN gross_base_minor ELSE -gross_base_minor END),0)
+			FROM income_tax_tds_entries WHERE COALESCE(pan,'BIZ:'||business_id::text)=$1 AND financial_year=$2 AND is_synthetic_qa=$3`, panKey, fy, isSyntheticQA); err != nil {
+			return err
+		}
 		tdsRes := CalculateIncomeTaxTDS(TDSCalcInput{
 			GrossBaseMinor:       snap.TaxableTotalMinor,
 			PriorYearGrossMinor:  priorGross,
@@ -334,13 +363,17 @@ func RecordOrderWithholdingsTx(ctx context.Context, tx *sqlx.Tx, orderID, busine
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO income_tax_tds_entries(
 				rule_id, business_id, pan, financial_year, period_month, entry_type,
-				gross_base_minor, tds_rate_bps, tds_amount_minor, is_synthetic_qa
-			) VALUES($1::uuid,$2::uuid,NULLIF($3,''),$4,$5,'deduction',$6,$7,$8,$9)`,
+				gross_base_minor, tds_rate_bps, tds_amount_minor, is_synthetic_qa,
+				order_id, source_event_type, source_event_id
+			) VALUES($1::uuid,$2::uuid,NULLIF($3,''),$4,$5,'deduction',$6,$7,$8,$9,$10::uuid,$11,$12::uuid)
+			ON CONFLICT (source_event_type, source_event_id) WHERE source_event_id IS NOT NULL DO NOTHING`,
 				tdsRule.ID, businessID, profile.PAN.String, fy, periodMonth, snap.TaxableTotalMinor,
-				appliedBps, tdsRes.TDSAmount, isSyntheticQA); err != nil {
+				appliedBps, tdsRes.TDSAmount, isSyntheticQA, orderID, sourceType, sourceID); err != nil {
 				return err
 			}
 		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
 	}
 	return nil
 }

@@ -239,6 +239,36 @@ func ResolveCommercialPolicyTx(ctx context.Context, tx *sqlx.Tx, policyType, cat
 	return &p, nil
 }
 
+// PinCheckoutCommercialTermsTx records the actual fee policy references and
+// resolves both commission policies from one database statement snapshot.
+func PinCheckoutCommercialTermsTx(ctx context.Context, tx *sqlx.Tx, snapshotID, category string, at time.Time, delivery, platform, handling string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO checkout_commercial_terms(
+		checkout_tax_snapshot_id,effective_at,commission_policy_id,commission_policy_version,commission_type,commission_rate,
+		commercial_commission_policy_id,commercial_rate_bps,commercial_flat_minor,commission_gst_bps,
+		delivery_policy_id,platform_fee_policy_id,handling_fee_policy_id)
+		SELECT s.id,$3,base.id,base.version,base.commission_type,
+			CASE base.commission_type WHEN 'percentage_bps' THEN base.percentage_bps ELSE base.fixed_minor END,
+			cp.id,cp.rate_bps,cp.flat_amount_minor,cp.gst_rate_bps,
+			NULLIF($4,'')::uuid,NULLIF($5,'')::uuid,NULLIF($6,'')::uuid
+		FROM checkout_tax_snapshots s
+		LEFT JOIN LATERAL (
+			SELECT id,version,commission_type,percentage_bps,fixed_minor FROM merchant_commission_policies
+			WHERE status='approved' AND vertical=$2 AND (business_id=s.seller_business_id OR business_id IS NULL)
+			  AND effective_from<=$3 AND (effective_until IS NULL OR effective_until>$3)
+			ORDER BY (business_id IS NOT NULL) DESC,effective_from DESC,id LIMIT 1
+		) base ON true
+		LEFT JOIN LATERAL (
+			SELECT id,rate_bps,flat_amount_minor,gst_rate_bps FROM commercial_policies
+			WHERE status='approved' AND policy_type IN ('commission_merchant_override','commission_category')
+			  AND (business_id=s.seller_business_id OR business_id IS NULL) AND (category_slug=$2 OR category_slug IS NULL)
+			  AND effective_from<=$3 AND (effective_to IS NULL OR effective_to>$3)
+			ORDER BY (policy_type='commission_merchant_override') DESC,(business_id IS NOT NULL) DESC,
+				(category_slug IS NOT NULL) DESC,effective_from DESC,id LIMIT 1
+		) cp ON true
+		WHERE s.id=$1 AND s.is_synthetic_qa`, snapshotID, category, at, delivery, platform, handling)
+	return err
+}
+
 // ActivateSubscriptionTx idempotently activates a pending merchant subscription after verified payment.
 func ActivateSubscriptionTx(ctx context.Context, tx *sqlx.Tx, subID string, atTime time.Time) error {
 	if atTime.IsZero() {

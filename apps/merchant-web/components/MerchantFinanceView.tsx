@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, RefreshCw, WalletCards } from 'lucide-react';
-import { fetchMerchantFinanceOverview, fetchMerchantFinancePayables, fetchMerchantFinanceSettlements, MerchantApiError, MerchantFinanceOverview, MerchantPayableRow, MerchantSettlementRow } from '../lib/api';
+import { downloadMerchantFinanceReport, fetchMerchantFinanceOverview, fetchMerchantFinancePayables, fetchMerchantFinanceSettlements, MerchantApiError, MerchantFinanceOverview, MerchantPayableRow, MerchantSettlementRow } from '../lib/api';
 
 const money = (minor: number, currency = 'INR') => new Intl.NumberFormat('en-IN', { style: 'currency', currency }).format(Number(minor || 0) / 100);
 const card = 'rounded-2xl border border-borderMuted bg-white p-5 shadow-card';
@@ -13,6 +13,19 @@ export function MerchantFinanceView({ businessId }: { businessId: string }) {
   const [settlements, setSettlements] = useState<MerchantSettlementRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState('');
+  const [exporting, setExporting] = useState(false);
+  async function exportReport(report: 'merchant_payables' | 'merchant_settlements', format: 'csv' | 'xlsx') {
+    setExporting(true);
+    setExportError('');
+    try {
+      await downloadMerchantFinanceReport(businessId, report, format);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Report export unavailable.');
+    } finally {
+      setExporting(false);
+    }
+  }
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
@@ -36,6 +49,14 @@ export function MerchantFinanceView({ businessId }: { businessId: string }) {
     <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950"><strong>Settlement simulation only.</strong> Displayed payable is not a promise of payment or proof of available funds. Simulated batches do not transfer money. Commission and tax treatment follow only independently approved policy records.</div>
     {error && <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"><AlertCircle size={18} className="mt-0.5 shrink-0"/>{error}</div>}
     {loading ? <div className={card}>Loading financial records…</div> : !error && overview && <>
+      <div className="flex flex-wrap gap-3" aria-label="Finance report downloads">
+        {(['merchant_payables', 'merchant_settlements'] as const).flatMap((report) => (['csv', 'xlsx'] as const).map((format) =>
+          <button key={report + format} type="button" disabled={exporting} onClick={() => void exportReport(report, format)}
+            className="min-h-10 rounded-xl border border-borderMuted bg-white px-3 text-sm disabled:opacity-60">
+            {report === 'merchant_payables' ? 'Payables' : 'Settlements'} {format.toUpperCase()}
+          </button>))}
+      </div>
+      {exportError && <p role="alert" className="text-sm text-rose-800">{exportError}</p>}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[
         ['Customer order gross', overview.customer_gross_minor], ['Partner supply basis', overview.partner_gross_minor],
         ['Commission clearing', overview.commission_minor], ['Pending payable', overview.pending_payable_minor],

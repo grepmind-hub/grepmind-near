@@ -85,6 +85,17 @@ func (s *Service) CreatePayoutTransfer(ctx context.Context, batchType, batchID, 
 			if batchStatus != "approved" {
 				return fmt.Errorf("rider settlement batch must be in approved status to create payout transfer (current: %s)", batchStatus)
 			}
+			if err := financialledger.AuthorizeTx(ctx, tx, requestedBy, "finance.post"); err != nil {
+				return err
+			}
+			if err := s.requireRiderTreasury(ctx, tx, batchID, amountMinor); err != nil {
+				return err
+			}
+			if err := tx.GetContext(ctx, &transferID, "SELECT id::text FROM payout_transfers WHERE rider_batch_id=$1", batchID); err == nil {
+				return nil
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
 			// Find active verified beneficiary
 			err = tx.GetContext(ctx, &beneID, `SELECT id::text FROM bank_beneficiaries 
 				WHERE rider_user_id=$1 AND verification_status='verified' ORDER BY created_at DESC LIMIT 1`, riderID)
@@ -212,6 +223,11 @@ func (s *Service) ExecutePayoutTransfer(ctx context.Context, transferID, actorID
 		}
 		if tr.Status == "processing" || tr.Status == "reconciliation_required" {
 			return ErrAttemptInFlight
+		}
+		if tr.RiderBatch.Valid {
+			if err := s.requireRiderTreasury(ctx, tx, tr.RiderBatch.String, tr.AmountMinor); err != nil {
+				return err
+			}
 		}
 
 		// Two-person approval check: Approver must exist and differ from requester
@@ -451,17 +467,31 @@ func (s *Service) ReconcileTransfer(ctx context.Context, transferID, actorID str
 		return nil, err
 	}
 
-	if fResult.Status == "succeeded" && attempt.Status != "succeeded" {
+	if fResult.Status == "succeeded" {
 		var tr struct {
 			AmountMinor   int64
 			PayoutType    string
 			MerchantBatch sql.NullString
 			RiderBatch    sql.NullString
+			Status        string
 		}
-		_ = s.db.QueryRowxContext(ctx, `SELECT amount_minor, payout_type, merchant_batch_id::text, rider_batch_id::text FROM payout_transfers WHERE id=$1`, transferID).Scan(
-			&tr.AmountMinor, &tr.PayoutType, &tr.MerchantBatch, &tr.RiderBatch)
-
-		_ = s.db.Transaction(ctx, func(tx *sqlx.Tx) error {
+		err = s.db.Transaction(ctx, func(tx *sqlx.Tx) error {
+			if err := tx.QueryRowxContext(ctx, `SELECT amount_minor,payout_type,merchant_batch_id::text,rider_batch_id::text,status
+				FROM payout_transfers WHERE id=$1 FOR UPDATE`, transferID).
+				Scan(&tr.AmountMinor, &tr.PayoutType, &tr.MerchantBatch, &tr.RiderBatch, &tr.Status); err != nil {
+				return err
+			}
+			if tr.Status == "succeeded" {
+				if tr.RiderBatch.Valid {
+					_, err := tx.ExecContext(ctx, `UPDATE rider_settlement_batches SET status='reconciled'
+						WHERE id=$1 AND status='succeeded'`, tr.RiderBatch.String)
+					return err
+				}
+				return nil
+			}
+			if tr.Status != "processing" && tr.Status != "reconciliation_required" {
+				return fmt.Errorf("payout transfer is not awaiting reconciliation")
+			}
 			var disbursementAccount string
 			if s.env == "qa" || s.env == "test" {
 				disbursementAccount = "simulated_payout_disbursement_clearing"
@@ -470,15 +500,19 @@ func (s *Service) ReconcileTransfer(ctx context.Context, transferID, actorID str
 			}
 
 			var clearID, disbID string
-			_ = tx.GetContext(ctx, &clearID, `SELECT id::text FROM financial_accounts WHERE account_code='payout_clearing_liability' AND currency='INR'`)
-			_ = tx.GetContext(ctx, &disbID, `SELECT id::text FROM financial_accounts WHERE account_code=$1 AND currency='INR'`, disbursementAccount)
+			if err := tx.GetContext(ctx, &clearID, `SELECT id::text FROM financial_accounts WHERE account_code='payout_clearing_liability' AND currency='INR'`); err != nil {
+				return err
+			}
+			if err := tx.GetContext(ctx, &disbID, `SELECT id::text FROM financial_accounts WHERE account_code=$1 AND currency='INR'`, disbursementAccount); err != nil {
+				return err
+			}
 
 			lines := []financialledger.Line{
 				{AccountID: clearID, Side: "debit", Amount: tr.AmountMinor, Memo: "Discharge payout clearing liability via reconciliation resolution"},
 				{AccountID: disbID, Side: "credit", Amount: tr.AmountMinor, Memo: "Settlement disbursement confirmed by provider status query"},
 			}
 
-			disbJournal, _ := financialledger.PostJournalTx(ctx, tx, financialledger.PostInput{
+			disbJournal, err := financialledger.PostJournalTx(ctx, tx, financialledger.PostInput{
 				Currency:       "INR",
 				SourceType:     "payout_disbursement",
 				SourceID:       attempt.ID,
@@ -489,23 +523,35 @@ func (s *Service) ReconcileTransfer(ctx context.Context, transferID, actorID str
 				Reason:         "Reconciliation resolved in-flight transfer to succeeded",
 				Lines:          lines,
 			})
-
-			_, _ = tx.ExecContext(ctx, `UPDATE payout_transfer_attempts 
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE payout_transfer_attempts
 				SET status='succeeded', provider_transfer_id=$2, utr_number=$3, completed_at=now() WHERE id=$1`,
-				attempt.ID, fResult.ProviderTransferID, fResult.UTR)
-
-			_, _ = tx.ExecContext(ctx, `UPDATE payout_transfers 
+				attempt.ID, fResult.ProviderTransferID, fResult.UTR); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE payout_transfers
 				SET status='succeeded', disbursement_journal_id=$2, completed_at=now(), updated_at=now() 
-				WHERE id=$1`, transferID, disbJournal.ID)
+				WHERE id=$1`, transferID, disbJournal.ID); err != nil {
+				return err
+			}
 
 			if tr.MerchantBatch.Valid {
-				_, _ = tx.ExecContext(ctx, `UPDATE merchant_settlement_batch_items SET status='settled' WHERE batch_id=$1`, tr.MerchantBatch.String)
+				_, err := tx.ExecContext(ctx, `UPDATE merchant_settlement_batch_items SET status='settled' WHERE batch_id=$1`, tr.MerchantBatch.String)
+				return err
 			} else if tr.RiderBatch.Valid {
-				_, _ = tx.ExecContext(ctx, `UPDATE rider_settlement_batch_items SET status='settled' WHERE batch_id=$1`, tr.RiderBatch.String)
-				_, _ = tx.ExecContext(ctx, `UPDATE rider_settlement_batches SET status='reconciled' WHERE id=$1`, tr.RiderBatch.String)
+				if _, err := tx.ExecContext(ctx, `UPDATE rider_settlement_batch_items SET status='settled' WHERE batch_id=$1`, tr.RiderBatch.String); err != nil {
+					return err
+				}
+				_, err := tx.ExecContext(ctx, `UPDATE rider_settlement_batches SET status='reconciled' WHERE id=$1`, tr.RiderBatch.String)
+				return err
 			}
 			return nil
 		})
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return &fResult, nil

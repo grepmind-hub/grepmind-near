@@ -3,10 +3,12 @@ package payouts
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
 	"grepmind-near/backend/internal/financialledger"
 )
@@ -152,7 +154,7 @@ func (s *Service) CreateRiderSettlementBatch(ctx context.Context, riderID, perio
 			  AND e.effective_at >= $2::date AND e.effective_at <= ($3::date + interval '1 day')
 			  AND NOT EXISTS (
 				  SELECT 1 FROM rider_settlement_batch_items bi 
-				  WHERE bi.earning_entry_id=e.id AND bi.status='allocated'
+				  WHERE bi.earning_entry_id=e.id AND bi.status IN ('allocated','settled')
 			  )
 			ORDER BY e.effective_at ASC FOR UPDATE OF e`, riderID, periodStart, periodEnd)
 		if err != nil {
@@ -234,6 +236,15 @@ func (s *Service) ApproveRiderSettlementBatch(ctx context.Context, batchID, acto
 		if createdBy == actorID {
 			return fmt.Errorf("SELF_APPROVAL_FORBIDDEN: creator cannot approve their own rider settlement batch")
 		}
+		if status == "approved" {
+			var approvedBy string
+			if err := tx.GetContext(ctx, &approvedBy, "SELECT approved_by::text FROM rider_settlement_batches WHERE id=$1", batchID); err != nil {
+				return err
+			}
+			if approvedBy == actorID {
+				return nil
+			}
+		}
 		if status != "draft" && status != "reviewed" {
 			return fmt.Errorf("batch cannot be approved in state: %s", status)
 		}
@@ -241,6 +252,10 @@ func (s *Service) ApproveRiderSettlementBatch(ctx context.Context, batchID, acto
 		_, err = tx.ExecContext(ctx, `UPDATE rider_settlement_batches 
 			SET status='approved', approved_by=$2, approved_at=now(), approval_reason=$3 WHERE id=$1`,
 			batchID, actorID, reason)
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Message == "INSUFFICIENT_TREASURY_FUNDING" {
+			return ErrInsufficientTreasuryFunding
+		}
 		return err
 	})
 }

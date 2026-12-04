@@ -25,6 +25,7 @@ import 'package:grepmind_mobile/core/screens/customer_addresses_screen.dart';
 import 'package:grepmind_mobile/core/screens/rider_application_screen.dart';
 import 'package:grepmind_mobile/core/screens/rider_workspace_screen.dart';
 import 'package:grepmind_mobile/core/screens/rider_earnings_screen.dart';
+import 'package:grepmind_mobile/core/screens/about_abashyaka_screen.dart';
 
 /// Cached Riverpod provider for customer delivery addresses, keyed by user ID.
 final customerAddressesProvider = FutureProvider.autoDispose
@@ -1026,6 +1027,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           title: isCustomer ? 'Account & Portals' : 'Account & Portal',
           options: [
             ...accountOptions,
+            const AboutAbashyakaLink(),
             if (!isCustomer) ...[const Divider(), ...preferenceOptions],
           ],
         ),

@@ -354,6 +354,17 @@ func (s *Service) ConfirmDelivery(w http.ResponseWriter, r *http.Request, riderI
 				return err
 			}
 		}
+		if s.qaAccounting {
+			var enabled bool
+			if err := tx.GetContext(r.Context(), &enabled, `SELECT to_regprocedure('public.record_qa_fulfillment_accounting(uuid)') IS NOT NULL`); err != nil {
+				return err
+			}
+			if enabled {
+				if _, err := tx.ExecContext(r.Context(), `SELECT public.record_qa_fulfillment_accounting($1)`, jobID); err != nil {
+					return err
+				}
+			}
+		}
 		return nil
 	})
 	if err != nil {

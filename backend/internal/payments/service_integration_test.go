@@ -626,6 +626,40 @@ func TestSandboxPaymentWebhookAndLedgerPostGISAcceptance(t *testing.T) {
 		}
 		providerRefund.Status = "succeeded"
 		provider.SetRefund(providerRefund)
+		if _, err := db.Exec(`UPDATE financial_feature_config SET financial_posting_enabled=false,updated_by=$1,
+			change_reason='Disposable refund evidence retention fixture' WHERE singleton`, rootID); err != nil {
+			t.Fatal(err)
+		}
+		deferred := VerifiedProviderEvent{ObjectType: "refund", Provider: sandboxProviderName, EventID: "evt-refund-accounting-deferred",
+			ProviderReference: refundRef, Status: "succeeded", AmountMinor: 5000, Currency: "INR", EventAt: time.Now().UTC()}
+		deferredBody, _ := json.Marshal(deferred)
+		deferredSignature := provider.Sign(deferredBody, time.Now())
+		if got := callWebhook(deferredBody, deferredSignature); got.Code != http.StatusAccepted || !strings.Contains(got.Body.String(), "reconciliation_required") {
+			t.Fatalf("verified refund when posting is off: %d %s", got.Code, got.Body.String())
+		}
+		var savedState string
+		var earlyJournalCount int
+		if err := db.QueryRowx(`SELECT e.processing_state,
+			(SELECT count(*) FROM financial_journals j WHERE j.source_type='sandbox_payment_refund' AND j.source_id=$1::uuid::text)
+			FROM payment_provider_events e WHERE e.provider_event_id=$2 AND e.refund_id=$1`,
+			refundID, deferred.EventID).Scan(&savedState, &earlyJournalCount); err != nil ||
+			savedState != "reconciliation_required" || earlyJournalCount != 0 {
+			t.Fatalf("refund evidence state=%q journal count=%d err=%v", savedState, earlyJournalCount, err)
+		}
+		if got := callWebhook(deferredBody, deferredSignature); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), "duplicate") {
+			t.Fatalf("deferred evidence replay: %d %s", got.Code, got.Body.String())
+		}
+		if _, err := db.Exec(`UPDATE financial_feature_config SET financial_posting_enabled=true,updated_by=$1,
+			change_reason='Disposable refund posting recovery fixture' WHERE singleton`, rootID); err != nil {
+			t.Fatal(err)
+		}
+		reconcile := httptest.NewRequest(http.MethodPost, "/api/v1/admin/payments/refunds/"+refundID+"/reconcile", nil)
+		reconcile.SetPathValue("id", refundID)
+		reconciled := httptest.NewRecorder()
+		svc.ReconcileSandboxRefund(reconciled, reconcile, rootID)
+		if reconciled.Code != http.StatusOK || !strings.Contains(reconciled.Body.String(), `"processing_state":"processed"`) {
+			t.Fatalf("authorized refund recovery status=%d body=%s", reconciled.Code, reconciled.Body.String())
+		}
 		refundEvent := VerifiedProviderEvent{ObjectType: "refund", Provider: sandboxProviderName, EventID: "evt-refund-success-1", ProviderReference: refundRef, Status: "succeeded", AmountMinor: 5000, Currency: "INR", EventAt: time.Now().UTC()}
 		refundBody, _ := json.Marshal(refundEvent)
 		refundSignature := provider.Sign(refundBody, time.Now())

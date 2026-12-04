@@ -107,4 +107,78 @@ func TestComplianceAndTaxMasterIntegration(t *testing.T) {
 	if _, err := db.Exec(`DELETE FROM compliance_audit_events WHERE entity_id=$1::uuid`, created.Data.ID); err == nil {
 		t.Fatal("expected immutable compliance_audit_events trigger to reject DELETE")
 	}
+
+	post := func(payload any, actor string, handler func(http.ResponseWriter, *http.Request, string), want int) string {
+		t.Helper()
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		handler(rec, httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(raw)), actor)
+		if rec.Code != want {
+			t.Fatalf("expected %d, got %d: %s", want, rec.Code, rec.Body.String())
+		}
+		var result struct{ Data struct{ ID string } }
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result.Data.ID
+	}
+	profile := map[string]string{"legal_name": "Abashyaka Demo Entity", "trade_name": "Abashyaka Demo",
+		"entity_type": "llp", "registered_address": "Demo Registered Office, Odisha",
+		"state_code": "21", "pan": "DEMOA0000A", "tan": "DEMO00000A", "cin_or_llpin": "DEMO-0001"}
+	post(profile, plainAdminID, svc.CreatePlatformLegalProfile, http.StatusForbidden)
+	profileID := post(profile, makerID, svc.CreatePlatformLegalProfile, http.StatusCreated)
+	approve := map[string]string{"decision": "approved", "reason": "Independent disposable QA review"}
+	decideProfile := func(id string) func(http.ResponseWriter, *http.Request, string) {
+		return func(w http.ResponseWriter, r *http.Request, actor string) {
+			svc.DecidePlatformLegalProfile(w, r, actor, id)
+		}
+	}
+	post(approve, makerID, decideProfile(profileID), http.StatusForbidden)
+	post(approve, checkerID, decideProfile(profileID), http.StatusOK)
+	for kind, number := range map[string]string{"gst_regular": "DEMO-GST-QA", "gst_tcs": "DEMO-TCS-QA"} {
+		id := post(map[string]string{"legal_profile_id": profileID, "registration_type": kind, "registration_number": number,
+			"issuing_authority": "Disposable QA", "state_code": "21"}, makerID, svc.CreatePlatformRegistration, http.StatusCreated)
+		post(approve, checkerID, func(w http.ResponseWriter, r *http.Request, actor string) {
+			svc.DecidePlatformRegistration(w, r, actor, id)
+		}, http.StatusOK)
+	}
+	licenceID := post(map[string]string{"owner_type": "platform", "licence_type": "fssai_central",
+		"licence_number": "DEMO-FSSAI-QA", "issuing_authority": "Disposable QA"}, makerID,
+		func(w http.ResponseWriter, r *http.Request, actor string) { svc.CreateLicence(w, r, actor, "", true) }, http.StatusCreated)
+	post(approve, checkerID, func(w http.ResponseWriter, r *http.Request, actor string) {
+		svc.DecideLicence(w, r, actor, licenceID)
+	}, http.StatusOK)
+	profile["legal_name"] = "Abashyaka Demo Revised Entity"
+	replacementID := post(profile, makerID, svc.CreatePlatformLegalProfile, http.StatusCreated)
+	checkPublic := func(id, legalName string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		svc.GetPublicBusinessProfile(rec, httptest.NewRequest(http.MethodGet, "/api/v1/platform/business-profile", nil))
+		var body struct{ Data map[string]string }
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusOK ||
+			rec.Header().Get("Cache-Control") != "no-store" || len(body.Data) != 4 ||
+			body.Data["version"] != id || body.Data["legal_name"] != legalName ||
+			body.Data["registered_address"] != profile["registered_address"] || body.Data["trade_name"] != profile["trade_name"] {
+			t.Fatalf("unexpected public profile version, cache or fields: status=%d decode=%v", rec.Code, err)
+		}
+	}
+	checkPublic(profileID, "Abashyaka Demo Entity")
+	var activeID string
+	if err := db.Get(&activeID, `SELECT id::text FROM platform_legal_profiles WHERE status='approved'`); err != nil || activeID != profileID {
+		t.Fatalf("pending replacement changed active profile %q: %v", activeID, err)
+	}
+	post(approve, checkerID, decideProfile(replacementID), http.StatusOK)
+	checkPublic(replacementID, "Abashyaka Demo Revised Entity")
+	var active, history, registrations, licences int
+	if err := db.QueryRow(`SELECT
+		(SELECT count(*) FROM platform_legal_profiles WHERE status='approved' AND id=$1),
+		(SELECT count(*) FROM platform_legal_profiles WHERE status='superseded' AND id=$2 AND effective_to IS NOT NULL),
+		(SELECT count(*) FROM platform_registrations WHERE legal_profile_id=$2 AND status='approved'),
+		(SELECT count(*) FROM compliance_licences WHERE id=$3 AND status='approved')`, replacementID, profileID, licenceID).
+		Scan(&active, &history, &registrations, &licences); err != nil || active != 1 || history != 1 || registrations != 2 || licences != 1 {
+		t.Fatalf("demo profile active=%d history=%d registrations=%d licences=%d: %v", active, history, registrations, licences, err)
+	}
 }

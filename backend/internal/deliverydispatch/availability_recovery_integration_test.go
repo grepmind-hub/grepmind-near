@@ -46,6 +46,10 @@ func TestAvailabilityReturnAutomaticallyReopensEligibleDispatch(t *testing.T) {
 		{`INSERT INTO businesses(id,owner_user_id,name,slug,description,category_slug,phone_e164,address_text,locality,city,postal_code,location,status,verification_status)
 			VALUES($1,$2,'QA Availability Partner',$3,'Disposable dispatch recovery partner','restaurant',$4,'QA pickup','Kuanpal','Cuttack','754082',ST_SetSRID(ST_MakePoint(85.75,20.45)::geography,4326),'approved','verified')`, []any{businessID, merchantID, "qa-availability-" + uuid.NewString(), phone()}},
 		{`INSERT INTO rider_profiles(user_id,display_name,vehicle_type,status) VALUES($1,'QA Availability Rider','bicycle','approved')`, []any{riderID}},
+		{`INSERT INTO rider_documents(rider_profile_id,requirement_id,bucket,object_key,content_type,size_bytes,sha256,review_status,reviewed_at)
+			SELECT p.id,q.id,'qa-fixture',p.id::text||'/'||q.id::text,'image/png',1,sha256(convert_to(p.id::text||q.id::text,'UTF8')),'accepted',now()
+			FROM rider_profiles p JOIN rider_document_requirements q ON q.is_active AND q.is_required AND q.vehicle_type IN ('any',p.vehicle_type)
+			WHERE p.user_id=$1`, []any{riderID}},
 		{`INSERT INTO rider_profile_localities(rider_profile_id,locality_id,status) SELECT id,$2,'approved' FROM rider_profiles WHERE user_id=$1`, []any{riderID, localityID}},
 		{`INSERT INTO rider_availability_sessions(rider_user_id,is_online,lease_expires_at,last_heartbeat_at) VALUES($1,false,now(),now())`, []any{riderID}},
 		{`INSERT INTO customer_orders(id,customer_user_id,business_id,order_type,status,fulfillment_type,item_total,grand_total,reference_code,delivery_locality_id)

@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'about_abashyaka_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:grepmind_mobile/core/network/api_client.dart';
@@ -3305,6 +3306,7 @@ class _RiderWorkspaceProfileScreenState
                       body: 'Your service locality access is controlled by Abashyaka Admin. GPS tracking is not active in this phase and no real customer locations are shared outside assigned delivery scopes.',
                     ),
                     const SizedBox(height: 16),
+                    const AboutAbashyakaLink(),
                     OutlinedButton.icon(
                       key: const ValueKey('rider_logout_button'),
                       onPressed: () => _confirmLogout(context),

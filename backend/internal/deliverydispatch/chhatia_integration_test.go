@@ -16,6 +16,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"grepmind-near/backend/internal/platformfulfillment"
 	"grepmind-near/backend/internal/riderearnings"
+	"grepmind-near/backend/internal/stage3ops"
 	"grepmind-near/backend/pkg/config"
 	"grepmind-near/backend/pkg/database"
 )
@@ -39,6 +40,7 @@ func TestChhatiaDeliveryTimelineAndLocalityIsolation(t *testing.T) {
 	}
 	defer db.Close()
 	ctx := context.Background()
+	t.Setenv("APP_ENV", "qa")
 	const chhatiaID = "02200000-0000-4000-8000-000000000201"
 	const kuanpalID = "02200000-0000-4000-8000-000000000101"
 	var localityEnabled bool
@@ -56,6 +58,17 @@ func TestChhatiaDeliveryTimelineAndLocalityIsolation(t *testing.T) {
 	var rootAdminID string
 	if err := db.GetContext(ctx, &rootAdminID, `SELECT id::text FROM users WHERE phone_e164='+910000000000'`); err != nil {
 		t.Fatalf("load isolated primary admin: %v", err)
+	}
+	var systemPosting bool
+	if err := db.GetContext(ctx, &systemPosting, `SELECT to_regprocedure('public.post_system_rider_earning(uuid)') IS NOT NULL`); err != nil {
+		t.Fatal(err)
+	}
+	if systemPosting {
+		if _, err := db.ExecContext(ctx, `UPDATE financial_feature_config
+			SET financial_posting_enabled=true,sandbox_rider_settlement_enabled=true,sandbox_payment_enabled=true,updated_by=$1,
+			change_reason='Disposable Chhatia system posting test' WHERE singleton`, rootAdminID); err != nil {
+			t.Fatal(err)
+		}
 	}
 	chhatiaRiderID, kuanpalRiderID := newID(), newID()
 	businessID, orderID, addressID, quoteID := newID(), newID(), newID(), newID()
@@ -88,6 +101,15 @@ func TestChhatiaDeliveryTimelineAndLocalityIsolation(t *testing.T) {
 			t.Fatalf("create disposable Chhatia fixture: %v", err)
 		}
 	}
+	if _, err := db.ExecContext(ctx, `UPDATE businesses SET is_synthetic=true WHERE id=$1`, businessID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO rider_documents(rider_profile_id,requirement_id,bucket,object_key,content_type,size_bytes,sha256,review_status,reviewed_by,reviewed_at)
+		SELECT p.id,q.id,'qa-fixture',p.id::text||'/'||q.id::text,'image/png',1,sha256(convert_to(p.id::text||q.id::text,'UTF8')),'accepted',$3,now()
+		FROM rider_profiles p JOIN rider_document_requirements q ON q.is_active AND q.is_required AND q.vehicle_type IN ('any',p.vehicle_type)
+		WHERE p.user_id IN ($1,$2)`, chhatiaRiderID, kuanpalRiderID, rootAdminID); err != nil {
+		t.Fatal(err)
+	}
 	countRows := func(query string, args ...any) int {
 		var count int
 		if err := db.GetContext(ctx, &count, query, args...); err != nil {
@@ -119,7 +141,7 @@ func TestChhatiaDeliveryTimelineAndLocalityIsolation(t *testing.T) {
 	}
 
 	earnings := riderearnings.NewService(db, &config.Config{Env: "qa", RiderEarningsPostingEnabled: true, RiderEarningsAllowSynthetic: true})
-	dispatch := NewService(db, nil, &config.Config{RiderDispatchEnabled: true, RiderOfferTimeout: 30 * time.Second, RiderAvailabilityLease: 2 * time.Minute, JWTSecret: "disposable-chhatia-test-secret"}, earnings.RecordCompletionTx)
+	dispatch := NewService(db, nil, &config.Config{Env: "qa", RiderDispatchEnabled: true, RiderOfferTimeout: 30 * time.Second, RiderAvailabilityLease: 2 * time.Minute, JWTSecret: "disposable-chhatia-test-secret"}, earnings.RecordCompletionTx)
 	if err := dispatch.Process(ctx); err != nil {
 		t.Fatalf("process Chhatia dispatch: %v", err)
 	}
@@ -195,6 +217,48 @@ func TestChhatiaDeliveryTimelineAndLocalityIsolation(t *testing.T) {
 	}
 	if got := deliveryAction("/rider/delivery-jobs/"+jobID+"/delivery/confirm", `{"code":"00000000"}`, chhatiaRiderID, dispatch.ConfirmDelivery); got.Code != 200 || !strings.Contains(got.Body.String(), `"idempotent":true`) {
 		t.Fatalf("duplicate delivered command was not idempotent: HTTP %d %s", got.Code, got.Body.String())
+	}
+	var fulfillmentIntake bool
+	if err := db.GetContext(ctx, &fulfillmentIntake, `SELECT to_regprocedure('public.record_qa_fulfillment_accounting(uuid)') IS NOT NULL`); err != nil {
+		t.Fatal(err)
+	}
+	if fulfillmentIntake {
+		var state, eventID string
+		if err := db.QueryRowxContext(ctx, `SELECT f.processing_state,f.fulfillment_event_id::text
+			FROM qa_fulfillment_accounting_events f JOIN delivery_execution_events e ON e.id=f.fulfillment_event_id
+			WHERE f.order_id=$1 AND e.job_id=$2 AND e.event_type='customer_otp_verified'`, orderID, jobID).Scan(&state, &eventID); err != nil || state != "pending" {
+			t.Fatalf("expected pending event from verified delivery: state=%q err=%v", state, err)
+		}
+		tx, err := db.BeginTxx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		for _, statement := range []string{
+			"GRANT INSERT ON qa_fulfillment_accounting_events TO abashyaka_api",
+			"SET LOCAL ROLE abashyaka_api",
+		} {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `SELECT public.record_qa_fulfillment_accounting($1)`, jobID); err != nil {
+			t.Fatalf("API role could not replay verified delivery intake: %v", err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO qa_fulfillment_accounting_events(order_id,fulfillment_event_id) VALUES($1,$2)`, orderID, eventID); err == nil || !strings.Contains(err.Error(), "restricted accounting writer") {
+			t.Fatalf("API role direct event insert was not rejected by the guard: %v", err)
+		}
+		if err := tx.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+		if got := countRows(`SELECT count(*) FROM qa_fulfillment_accounting_events WHERE order_id=$1`, orderID); got != 1 {
+			t.Fatalf("expected exactly one accounting intake event after replay, got %d", got)
+		}
+		report := httptest.NewRecorder()
+		stage3ops.NewService(db).GetCAReportSummary(report, httptest.NewRequest("GET", "/?scope=synthetic_only", nil), rootAdminID)
+		if report.Code != http.StatusOK || !strings.Contains(report.Body.String(), `"pending_fulfillment_accounting":`) {
+			t.Fatalf("pending fulfillment accounting missing from QA report: %d %s", report.Code, report.Body.String())
+		}
 	}
 	var earningCount int
 	var earningAmount int64
@@ -279,6 +343,14 @@ func TestChhatiaDeliveryTimelineAndLocalityIsolation(t *testing.T) {
 	workers.Wait()
 	if got := countRows(`SELECT count(*) FROM rider_earning_entries WHERE delivery_job_id=$1 AND entry_type IN ('delivery_earning','unpriced')`, jobID); got != 1 {
 		t.Fatalf("concurrent earning posting created %d delivery effects", got)
+	}
+	if systemPosting {
+		if got := countRows(`SELECT count(*) FROM rider_earning_entries e
+			JOIN rider_earning_financial_mappings m ON m.earning_entry_id=e.id
+			JOIN financial_journals j ON j.id=m.financial_journal_id
+			WHERE e.delivery_job_id=$1 AND j.status='posted' AND j.system_actor='qa_accounting' AND m.amount_minor=475`, jobID); got != 1 {
+			t.Fatalf("expected one automatic earning journal after duplicate and concurrent completion, got %d", got)
+		}
 	}
 	adjustmentKey := "qa-adjustment-" + uuid.NewString()
 	adjustmentRequest := func(amount int64, key string) *httptest.ResponseRecorder {

@@ -11,10 +11,13 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"grepmind-near/backend/internal/billing"
 	"grepmind-near/backend/internal/financialledger"
+	"grepmind-near/backend/internal/stage3ops"
 	"grepmind-near/backend/pkg/database"
 )
 
@@ -119,6 +122,36 @@ func (s *Service) RecordCollectionTx(ctx context.Context, tx *sqlx.Tx, jobID, ri
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO cod_audit_events(actor_user_id,obligation_id,collection_id,event_type,reason,metadata)
 		VALUES($1,$2,$3,'collection_recorded','Customer OTP handover confirmed; synthetic QA collection only',jsonb_build_object('amount_minor',$4::bigint,'environment','synthetic_qa'))`, riderID, obligationID, collectionID, amount)
+	if err != nil {
+		return err
+	}
+	// Phase 7A is explicitly provisioned by pinned commercial policy in isolated QA.
+	var policyTable bool
+	if err := tx.GetContext(ctx, &policyTable, `SELECT to_regclass('public.qa_cod_accounting_policies') IS NOT NULL`); err != nil || !policyTable {
+		return err
+	}
+	var businessID, orderSource string
+	err = tx.QueryRowxContext(ctx, `SELECT b.id::text,s.order_source
+		FROM order_tax_snapshots s JOIN businesses b ON b.id=s.seller_business_id AND b.is_synthetic
+		JOIN checkout_commercial_terms c ON c.checkout_tax_snapshot_id=s.quote_snapshot_id
+		JOIN qa_cod_accounting_policies p ON p.commercial_policy_id=c.commercial_commission_policy_id
+		JOIN financial_feature_config f ON f.singleton AND f.financial_posting_enabled AND f.sandbox_cod_enabled
+			AND f.sandbox_merchant_settlement_enabled
+			AND NOT (f.upi_enabled OR f.cod_enabled OR f.merchant_settlement_enabled OR f.payout_enabled
+				OR f.real_money_enabled OR f.statutory_tax_enabled OR f.statutory_billing_enabled)
+		WHERE s.order_id=$1 AND s.is_synthetic_qa AND s.currency='INR' AND s.grand_total_minor=$2`,
+		orderID, amount).Scan(&businessID, &orderSource)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	at := time.Now().UTC()
+	if err := stage3ops.RecordCODWithholdingsTx(ctx, tx, orderID, businessID, collectionID, at); err != nil {
+		return err
+	}
+	_, err = billing.IssueDocumentsForOrderTx(ctx, tx, orderID, orderSource, "", at)
 	return err
 }
 

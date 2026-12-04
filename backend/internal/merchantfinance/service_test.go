@@ -204,6 +204,8 @@ func TestPayableSnapshotInsertSetsRequiredSourceEventPostGIS(t *testing.T) {
 		financial_journal_id UUID NOT NULL UNIQUE, created_by UUID NOT NULL,
 		product_gst_collected_minor BIGINT NOT NULL DEFAULT 0,
 		commission_gst_minor BIGINT NOT NULL DEFAULT 0,
+		authorized_deductions_minor BIGINT NOT NULL DEFAULT 0,
+		calculation_version INTEGER NOT NULL DEFAULT 1,
 		gst_tcs_minor BIGINT NOT NULL DEFAULT 0,
 		income_tax_tds_minor BIGINT NOT NULL DEFAULT 0,
 		merchant_discount_minor BIGINT NOT NULL DEFAULT 0,
@@ -218,7 +220,7 @@ func TestPayableSnapshotInsertSetsRequiredSourceEventPostGIS(t *testing.T) {
 		"3e000000-0000-4000-8000-000000000101",
 		"f532ec05-8aa0-4825-9dca-9590e44711c7", 1,
 		34500, 22000, 0, 22000, "sandbox_upi_capture", make([]byte, 32),
-		"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "4c000000-0000-4000-8000-000000000005")
+		"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "4c000000-0000-4000-8000-000000000005", 0, false)
 	if err != nil {
 		t.Fatalf("insert payable snapshot: %v", err)
 	}

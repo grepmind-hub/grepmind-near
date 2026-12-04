@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
 	"grepmind-near/backend/internal/billing"
 	"grepmind-near/backend/internal/financialledger"
@@ -164,6 +165,11 @@ func (s *Service) RequestRefund(w http.ResponseWriter, r *http.Request, userID s
 		return e
 	})
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "P0001" && pgErr.Message == "automatic order accounting is incomplete" {
+			writeFailure(w, http.StatusConflict, "ORDER_ACCOUNTING_INCOMPLETE", "Refund requests can resume after order accounting is complete.")
+			return
+		}
 		var failure *apiFailure
 		if !errors.As(err, &failure) {
 			logger.Log.Error().Err(err).Msg("payment refund request failed")
@@ -412,13 +418,19 @@ func (s *Service) processVerifiedRefundEvent(ctx context.Context, event Verified
 		}
 		var id, orderID, status, currency string
 		var amount int64
-		err = tx.QueryRowxContext(ctx, `SELECT id::text,order_id::text,status,currency,amount_minor FROM payment_refunds WHERE provider=$1 AND provider_reference=$2 FOR UPDATE`, event.Provider, event.ProviderReference).Scan(&id, &orderID, &status, &currency, &amount)
+		err = tx.GetContext(ctx, &orderID, `SELECT o.id::text FROM customer_orders o JOIN payment_refunds r ON r.order_id=o.id
+			WHERE r.provider=$1 AND r.provider_reference=$2 FOR UPDATE OF o`, event.Provider, event.ProviderReference)
 		if errors.Is(err, sql.ErrNoRows) {
 			result = "quarantined"
 			_, e := tx.ExecContext(ctx, `UPDATE payment_provider_events SET processing_state='quarantined',processing_result='unknown refund reference' WHERE id=$1`, eventID)
 			return e
 		}
 		if err != nil {
+			return err
+		}
+		if err := tx.QueryRowxContext(ctx, `SELECT id::text,status,currency,amount_minor FROM payment_refunds
+			WHERE order_id=$1 AND provider=$2 AND provider_reference=$3 FOR UPDATE`, orderID, event.Provider, event.ProviderReference).
+			Scan(&id, &status, &currency, &amount); err != nil {
 			return err
 		}
 		var attemptID string
@@ -462,41 +474,267 @@ func (s *Service) processVerifiedRefundEvent(ctx context.Context, event Verified
 		if event.Status != "succeeded" {
 			return errors.New("unsupported refund status")
 		}
-		journalID, err := postSandboxRefund(ctx, tx, id, attemptID, event)
-		if err != nil {
+		deferAccounting := func(code, reason string) error {
+			result = "reconciliation_required"
+			if status == "approved" || status == "processing" {
+				if _, err := tx.ExecContext(ctx, `UPDATE payment_refunds SET status='reconciliation_required',
+					failure_code=$2,updated_at=now() WHERE id=$1`, id, code); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO payment_refund_audit_events(refund_id,event_type,reason)
+				VALUES($1,'reconciliation_required',$2)`, id, reason); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, `UPDATE payment_provider_events SET processing_state='reconciliation_required',
+				processing_result=$2,refund_id=$3 WHERE id=$1`, eventID, reason, id)
 			return err
 		}
 		if status != "processing" && status != "reconciliation_required" && status != "failed" && status != "succeeded" {
-			return &apiFailure{409, "REFUND_STATE_CONFLICT", "Verified refund success requires an approved provider refund."}
+			return deferAccounting("refund_state_conflict", "Verified provider success requires an approved refund before posting.")
 		}
-		if status != "succeeded" {
-			if _, err = tx.ExecContext(ctx, `UPDATE payment_refunds SET status='succeeded',provider_event_id=$2,financial_journal_id=$3,failure_code=NULL,updated_at=now() WHERE id=$1`, id, event.EventID, journalID); err != nil {
+		var journalID string
+		if status == "succeeded" {
+			if err := tx.GetContext(ctx, &journalID, `SELECT financial_journal_id::text FROM payment_refunds WHERE id=$1`, id); err != nil {
 				return err
 			}
-			if _, err = tx.ExecContext(ctx, `INSERT INTO payment_refund_audit_events(refund_id,event_type,reason,metadata) VALUES($1,'provider_succeeded','Verified synthetic provider refund succeeded',jsonb_build_object('journal_id',$2::text))`, id, journalID); err != nil {
+		} else {
+			var requiresReversal bool
+			if err := tx.GetContext(ctx, &requiresReversal, `SELECT
+				EXISTS (SELECT 1 FROM merchant_payable_snapshots WHERE order_id=$1::uuid AND calculation_version=2)
+				OR EXISTS (SELECT 1 FROM financial_journals WHERE source_type='order_receipt_allocation'
+					AND source_id=$1::uuid::text AND status='posted')`, orderID); err != nil {
 				return err
 			}
-			var billingEnabled, sandboxEnabled bool
-			_ = tx.QueryRowxContext(ctx, `SELECT statutory_billing_enabled, sandbox_payment_enabled FROM financial_feature_config WHERE singleton=true`).Scan(&billingEnabled, &sandboxEnabled)
-			var origDocID string
-			var origSynthetic bool
-			if err := tx.QueryRowxContext(ctx, `SELECT d.id::text, d.is_synthetic_qa FROM billing_documents d
-				JOIN payment_intents pi ON pi.order_id = d.order_id
-				JOIN payment_attempts pa ON pa.payment_intent_id = pi.id
-				WHERE pa.id=$1::uuid AND d.document_type <> 'credit_note' AND d.status='issued'
-				ORDER BY d.issued_at ASC LIMIT 1`, attemptID).Scan(&origDocID, &origSynthetic); err == nil && origDocID != "" {
-				billEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
-				if billingEnabled || ((billEnv == "qa" || billEnv == "test") && origSynthetic && sandboxEnabled) {
-					if _, cnErr := billing.IssueCreditNoteTx(ctx, tx, origDocID, "refund:"+id, "", "Verified refund credit note", event.AmountMinor, time.Now().UTC()); cnErr != nil {
-						return cnErr
+			if _, err := tx.ExecContext(ctx, `SAVEPOINT refund_accounting`); err != nil {
+				return err
+			}
+			postErr := func() error {
+				componentRefund := false
+				if requiresReversal {
+					env := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+					if env != "qa" && env != "test" {
+						return sql.ErrNoRows
+					}
+					var err error
+					journalID, err = postQAComponentRefundTx(ctx, tx, id, eventID, event.EventAt)
+					if err != nil {
+						return err
+					}
+					componentRefund = journalID != ""
+				}
+				if requiresReversal && !componentRefund {
+					var available bool
+					if err := tx.GetContext(ctx, &available, `SELECT to_regprocedure('public.post_qa_full_merchant_refund(uuid,uuid)') IS NOT NULL`); err != nil {
+						return err
+					}
+					if !available {
+						return sql.ErrNoRows
+					}
+					var invoice string
+					var amount int64
+					if err := tx.QueryRowxContext(ctx, `SELECT invoice_id::text,invoice_minor
+						FROM public.qa_full_merchant_refund_document($1,$2)`, id, eventID).Scan(&invoice, &amount); err != nil {
+						return err
+					}
+					if _, err := billing.IssueCreditNoteTx(ctx, tx, invoice, "refund:"+id+":merchant", "",
+						"Verified synthetic full merchant refund", amount, event.EventAt); err != nil {
+						return err
+					}
+					if _, err := tx.ExecContext(ctx, `SELECT public.post_qa_full_merchant_refund($1,$2)`, id, eventID); err != nil {
+						return err
 					}
 				}
+				if !componentRefund {
+					journalID, err = postSandboxRefund(ctx, tx, id, attemptID, event)
+					if err != nil {
+						return err
+					}
+				}
+				if _, err = tx.ExecContext(ctx, `UPDATE payment_refunds SET status='succeeded',provider_event_id=$2,financial_journal_id=$3,failure_code=NULL,updated_at=now() WHERE id=$1`, id, event.EventID, journalID); err != nil {
+					return err
+				}
+				if _, err = tx.ExecContext(ctx, `INSERT INTO payment_refund_audit_events(refund_id,event_type,reason,metadata) VALUES($1,'provider_succeeded','Verified synthetic provider refund succeeded',jsonb_build_object('journal_id',$2::text))`, id, journalID); err != nil {
+					return err
+				}
+				if requiresReversal {
+					return nil
+				}
+				var billingEnabled, sandboxEnabled bool
+				if err := tx.QueryRowxContext(ctx, `SELECT statutory_billing_enabled, sandbox_payment_enabled FROM financial_feature_config WHERE singleton=true`).Scan(&billingEnabled, &sandboxEnabled); err != nil {
+					return err
+				}
+				var origDocID string
+				var origSynthetic bool
+				var originalTotal int64
+				lookupErr := tx.QueryRowxContext(ctx, `SELECT d.id::text, d.is_synthetic_qa,d.grand_total_minor FROM billing_documents d
+					JOIN payment_intents pi ON pi.order_id = d.order_id
+					JOIN payment_attempts pa ON pa.payment_intent_id = pi.id
+					WHERE pa.id=$1::uuid AND d.document_type <> 'credit_note' AND d.status='issued'
+					ORDER BY d.issued_at ASC,d.id LIMIT 1`, attemptID).Scan(&origDocID, &origSynthetic, &originalTotal)
+				if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
+					return lookupErr
+				}
+				if lookupErr == nil && origDocID != "" {
+					billEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+					if billingEnabled || ((billEnv == "qa" || billEnv == "test") && origSynthetic && sandboxEnabled) {
+						creditAmount := event.AmountMinor
+						var planned bool
+						if (billEnv == "qa" || billEnv == "test") && origSynthetic && sandboxEnabled {
+							var err error
+							creditAmount, planned, err = preRecognitionRefundCredit(ctx, tx, orderID, id, event.AmountMinor)
+							if err != nil {
+								return err
+							}
+						}
+						if !planned && (billEnv == "qa" || billEnv == "test") && origSynthetic && sandboxEnabled && creditAmount > originalTotal {
+							// The single merchant invoice excludes untaxed and unrecognized fees.
+							var singleFullRefund bool
+							if err := tx.GetContext(ctx, &singleFullRefund, `SELECT EXISTS (
+								SELECT 1 FROM order_tax_snapshots s JOIN billing_documents d ON d.order_tax_snapshot_id=s.id
+								JOIN payment_attempts a ON a.id=$2 AND a.amount_minor=s.grand_total_minor AND a.status='succeeded'
+								WHERE s.order_id=$3 AND s.is_synthetic_qa AND d.id=$1 AND d.is_synthetic_qa
+								  AND d.issuer_type='merchant' AND d.document_type='tax_invoice'
+								  AND s.grand_total_minor=$4 AND d.grand_total_minor=s.item_gross_minor
+								  AND s.delivery_tax_minor=0 AND s.platform_fee_tax_minor=0
+								  AND s.merchant_discount_minor=0 AND s.platform_discount_minor=0 AND s.rounding_adjustment_minor=0
+								  AND s.grand_total_minor=d.grand_total_minor+s.delivery_fee_minor+s.platform_fee_minor
+								  AND NOT EXISTS (SELECT 1 FROM billing_documents x WHERE x.order_id=s.order_id AND x.id<>d.id AND x.status='issued')
+								  AND NOT EXISTS (SELECT 1 FROM payment_refunds r WHERE r.order_id=s.order_id AND r.id<>$5 AND r.status<>'rejected')
+								  AND NOT EXISTS (SELECT 1 FROM income_tax_tds_entries x WHERE x.order_id=s.order_id AND x.tds_amount_minor<>0)
+								  AND NOT EXISTS (SELECT 1 FROM gst_tcs_entries x WHERE x.order_id=s.order_id
+								    AND (x.business_id<>s.seller_business_id OR NOT x.is_synthetic_qa OR x.entry_type<>'deduction'
+								      OR x.period_month<>to_char(now() AT TIME ZONE 'Asia/Kolkata','YYYY-MM') OR x.remittance_reference IS NOT NULL))
+								  AND (SELECT count(*) FROM gst_tcs_entries x WHERE x.order_id=s.order_id)<=1
+							)`, origDocID, attemptID, orderID, event.AmountMinor, id); err != nil {
+								return err
+							}
+							if singleFullRefund {
+								creditAmount = originalTotal
+								if _, err := tx.ExecContext(ctx, `INSERT INTO gst_tcs_entries(rule_id,business_id,order_id,period_month,entry_type,
+									taxable_base_minor,tcs_rate_bps,cgst_tcs_minor,sgst_tcs_minor,igst_tcs_minor,total_tcs_minor,is_synthetic_qa)
+									SELECT rule_id,business_id,order_id,period_month,'refund_reversal',
+										taxable_base_minor,tcs_rate_bps,cgst_tcs_minor,sgst_tcs_minor,igst_tcs_minor,total_tcs_minor,true
+									FROM gst_tcs_entries WHERE order_id=$1 AND entry_type='deduction'`, orderID); err != nil {
+									return err
+								}
+							}
+						}
+						if _, cnErr := billing.IssueCreditNoteTx(ctx, tx, origDocID, "refund:"+id, "", "Verified refund credit note", creditAmount, time.Now().UTC()); cnErr != nil {
+							return cnErr
+						}
+					}
+				}
+				return nil
+			}()
+			if postErr != nil {
+				if _, err := tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT refund_accounting`); err != nil {
+					return err
+				}
+				if requiresReversal {
+					return deferAccounting("recognized_refund_pending", "Verified provider refund requires reversal of recognized accounting.")
+				}
+				return deferAccounting("refund_posting_pending", "Verified provider refund could not be posted and requires reconciliation.")
+			}
+			if _, err := tx.ExecContext(ctx, `RELEASE SAVEPOINT refund_accounting`); err != nil {
+				return err
 			}
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE payment_provider_events SET processing_state='processed',processing_result='verified refund success recorded',refund_id=$2,financial_journal_id=$3 WHERE id=$1`, eventID, id, journalID)
 		return err
 	})
 	return result, err
+}
+
+// preRecognitionRefundCredit accounts for the invoice and capture-time TCS
+// portions of an opted-in synthetic refund under the existing order lock.
+func preRecognitionRefundCredit(ctx context.Context, tx *sqlx.Tx, orderID, refundID string, amount int64) (int64, bool, error) {
+	var available bool
+	if err := tx.GetContext(ctx, &available, "SELECT to_regprocedure('public.qa_pre_recognition_refund_components(uuid,uuid)') IS NOT NULL"); err != nil || !available {
+		return amount, false, err
+	}
+	var priorJSON, refundedJSON sql.NullString
+	if err := tx.QueryRowxContext(ctx, `SELECT
+		to_json(public.qa_pre_recognition_refund_components($1,$2))::text,
+		to_json(public.qa_pre_recognition_refund_components($1,NULL))::text`, orderID, refundID).
+		Scan(&priorJSON, &refundedJSON); err != nil {
+		return 0, false, err
+	}
+	if !priorJSON.Valid || !refundedJSON.Valid {
+		return amount, false, nil
+	}
+	var prior, refunded []int64
+	if json.Unmarshal([]byte(priorJSON.String), &prior) != nil || json.Unmarshal([]byte(refundedJSON.String), &refunded) != nil ||
+		len(prior) != 7 || len(refunded) != 7 {
+		return 0, false, errors.New("invalid pre-recognition refund components")
+	}
+	var total, priorSupply, refundedSupply int64
+	for i := range prior {
+		delta := refunded[i] - prior[i]
+		if delta < 0 {
+			return 0, false, errors.New("pre-recognition refund components moved backwards")
+		}
+		total += delta
+		if i <= 3 {
+			priorSupply += prior[i]
+			refundedSupply += refunded[i]
+		}
+	}
+	if total != amount || refundedSupply <= priorSupply {
+		return 0, false, errors.New("pre-recognition refund does not match the verified payment and invoice")
+	}
+	var credited, reversed int64
+	if err := tx.QueryRowxContext(ctx, `SELECT
+		(SELECT COALESCE(sum(grand_total_minor),0) FROM billing_documents WHERE order_id=$1 AND document_type='credit_note' AND status='issued'),
+		(SELECT COALESCE(sum(total_tcs_minor),0) FROM gst_tcs_entries WHERE order_id=$1 AND entry_type='refund_reversal')`, orderID).
+		Scan(&credited, &reversed); err != nil {
+		return 0, false, err
+	}
+	if credited != priorSupply || reversed != prior[3] {
+		return 0, false, errors.New("prior pre-recognition refund documents or TCS do not reconcile")
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO gst_tcs_entries(rule_id,business_id,order_id,period_month,entry_type,
+		taxable_base_minor,tcs_rate_bps,cgst_tcs_minor,sgst_tcs_minor,igst_tcs_minor,total_tcs_minor,is_synthetic_qa)
+		SELECT t.rule_id,t.business_id,t.order_id,t.period_month,'refund_reversal',
+			floor(t.taxable_base_minor::numeric*$3/s.item_gross_minor)::bigint-floor(t.taxable_base_minor::numeric*$2/s.item_gross_minor)::bigint,
+			t.tcs_rate_bps,c.split,
+			CASE WHEN t.igst_tcs_minor>0 THEN 0 ELSE $5::bigint-$4::bigint-c.split END,
+			CASE WHEN t.igst_tcs_minor>0 THEN $5::bigint-$4::bigint ELSE 0 END,$5::bigint-$4::bigint,true
+		FROM gst_tcs_entries t JOIN order_tax_snapshots s ON s.order_id=t.order_id
+		CROSS JOIN LATERAL (SELECT COALESCE(
+			floor(t.cgst_tcs_minor::numeric*$5/NULLIF(t.total_tcs_minor,0))::bigint
+			 -floor(t.cgst_tcs_minor::numeric*$4/NULLIF(t.total_tcs_minor,0))::bigint,0) AS split) c
+		WHERE t.order_id=$1 AND t.entry_type='deduction' AND t.is_synthetic_qa`,
+		orderID, priorSupply, refundedSupply, prior[3], refunded[3]); err != nil {
+		return 0, false, err
+	}
+	return refundedSupply - priorSupply, true, nil
+}
+
+func postQAComponentRefundTx(ctx context.Context, tx *sqlx.Tx, refundID, eventID string, at time.Time) (string, error) {
+	var available bool
+	if err := tx.GetContext(ctx, &available, `SELECT to_regprocedure('public.post_qa_component_refund(uuid,uuid)') IS NOT NULL`); err != nil || !available {
+		return "", err
+	}
+	var invoice string
+	var consideration int64
+	err := tx.QueryRowxContext(ctx, `SELECT invoice_id::text,parts[1]+parts[2]+parts[3]+parts[4]+parts[7]
+		FROM public.qa_component_refund_plan($1,$2)`, refundID, eventID).Scan(&invoice, &consideration)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if consideration > 0 {
+		if _, err := billing.IssueCreditNoteTx(ctx, tx, invoice, "refund:"+refundID+":merchant", "",
+			"Verified synthetic merchant component refund", consideration, at); err != nil {
+			return "", err
+		}
+	}
+	var journal string
+	err = tx.GetContext(ctx, &journal, `SELECT public.post_qa_component_refund($1,$2)::text`, refundID, eventID)
+	return journal, err
 }
 
 func postSandboxRefund(ctx context.Context, tx *sqlx.Tx, refundID, attemptID string, event VerifiedProviderEvent) (string, error) {
@@ -535,7 +773,9 @@ func (s *Service) ReconcileSandboxRefund(w http.ResponseWriter, r *http.Request,
 		writeFailure(w, 404, "REFUND_RECONCILIATION_REQUIRED", "Sandbox provider has no matching refund reference.")
 		return
 	}
-	ev := VerifiedProviderEvent{ObjectType: "refund", Provider: sandboxProviderName, EventID: "reconcile-" + ref + "-" + pr.Status + "-" + shortHash(fmt.Sprintf("%d:%s", pr.AmountMinor, pr.Currency)), ProviderReference: pr.Reference, Status: pr.Status, Currency: pr.Currency, AmountMinor: pr.AmountMinor, EventAt: time.Now().UTC()}
+	// A fresh authenticated provider read is new evidence. The refund journal
+	// remains keyed to the refund ID across both reconciliation and webhooks.
+	ev := VerifiedProviderEvent{ObjectType: "refund", Provider: sandboxProviderName, EventID: "reconcile-refund-" + uuid.NewString(), ProviderReference: pr.Reference, Status: pr.Status, Currency: pr.Currency, AmountMinor: pr.AmountMinor, EventAt: time.Now().UTC()}
 	raw, _ := json.Marshal(ev)
 	result, err := s.processVerifiedRefundEvent(r.Context(), ev, raw, "kid=server-reconcile")
 	if err != nil {

@@ -4,16 +4,20 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/csv"
+	"encoding/xml"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 	"grepmind-near/backend/pkg/database"
 )
 
@@ -124,6 +128,7 @@ func TestStage3RE2EPoliciesPANConcurrencyAndXLSXPostGIS(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, pair := range []struct{ oid, bid string }{{o1, biz1}, {o2, biz2}} {
 		p := pair
+		attemptID := uuid.NewString()
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -131,11 +136,16 @@ func TestStage3RE2EPoliciesPANConcurrencyAndXLSXPostGIS(t *testing.T) {
 			if err != nil {
 				return
 			}
-			if err := RecordOrderWithholdingsTx(ctx, txW, p.oid, p.bid, time.Now().UTC(), true); err != nil {
-				_ = txW.Rollback()
-				return
+			defer txW.Rollback()
+			for replay := 0; replay < 2; replay++ {
+				if err := RecordOrderWithholdingsTx(ctx, txW, p.oid, p.bid, attemptID, time.Now().UTC(), true); err != nil {
+					t.Errorf("record withholding for %s: %v", p.oid, err)
+					return
+				}
 			}
-			_ = txW.Commit()
+			if err := txW.Commit(); err != nil {
+				t.Errorf("commit withholding for %s: %v", p.oid, err)
+			}
 		}()
 	}
 	wg.Wait()
@@ -154,18 +164,59 @@ func TestStage3RE2EPoliciesPANConcurrencyAndXLSXPostGIS(t *testing.T) {
 	if tdsAccumCount != 2 || tdsDeductedCount != 1 || totalTDSMinor != 400 {
 		t.Fatalf("expected 2 PAN accumulation entries, 1 positive TDS deduction, and exact 400 minor TDS, got accum=%d deducted=%d total=%d", tdsAccumCount, tdsDeductedCount, totalTDSMinor)
 	}
+	var linkedOrders int
+	if err := db.Get(&linkedOrders, `SELECT count(DISTINCT order_id) FROM income_tax_tds_entries
+		WHERE order_id IN ($1,$2) AND source_event_type='verified_payment_capture' AND source_event_id IS NOT NULL`, o1, o2); err != nil || linkedOrders != 2 {
+		t.Fatalf("expected both orders to have exact capture links: count=%d err=%v", linkedOrders, err)
+	}
+
+	// A second order for the same merchant on the same day must have its own
+	// deduction and must not alter the first order's attributable amount.
+	var firstOrderTDS int64
+	if err := db.Get(&firstOrderTDS, `SELECT tds_amount_minor FROM income_tax_tds_entries WHERE order_id=$1`, o1); err != nil {
+		t.Fatal(err)
+	}
+	sameMerchantOrder := uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO order_tax_snapshots(order_id,order_source,customer_user_id,seller_business_id,place_of_supply_state,pricing_method,item_gross_minor,taxable_total_minor,grand_total_minor,is_synthetic_qa)
+		VALUES($1,'merchant',$2,$3,'21','inclusive',40000,40000,40000,true)`, sameMerchantOrder, rootID, biz1); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Transaction(ctx, func(tx *sqlx.Tx) error {
+		return RecordOrderWithholdingsTx(ctx, tx, sameMerchantOrder, biz1, uuid.NewString(), time.Now().UTC(), true)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var firstAfter, secondAmount int64
+	if err := db.QueryRow(`SELECT
+		COALESCE(SUM(tds_amount_minor) FILTER (WHERE order_id=$1),0),
+		COALESCE(SUM(tds_amount_minor) FILTER (WHERE order_id=$2),0)
+		FROM income_tax_tds_entries WHERE business_id=$3 AND order_id IN ($1,$2)`,
+		o1, sameMerchantOrder, biz1).Scan(&firstAfter, &secondAmount); err != nil {
+		t.Fatal(err)
+	}
+	if firstAfter != firstOrderTDS || secondAmount != 400 {
+		t.Fatalf("same-day withholding attribution first=%d want=%d second=%d want=400", firstAfter, firstOrderTDS, secondAmount)
+	}
 
 	// 4. XLSX & CSV export content parity across all 5 supported report types + invalid type rejection
+	if _, err := db.Exec(`INSERT INTO income_tax_tds_entries(rule_id,business_id,financial_year,period_month,entry_type,gross_base_minor,tds_rate_bps,tds_amount_minor,remittance_reference,is_synthetic_qa)
+		SELECT rule_id,business_id,financial_year,period_month,'deduction',1700,100,17,'qa-unlinked-remittance',true
+		FROM income_tax_tds_entries WHERE order_id=$1`, o1); err != nil {
+		t.Fatal(err)
+	}
 	svc := NewService(db)
 	expectedHeaders := map[string]struct {
 		sheet  string
 		header string
 	}{
-		"gst_summary":      {"GST Summary", "place_of_supply_state"},
-		"tcs_register":     {"TCS Register", "total_tcs_minor"},
-		"tds_register":     {"TDS Register", "tds_amount_minor"},
-		"invoice_register": {"Invoice Register", "document_number"},
-		"trial_balance":    {"Trial Balance", "account_code"},
+		"gst_summary":       {"GST Summary", "place_of_supply_state"},
+		"tcs_register":      {"TCS Register", "total_tcs_minor"},
+		"tds_register":      {"TDS Register", "tds_amount_minor"},
+		"invoice_register":  {"Invoice Register", "document_number"},
+		"trial_balance":     {"Trial Balance", "account_code"},
+		"chart_of_accounts": {"Chart of Accounts", "normal_side"},
+		"journal_register":  {"Journal Register", "journal_id"},
+		"general_ledger":    {"General Ledger", "posted_at_ist"},
 	}
 	for rpt, exp := range expectedHeaders {
 		recCSV := httptest.NewRecorder()
@@ -201,6 +252,13 @@ func TestStage3RE2EPoliciesPANConcurrencyAndXLSXPostGIS(t *testing.T) {
 		if !strings.Contains(shXML, exp.header) {
 			t.Fatalf("XLSX %s missing header %s in sheet1.xml", rpt, exp.header)
 		}
+		if rpt == "tds_register" {
+			for _, expected := range []string{"historical_unlinked", "qa-unlinked-remittance", "event_linked", sameMerchantOrder} {
+				if !strings.Contains(recCSV.Body.String(), expected) || !strings.Contains(shXML, expected) {
+					t.Fatalf("TDS exports missing attribution evidence %q", expected)
+				}
+			}
+		}
 	}
 	recBad := httptest.NewRecorder()
 	svc.ExportCAReportXLSX(recBad, httptest.NewRequest(http.MethodGet, "/?type=unknown_bad", nil), rootID)
@@ -217,5 +275,133 @@ func TestStage3RE2EPoliciesPANConcurrencyAndXLSXPostGIS(t *testing.T) {
 	svc.ExportCAReportCSV(recSynthOnly, httptest.NewRequest(http.MethodGet, "/?type=tcs_register&scope=synthetic_only", nil), rootID)
 	if recSynthOnly.Code != http.StatusOK || !strings.Contains(recSynthOnly.Body.String(), o1) {
 		t.Fatalf("synthetic_only scope missing synthetic order %s", o1)
+	}
+	if _, err := db.Exec(`INSERT INTO income_tax_tds_entries(rule_id,business_id,financial_year,period_month,entry_type,gross_base_minor,tds_rate_bps,tds_amount_minor,remittance_reference,is_synthetic_qa,created_at)
+		SELECT e.rule_id,e.business_id,'2024-25','2024-04','deduction',1700,100,17,'qa-bulk-tds',true,'2024-04-02 00:00:00+05:30'::timestamptz
+		FROM income_tax_tds_entries e CROSS JOIN generate_series(1,1001) WHERE e.order_id=$1`, o1); err != nil {
+		t.Fatal(err)
+	}
+	request := "/?type=tds_register&scope=synthetic_only&financial_year=2024-25&date_from=2024-04-02&date_to=2024-04-02"
+	largeCSV := httptest.NewRecorder()
+	svc.ExportCAReportCSV(largeCSV, httptest.NewRequest(http.MethodGet, request, nil), rootID)
+	if got := strings.Count(largeCSV.Body.String(), "qa-bulk-tds"); largeCSV.Code != http.StatusOK || got != 1001 {
+		t.Fatalf("large period CSV status=%d rows=%d", largeCSV.Code, got)
+	}
+	largeXLSX := httptest.NewRecorder()
+	svc.ExportCAReportXLSX(largeXLSX, httptest.NewRequest(http.MethodGet, request, nil), rootID)
+	workbook, err := zip.NewReader(bytes.NewReader(largeXLSX.Body.Bytes()), int64(largeXLSX.Body.Len()))
+	if err != nil || largeXLSX.Code != http.StatusOK {
+		t.Fatalf("large period XLSX status=%d err=%v", largeXLSX.Code, err)
+	}
+	sheet, err := workbook.Open("xl/worksheets/sheet1.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sheet.Close()
+	sheetData, err := io.ReadAll(sheet)
+	if got := bytes.Count(sheetData, []byte("qa-bulk-tds")); err != nil || got != 1001 {
+		t.Fatalf("large period XLSX rows=%d err=%v", got, err)
+	}
+	csvRows, err := csv.NewReader(bytes.NewReader(largeCSV.Body.Bytes())).ReadAll()
+	if err != nil || len(csvRows) != 1002 {
+		t.Fatalf("large period CSV parsed rows=%d: %v", len(csvRows), err)
+	}
+	var worksheet struct {
+		Rows []struct {
+			Cells []struct {
+				Type  string `xml:"t,attr"`
+				Value string `xml:"v"`
+			} `xml:"c"`
+		} `xml:"sheetData>row"`
+	}
+	if err := xml.Unmarshal(sheetData, &worksheet); err != nil || len(worksheet.Rows) != len(csvRows) {
+		t.Fatalf("large period XLSX parsed rows=%d: %v", len(worksheet.Rows), err)
+	}
+	var exportedTDS int64
+	for i, row := range csvRows[1:] {
+		cells := worksheet.Rows[i+1].Cells
+		if len(cells) != len(row) {
+			t.Fatalf("export row %d has different CSV and XLSX column counts", i+1)
+		}
+		for _, col := range []int{6, 7, 8} {
+			if cells[col].Type != "n" || cells[col].Value != row[col] {
+				t.Fatalf("export row %d column %d differs or is not an XLSX numeric cell", i+1, col+1)
+			}
+		}
+		tds, err := strconv.ParseInt(row[8], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exportedTDS += tds
+	}
+	if exportedTDS != 17017 {
+		t.Fatalf("expected 17017 paise total TDS across both formats, got %d", exportedTDS)
+	}
+
+	var exportBusiness string
+	if err := db.Get(&exportBusiness, `SELECT business_id::text FROM gst_tcs_entries WHERE order_id=$1 LIMIT 1`, o1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO gst_tcs_entries(rule_id,business_id,order_id,period_month,entry_type,
+		taxable_base_minor,tcs_rate_bps,igst_tcs_minor,total_tcs_minor,remittance_reference,is_synthetic_qa,created_at)
+		SELECT e.rule_id,e.business_id,gen_random_uuid(),v.month,'deduction',
+			2000,50,10,10,concat('qa-bulk-tcs-',n),v.synthetic,v.created_at
+		FROM (SELECT rule_id,business_id FROM gst_tcs_entries WHERE order_id=$1 LIMIT 1) e
+		CROSS JOIN (VALUES ('2024-04',true,'2024-04-02 00:00:00+05:30'::timestamptz,1001),
+			('2024-04',true,'2024-04-03 00:00:00+05:30'::timestamptz,1),
+			('2024-04',false,'2024-04-02 00:00:00+05:30'::timestamptz,1),
+			('2023-04',true,'2024-04-02 00:00:00+05:30'::timestamptz,1)) v(month,synthetic,created_at,entries)
+		CROSS JOIN LATERAL generate_series(1,v.entries) n`, o1); err != nil {
+		t.Fatal(err)
+	}
+	request = "/?type=tcs_register&scope=synthetic_only&financial_year=2024-25&date_from=2024-04-02&date_to=2024-04-02&business_id=" + exportBusiness
+	largeCSV, largeXLSX = httptest.NewRecorder(), httptest.NewRecorder()
+	svc.ExportCAReportCSV(largeCSV, httptest.NewRequest(http.MethodGet, request, nil), rootID)
+	svc.ExportCAReportXLSX(largeXLSX, httptest.NewRequest(http.MethodGet, request, nil), rootID)
+	if largeCSV.Code != http.StatusOK || largeXLSX.Code != http.StatusOK {
+		t.Fatalf("TCS export status CSV=%d XLSX=%d", largeCSV.Code, largeXLSX.Code)
+	}
+	csvRows, err = csv.NewReader(bytes.NewReader(largeCSV.Body.Bytes())).ReadAll()
+	if err != nil || len(csvRows) != 1002 {
+		t.Fatalf("TCS CSV rows=%d: %v", len(csvRows), err)
+	}
+	workbook, err = zip.NewReader(bytes.NewReader(largeXLSX.Body.Bytes()), int64(largeXLSX.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tcsSheet, err := workbook.Open("xl/worksheets/sheet1.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tcsSheet.Close()
+	worksheet.Rows = nil
+	if err := xml.NewDecoder(tcsSheet).Decode(&worksheet); err != nil || len(worksheet.Rows) != len(csvRows) {
+		t.Fatalf("TCS XLSX rows=%d: %v", len(worksheet.Rows), err)
+	}
+	var exportedTCS int64
+	for i, row := range csvRows[1:] {
+		cells := worksheet.Rows[i+1].Cells
+		if len(cells) != len(row) || row[0] != "2024-04" || row[1] != exportBusiness {
+			t.Fatalf("incorrect TCS export row %d: %v", i+1, row)
+		}
+		for col := 4; col <= 9; col++ {
+			if cells[col].Type != "n" || cells[col].Value != row[col] {
+				t.Fatalf("TCS export row %d column %d differs or is not numeric", i+1, col+1)
+			}
+		}
+		amount, err := strconv.ParseInt(row[9], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exportedTCS += amount
+	}
+	if exportedTCS != 10010 {
+		t.Fatalf("TCS export total=%d, expected 10010 paise", exportedTCS)
+	}
+	priorDate := httptest.NewRecorder()
+	svc.ExportCAReportCSV(priorDate, httptest.NewRequest(http.MethodGet,
+		"/?type=tds_register&scope=synthetic_only&financial_year=2024-25&date_to=2024-04-01", nil), rootID)
+	if priorDate.Code != http.StatusOK || strings.Contains(priorDate.Body.String(), "qa-bulk-tds") {
+		t.Fatalf("IST period cutoff mismatch: HTTP %d", priorDate.Code)
 	}
 }

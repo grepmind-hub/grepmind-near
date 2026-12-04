@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/http"
 	"strings"
 	"time"
@@ -129,22 +130,24 @@ func IssueDocumentsForOrderTx(ctx context.Context, tx *sqlx.Tx, orderID, orderSo
 		atTime = time.Now().UTC()
 	}
 	var snap struct {
-		ID                 string         `db:"id"`
-		CustomerUserID     string         `db:"customer_user_id"`
-		SellerBusinessID   string         `db:"seller_business_id"`
-		MerchantProfileID  sql.NullString `db:"merchant_tax_profile_id"`
-		SupplierGSTIN      sql.NullString `db:"supplier_gstin"`
-		PlatformGSTIN      sql.NullString `db:"platform_gstin"`
-		PlaceOfSupplyState string         `db:"place_of_supply_state"`
-		DeliveryFeeMinor   int64          `db:"delivery_fee_minor"`
-		DeliveryTaxMinor   int64          `db:"delivery_tax_minor"`
-		PlatformFeeMinor   int64          `db:"platform_fee_minor"`
-		PlatformFeeTaxMinor int64         `db:"platform_fee_tax_minor"`
-		IsSyntheticQA      bool           `db:"is_synthetic_qa"`
+		ID                  string         `db:"id"`
+		CustomerUserID      string         `db:"customer_user_id"`
+		SellerBusinessID    string         `db:"seller_business_id"`
+		MerchantProfileID   sql.NullString `db:"merchant_tax_profile_id"`
+		SupplierGSTIN       sql.NullString `db:"supplier_gstin"`
+		PlatformGSTIN       sql.NullString `db:"platform_gstin"`
+		PlaceOfSupplyState  string         `db:"place_of_supply_state"`
+		DeliveryFeeMinor    int64          `db:"delivery_fee_minor"`
+		DeliveryTaxMinor    int64          `db:"delivery_tax_minor"`
+		PlatformFeeMinor    int64          `db:"platform_fee_minor"`
+		PlatformFeeTaxMinor int64          `db:"platform_fee_tax_minor"`
+		IsSyntheticQA       bool           `db:"is_synthetic_qa"`
+		ProfileAsOf         time.Time      `db:"profile_as_of"`
 	}
 	err := tx.QueryRowxContext(ctx, `SELECT id::text, customer_user_id::text, seller_business_id::text,
 		merchant_tax_profile_id::text, supplier_gstin, platform_gstin, place_of_supply_state,
-		delivery_fee_minor, delivery_tax_minor, platform_fee_minor, platform_fee_tax_minor, is_synthetic_qa
+		delivery_fee_minor, delivery_tax_minor, platform_fee_minor, platform_fee_tax_minor, is_synthetic_qa,
+		COALESCE((SELECT q.created_at FROM checkout_tax_snapshots q WHERE q.id=quote_snapshot_id),created_at) AS profile_as_of
 		FROM order_tax_snapshots WHERE order_id=$1::uuid AND order_source=$2`, orderID, orderSource).StructScan(&snap)
 	if err != nil {
 		return nil, fmt.Errorf("order tax snapshot not found for billing: %w", err)
@@ -162,8 +165,13 @@ func IssueDocumentsForOrderTx(ctx context.Context, tx *sqlx.Tx, orderID, orderSo
 	}
 
 	var platLegalName, platAddr string
-	_ = tx.QueryRowxContext(ctx, `SELECT legal_name, registered_address FROM platform_legal_profiles WHERE status='approved' ORDER BY approved_at DESC LIMIT 1`).
-		Scan(&platLegalName, &platAddr)
+	if err := tx.QueryRowxContext(ctx, `SELECT legal_name, registered_address FROM platform_legal_profiles
+		WHERE status IN ('approved','superseded') AND approved_at <= $1
+			AND effective_from <= $1 AND (effective_to IS NULL OR effective_to > $1)
+			AND (NOT is_synthetic_profile OR $2)
+		ORDER BY is_synthetic_profile DESC,approved_at DESC,id LIMIT 1`, snap.ProfileAsOf,snap.IsSyntheticQA).Scan(&platLegalName, &platAddr); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
 	if platLegalName == "" {
 		platLegalName = "Abashyaka Platform (Draft)"
 		platAddr = "Cuttack, Odisha, India"
@@ -299,17 +307,6 @@ func IssueCreditNoteTx(ctx context.Context, tx *sqlx.Tx, originalDocID, idempote
 	if atTime.IsZero() {
 		atTime = time.Now().UTC()
 	}
-	var existing BillingDocument
-	if err := tx.QueryRowxContext(ctx, `SELECT id::text, order_id::text, order_source, customer_user_id::text, seller_business_id::text,
-		issuer_type, document_type, COALESCE(original_document_id::text,'') AS original_document_id, financial_year, document_number,
-		supplier_legal_name, supplier_address, COALESCE(supplier_gstin,'') AS supplier_gstin, recipient_name, recipient_address,
-		place_of_supply_state, taxable_total_minor, cgst_minor, sgst_minor, igst_minor, cess_minor, total_tax_minor, grand_total_minor,
-		currency, is_reverse_charge, is_synthetic_qa, status, pdf_status, COALESCE(pdf_object_key,'') AS pdf_object_key,
-		COALESCE(pdf_sha256,'') AS pdf_sha256, issued_at::text
-		FROM billing_documents WHERE idempotency_key=$1`, idempotencyKey).StructScan(&existing); err == nil {
-		return existing, nil
-	}
-
 	var orig BillingDocument
 	if err := tx.QueryRowxContext(ctx, `SELECT id::text, order_id::text, order_source, customer_user_id::text, seller_business_id::text,
 		issuer_type, document_type, COALESCE(original_document_id::text,'') AS original_document_id, financial_year, document_number,
@@ -327,28 +324,42 @@ func IssueCreditNoteTx(ctx context.Context, tx *sqlx.Tx, originalDocID, idempote
 		return BillingDocument{}, errors.New("VALIDATION_ERROR: credit note amount must be positive")
 	}
 
-	var alreadyCredited int64
-	if err := tx.GetContext(ctx, &alreadyCredited, `SELECT COALESCE(SUM(grand_total_minor),0) FROM billing_documents
-		WHERE original_document_id=$1::uuid AND document_type='credit_note' AND status='issued'`, originalDocID); err != nil {
+	var existing BillingDocument
+	if err := tx.QueryRowxContext(ctx, `SELECT id::text, order_id::text, order_source, customer_user_id::text, seller_business_id::text,
+		issuer_type, document_type, COALESCE(original_document_id::text,'') AS original_document_id, financial_year, document_number,
+		supplier_legal_name, supplier_address, COALESCE(supplier_gstin,'') AS supplier_gstin, recipient_name, recipient_address,
+		place_of_supply_state, taxable_total_minor, cgst_minor, sgst_minor, igst_minor, cess_minor, total_tax_minor, grand_total_minor,
+		currency, is_reverse_charge, is_synthetic_qa, status, pdf_status, COALESCE(pdf_object_key,'') AS pdf_object_key,
+		COALESCE(pdf_sha256,'') AS pdf_sha256, issued_at::text
+		FROM billing_documents WHERE idempotency_key=$1`, idempotencyKey).StructScan(&existing); err == nil {
+		if existing.DocumentType != "credit_note" || existing.OriginalDocumentID != originalDocID || existing.GrandTotalMinor != refundGrandMinor {
+			return BillingDocument{}, errors.New("CREDIT_NOTE_IDEMPOTENCY_CONFLICT: existing document does not match the requested credit")
+		}
+		return existing, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		return BillingDocument{}, err
 	}
-	if alreadyCredited+refundGrandMinor > orig.GrandTotalMinor {
+
+	var priorGrand, priorTaxable, priorCGST, priorSGST, priorIGST, priorCess int64
+	if err := tx.QueryRowxContext(ctx, `SELECT COALESCE(SUM(grand_total_minor),0), COALESCE(SUM(taxable_total_minor),0),
+		COALESCE(SUM(cgst_minor),0), COALESCE(SUM(sgst_minor),0), COALESCE(SUM(igst_minor),0), COALESCE(SUM(cess_minor),0)
+		FROM billing_documents WHERE original_document_id=$1::uuid AND document_type='credit_note' AND status='issued'`,
+		originalDocID).Scan(&priorGrand, &priorTaxable, &priorCGST, &priorSGST, &priorIGST, &priorCess); err != nil {
+		return BillingDocument{}, err
+	}
+	remaining := orig.GrandTotalMinor - priorGrand
+	if remaining < refundGrandMinor {
 		return BillingDocument{}, errors.New("CREDIT_LIMIT_EXCEEDED: cumulative credit notes exceed original document amount")
 	}
-
-	// Proportional reversal from original immutable snapshot (never current tax master rates)
-	var taxable, cgst, sgst, igst, cess int64
-	if orig.GrandTotalMinor > 0 {
-		cgst = (orig.CGSTMinor*refundGrandMinor + orig.GrandTotalMinor/2) / orig.GrandTotalMinor
-		sgst = (orig.SGSTMinor*refundGrandMinor + orig.GrandTotalMinor/2) / orig.GrandTotalMinor
-		igst = (orig.IGSTMinor*refundGrandMinor + orig.GrandTotalMinor/2) / orig.GrandTotalMinor
-		cess = (orig.CessMinor*refundGrandMinor + orig.GrandTotalMinor/2) / orig.GrandTotalMinor
+	components, err := allocateCreditComponents(refundGrandMinor, remaining, [5]int64{
+		orig.TaxableTotalMinor - priorTaxable, orig.CGSTMinor - priorCGST, orig.SGSTMinor - priorSGST,
+		orig.IGSTMinor - priorIGST, orig.CessMinor - priorCess,
+	})
+	if err != nil {
+		return BillingDocument{}, err
 	}
+	taxable, cgst, sgst, igst, cess := components[0], components[1], components[2], components[3], components[4]
 	totalTax := cgst + sgst + igst + cess
-	taxable = refundGrandMinor - totalTax
-	if taxable < 0 {
-		taxable = 0
-	}
 
 	fy := IndianFinancialYear(atTime)
 	sKey := orig.IssuerType
@@ -378,13 +389,17 @@ func IssueCreditNoteTx(ctx context.Context, tx *sqlx.Tx, originalDocID, idempote
 	if err != nil {
 		return BillingDocument{}, err
 	}
-	_, _ = tx.ExecContext(ctx, `INSERT INTO billing_document_lines(
+	if _, err := tx.ExecContext(ctx, `INSERT INTO billing_document_lines(
 		document_id, line_index, description, quantity, unit_label, unit_price_minor, discount_minor,
 		taxable_value_minor, gst_rate_bps, cgst_minor, sgst_minor, igst_minor, cess_minor, line_total_minor
 	) VALUES($1::uuid,0,$2,1,'unit',$3,0,$3,0,$4,$5,$6,$7,$8)`,
-		cnID, "Credit note adjustment: "+reason, taxable, cgst, sgst, igst, cess, refundGrandMinor)
-	_, _ = tx.ExecContext(ctx, `INSERT INTO billing_document_audit_events(document_id, event_type, actor_user_id, reason)
-		VALUES($1::uuid,'issued',NULLIF($2,'')::uuid,$3)`, cnID, actorID, reason)
+		cnID, "Credit note adjustment: "+reason, taxable, cgst, sgst, igst, cess, refundGrandMinor); err != nil {
+		return BillingDocument{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO billing_document_audit_events(document_id, event_type, actor_user_id, reason)
+		VALUES($1::uuid,'issued',NULLIF($2,'')::uuid,$3)`, cnID, actorID, reason); err != nil {
+		return BillingDocument{}, err
+	}
 
 	return BillingDocument{
 		ID: cnID, OrderID: orig.OrderID, OrderSource: orig.OrderSource, CustomerUserID: orig.CustomerUserID,
@@ -396,6 +411,32 @@ func IssueCreditNoteTx(ctx context.Context, tx *sqlx.Tx, originalDocID, idempote
 		TotalTaxMinor: totalTax, GrandTotalMinor: refundGrandMinor, Currency: "INR",
 		IsSyntheticQA: orig.IsSyntheticQA, Status: "issued", PDFStatus: "pending",
 	}, nil
+}
+
+// allocateCreditComponents divides a credit across the remaining original
+// taxable and tax components. Adjacent cumulative intervals share a rounding
+// boundary, so the credit sums exactly and the final refund exhausts every
+// bucket without changing the invoice's original tax treatment.
+func allocateCreditComponents(credit, remaining int64, buckets [5]int64) ([5]int64, error) {
+	var result [5]int64
+	if credit <= 0 || credit > remaining {
+		return result, errors.New("CREDIT_LIMIT_EXCEEDED: credit exceeds remaining invoice consideration")
+	}
+	var boundary, apportioned int64
+	for i, bucket := range buckets {
+		if bucket < 0 || bucket > remaining-boundary {
+			return result, errors.New("CREDIT_INVOICE_MISMATCH: remaining invoice components are inconsistent")
+		}
+		boundary += bucket
+		next := new(big.Int).Mul(big.NewInt(boundary), big.NewInt(credit))
+		next.Quo(next, big.NewInt(remaining))
+		result[i] = next.Int64() - apportioned
+		apportioned = next.Int64()
+	}
+	if boundary != remaining {
+		return result, errors.New("CREDIT_INVOICE_MISMATCH: remaining invoice components do not total to consideration")
+	}
+	return result, nil
 }
 
 // GeneratePDFForDocument generates and stores a private PDF idempotently without altering document numbers or totals.

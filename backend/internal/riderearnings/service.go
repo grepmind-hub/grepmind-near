@@ -21,6 +21,7 @@ type Service struct {
 	db             *database.DB
 	postingEnabled bool
 	allowSynthetic bool
+	qaAccounting   bool
 }
 
 func NewService(db *database.DB, cfg *config.Config) *Service {
@@ -28,6 +29,7 @@ func NewService(db *database.DB, cfg *config.Config) *Service {
 	if cfg != nil {
 		s.postingEnabled = cfg.RiderEarningsPostingEnabled
 		s.allowSynthetic = cfg.RiderEarningsAllowSynthetic
+		s.qaAccounting = cfg.Env == "qa" || cfg.Env == "test"
 	}
 	return s
 }
@@ -93,6 +95,22 @@ func (s *Service) RecordCompletionTx(ctx context.Context, tx *sqlx.Tx, jobID, ri
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO rider_earning_audit_events(entry_id,rider_user_id,event_type,reason,metadata)
 		VALUES($1,$2,$3,CASE WHEN $3='unpriced_recorded' THEN 'No approved active compensation policy or posting gate is disabled.' ELSE NULL END,$4::jsonb)`, entryID, riderID, auditType, string(meta))
+	if err != nil || !priced || amount <= 0 || currency != "INR" || !bizSynthetic || !s.allowSynthetic || !s.qaAccounting {
+		return err
+	}
+	// Older schemas and QA configurations without automatic financial posting
+	// continue to record earnings for settlement-time accrual.
+	var enabled bool
+	if err := tx.GetContext(ctx, &enabled, `SELECT to_regprocedure('public.post_system_rider_earning(uuid)') IS NOT NULL`); err != nil || !enabled {
+		return err
+	}
+	if err := tx.GetContext(ctx, &enabled, `SELECT financial_posting_enabled AND sandbox_rider_settlement_enabled
+		AND NOT (upi_enabled OR cod_enabled OR merchant_settlement_enabled OR payout_enabled
+		         OR real_money_enabled OR statutory_tax_enabled OR statutory_billing_enabled)
+		FROM financial_feature_config WHERE singleton`); err != nil || !enabled {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `SELECT public.post_system_rider_earning($1)`, entryID)
 	return err
 }
 

@@ -1105,6 +1105,7 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
     final gstCtrl = TextEditingController(
       text: savedRate == null ? '' : (savedRate / 100).toStringAsFixed(2),
     );
+    final hsnSacCtrl = TextEditingController();
     final nameCtrl = TextEditingController(text: product?.name ?? '');
     final descCtrl = TextEditingController(text: product?.description ?? '');
     final priceCtrl = TextEditingController(
@@ -1546,6 +1547,16 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
                               ),
                             ),
                           ],
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: hsnSacCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'HSN / SAC code (optional)',
+                              hintText: 'e.g. 1514 or 996331',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
                           const SizedBox(height: 12),
                           if (gstPaise != null && pricePaise != null) ...[
                             Text(

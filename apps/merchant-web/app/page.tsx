@@ -20,6 +20,7 @@ import { OffersManager } from '../components/OffersManager';
 import { PlatformOrdersManager } from '../components/PlatformOrdersManager';
 import { MerchantFinanceView } from '../components/MerchantFinanceView';
 import { MerchantComplianceView } from '../components/MerchantComplianceView';
+import { PlatformInformation } from '../components/PlatformInformation';
 import type { Business, MerchantOffer, MerchantSession, OperatingHoursDay, ProductItem, ServiceItem, ServiceRequest, TeamMember } from '../lib/types';
 import type { MerchantPlatformOrder } from '../lib/api';
 import {
@@ -316,8 +317,11 @@ export default function MerchantWorkspacePage() {
           {activeTab === 'team' && <TeamManager business={currentBusiness} team={currentTeam} canManageTeam={session.role === 'owner'} onAddMember={input => void runAction(() => createMerchantTeamMember(currentBusiness.id, { display_name: input.displayName, phone_e164: input.phoneE164, role: input.role }), 'Team member added.')} onRevokeMember={member => { if (window.confirm(`Revoke access for ${member.name}?`)) void runAction(() => revokeMerchantTeamMember(currentBusiness.id, member.userId), 'Team member access revoked.'); }}/ >}
           {activeTab === 'offers' && <OffersManager offers={offers} onCreate={input => void runAction(() => createMerchantOffer(currentBusiness.id, input), 'Offer submitted for review.')} onDelete={offer => { if (window.confirm(`Delete offer ${offer.title}?`)) void runAction(() => deleteMerchantOffer(offer.id), 'Offer deleted.'); }}/ >}
           {activeTab === 'analytics' && <StoreActivity key={currentBusiness.id} businessId={currentBusiness.id} />}
-          {activeTab === 'finance' && <MerchantFinanceView businessId={currentBusiness.id}/>}
-          {activeTab === 'compliance' && <MerchantComplianceView businessId={currentBusiness.id} canEdit={session.role === 'owner'} />}
+          {activeTab === 'finance' && <MerchantFinanceView key={currentBusiness.id} businessId={currentBusiness.id}/>}
+          {activeTab === 'compliance' && <>
+            <PlatformInformation />
+            <MerchantComplianceView businessId={currentBusiness.id} canEdit={session.role === 'owner'} />
+          </>}
         </div>
       </main>
     </div>

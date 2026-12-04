@@ -480,15 +480,22 @@ func (s *Service) CreateCheckoutQuote(w http.ResponseWriter, r *http.Request, us
 		checkoutEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
 		if statutoryEnabled || ((checkoutEnv == "qa" || checkoutEnv == "test") && bizSynthetic && sandboxEnabled) {
 			nowUTC := time.Now().UTC()
+			feePolicies := make(map[string]string)
 			if req.FulfillmentType == "delivery" && deliveryMinor == 0 {
 				if dp, dpErr := stage3ops.ResolveCommercialPolicyTx(r.Context(), tx, "delivery_pricing", business.Category, r.PathValue("id"), nowUTC); dpErr == nil && dp != nil {
 					deliveryMinor = dp.FlatAmountMinor + (subtotal*int64(dp.RateBps)+5000)/10000
+					feePolicies["delivery_pricing"] = dp.ID
+				} else if dpErr != nil {
+					return dpErr
 				}
 			}
 			var platformFeeMinor int64
 			for _, pType := range []string{"platform_fee", "handling_fee"} {
 				if fp, fpErr := stage3ops.ResolveCommercialPolicyTx(r.Context(), tx, pType, business.Category, r.PathValue("id"), nowUTC); fpErr == nil && fp != nil {
 					platformFeeMinor += fp.FlatAmountMinor + (subtotal*int64(fp.RateBps)+5000)/10000
+					feePolicies[pType] = fp.ID
+				} else if fpErr != nil {
+					return fpErr
 				}
 			}
 			posState := "21"
@@ -524,6 +531,12 @@ func (s *Service) CreateCheckoutQuote(w http.ResponseWriter, r *http.Request, us
 			}
 			if err := financecompliance.SaveCheckoutTaxSnapshotTx(r.Context(), tx, snap); err != nil {
 				return err
+			}
+			if bizSynthetic {
+				if err := stage3ops.PinCheckoutCommercialTermsTx(r.Context(), tx, snap.SnapshotID, business.Category, nowUTC,
+					feePolicies["delivery_pricing"], feePolicies["platform_fee"], feePolicies["handling_fee"]); err != nil {
+					return err
+				}
 			}
 			taxMinor = snap.TotalTaxMinor
 			total = snap.GrandTotalMinor

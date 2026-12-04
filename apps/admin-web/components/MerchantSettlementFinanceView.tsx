@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { FinanceOrderLink } from '@/components/FinanceOrderLink';
 import { FinanceAccessGrantPanel } from '@/components/FinanceAccessGrantPanel';
+import { RiderTreasuryPanel } from '@/components/RiderTreasuryPanel';
 
 type Row = Record<string, any>;
 const money = (minor: number) => `₹${(Number(minor || 0) / 100).toFixed(2)}`;
@@ -216,8 +217,9 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
 
   async function transition(
     id: string,
-    action: 'review' | 'approve' | 'simulate' | 'reconcile',
+    action: 'review' | 'approve' | 'simulate' | 'reconcile' | 'cancel' | 'request-funding-release' | 'approve-funding-release',
   ) {
+    if (!financeWriteAllowed()) return;
     const note = (reason[id] || '').trim();
     if (note.length < 5) {
       setError('Provide a finance reason of at least five characters.');
@@ -230,6 +232,21 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
       )
     )
       return;
+    if (
+      action === 'cancel' &&
+      !window.confirm('Cancel this settlement and release its active allocations? The batch, items, and audit history will be retained.')
+    )
+      return;
+    if (
+      action === 'approve-funding-release' &&
+      !window.confirm('Release the approved funding reservation and cancel this settlement? The original reservation and settlement items will be retained.')
+    )
+      return;
+    if (
+      action === 'request-funding-release' &&
+      !window.confirm('Request release of this approved funding reservation? Another finance administrator must approve it.')
+    )
+      return;
     await mutate(
       `${action}-${id}`,
       () =>
@@ -238,7 +255,13 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
         }),
       action === 'simulate'
         ? 'Settlement simulation recorded; no payout was made.'
-        : `Settlement batch ${action}d.`,
+        : action === 'cancel'
+          ? 'Settlement cancelled and active allocations released.'
+          : action === 'request-funding-release'
+            ? 'Funding release requested. Another finance administrator must approve it.'
+            : action === 'approve-funding-release'
+              ? 'Funding released and settlement cancelled.'
+              : `Settlement batch ${action}d.`,
     );
   }
 
@@ -848,7 +871,7 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
                             type="checkbox"
                             aria-label={`Select payable ${p.reference_code}`}
                             checked={!!selected[p.id]}
-                            disabled={p.allocation_state === 'allocated'}
+                            disabled={p.allocation_state === 'allocated' || (p.refund_adjusted_payable_minor != null && Number(p.refund_adjusted_payable_minor) <= 0)}
                             onChange={(e) =>
                               setSelected({
                                 ...selected,
@@ -868,6 +891,11 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
                         <td>{money(p.commission_minor)}</td>
                         <td className="font-semibold">
                           {money(p.net_payable_minor)}
+                          {p.refund_adjusted_payable_minor != null && (
+                            <span className="block text-xs font-normal text-slate-600">
+                              Refund-adjusted {money(p.refund_adjusted_payable_minor)}
+                            </span>
+                          )}
                         </td>
                         <td>{p.allocation_state}</td>
                       </tr>
@@ -970,6 +998,22 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
                       <p className="mt-1 text-xs text-[#667085]">
                         {b.funding_mode} · {b.disclosure}
                       </p>
+                      {b.pending_refund_reconciliation && (
+                        <p className="mt-2 text-xs text-amber-900">
+                          A verified refund is awaiting accounting. Review the batch before proceeding.
+                        </p>
+                      )}
+                      {b.cancellation_reason && (
+                        <p className="mt-2 text-xs text-[#475467]">
+                          Cancelled {new Date(b.cancelled_at).toLocaleString()} by {b.cancelled_by}. {b.cancellation_reason}
+                        </p>
+                      )}
+                      {b.funding_release_reason && (
+                        <p className="mt-2 text-xs text-[#475467]">
+                          {b.status === 'cancelled' ? 'Funding released.' : 'Funding release requested.'}{' '}
+                          Requested by {b.funding_release_requested_by}. {b.funding_release_reason}
+                        </p>
+                      )}
                       <input
                         aria-label={`Settlement reason ${b.id}`}
                         value={reason[b.id] || ''}
@@ -980,6 +1024,26 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
                         placeholder="Finance action reason"
                       />
                       <div className="mt-2 flex flex-wrap gap-2">
+                        {canPost && b.funding_release_supported && b.status === 'approved' && (
+                          <button
+                            type="button"
+                            onClick={() => void transition(b.id, b.funding_release_reason ? 'approve-funding-release' : 'request-funding-release')}
+                            disabled={busy !== null || (reason[b.id] || '').trim().length < 5}
+                            className="min-h-9 rounded-[14px] border border-slate-300 px-3 text-xs font-bold text-slate-800 disabled:opacity-50"
+                          >
+                            {b.funding_release_reason ? 'Approve funding release' : 'Request funding release'}
+                          </button>
+                        )}
+                        {canPost && ['draft', 'reviewed'].includes(b.status) && (
+                          <button
+                            type="button"
+                            onClick={() => void transition(b.id, 'cancel')}
+                            disabled={busy !== null || (reason[b.id] || '').trim().length < 5}
+                            className="min-h-9 rounded-[14px] border border-slate-300 px-3 text-xs font-bold text-slate-800 disabled:opacity-50"
+                          >
+                            {busy === `cancel-${b.id}` ? 'Cancelling…' : 'Cancel settlement'}
+                          </button>
+                        )}
                         {(
                           ['review', 'approve', 'simulate', 'reconcile'] as const
                         ).map((action) => {
@@ -1030,6 +1094,7 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
             </div>
 
             {/* Rider Settlement Batches & Adjustments */}
+            <RiderTreasuryPanel />
             <div className="grid gap-4 xl:grid-cols-2">
               <article className={card}>
                 <h2 className="font-bold text-[#172033]">
