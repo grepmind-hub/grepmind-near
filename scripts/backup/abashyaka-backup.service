@@ -1,0 +1,9 @@
+[Unit]
+Description=Abashyaka Coordinated PostgreSQL and MinIO Backup
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/abashyaka/scripts/abashyaka-backup.sh
+Environment=BACKUP_ROOT=/opt/abashyaka/backups
+Environment=RETENTION_DAYS=7
