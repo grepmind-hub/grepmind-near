@@ -28,6 +28,8 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
   Map<String, dynamic>? _profile;
   bool _loading = true;
   bool _online = false;
+  int _earningsMinor = 0;
+  int _completedOrdersCount = 0;
   bool _busy = false;
   List<Map<String, dynamic>> _offers = [];
   Timer? _pollTimer;
@@ -77,10 +79,29 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
       } catch (_) {
         // Offers unavailable when dispatch is disabled.
       }
+      int earningsMinor = _earningsMinor;
+      int completedCount = _completedOrdersCount;
+      try {
+        final hist = await apiClient.get('/rider/deliveries/history');
+        final rawHist =
+            (hist.data as Map<String, dynamic>)['items'] as List<dynamic>? ??
+                const [];
+        final delivered = rawHist
+            .whereType<Map<String, dynamic>>()
+            .where((i) => i['status']?.toString() == 'delivered')
+            .toList(growable: false);
+        completedCount = delivered.length;
+        earningsMinor = delivered.fold<int>(
+          0,
+          (sum, i) => sum + ((i['delivery_earnings_minor'] as num?)?.toInt() ?? 0),
+        );
+      } catch (_) {}
       if (mounted) {
         setState(() {
           _online = online;
           _offers = offerData;
+          _earningsMinor = earningsMinor;
+          _completedOrdersCount = completedCount;
         });
       }
     } catch (_) {
@@ -566,7 +587,7 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      'Today',
+                                      'Earnings',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
@@ -582,7 +603,7 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  '₹0',
+                                  '₹${(_earningsMinor / 100.0).toStringAsFixed(0)}',
                                   style: TextStyle(
                                     fontSize: 22,
                                     fontWeight: FontWeight.w900,
@@ -613,7 +634,7 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      'Orders',
+                                      'Completed',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
@@ -629,7 +650,7 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  '0',
+                                  '$_completedOrdersCount',
                                   style: TextStyle(
                                     fontSize: 22,
                                     fontWeight: FontWeight.w900,
@@ -1047,6 +1068,9 @@ class RiderDeliveriesScreen extends StatefulWidget {
 
 class _RiderDeliveriesScreenState extends State<RiderDeliveriesScreen> {
   Map<String, dynamic>? _assignment;
+  List<Map<String, dynamic>> _offers = const [];
+  List<Map<String, dynamic>> _historyItems = const [];
+  String _deliveryTab = 'active';
   bool _loading = true;
   bool _busy = false;
   String? _error;
@@ -1071,8 +1095,22 @@ class _RiderDeliveriesScreenState extends State<RiderDeliveriesScreen> {
     if (!mounted) return;
     try {
       final res = await apiClient.get('/rider/assignments/active');
+      List<Map<String, dynamic>> offers = const [];
+      try {
+        final offersRes = await apiClient.get('/rider/offers');
+        final rawOffers = (offersRes.data as Map<String, dynamic>)['data'] as List<dynamic>? ?? const [];
+        offers = rawOffers.whereType<Map<String, dynamic>>().toList(growable: false);
+      } catch (_) {}
+      List<Map<String, dynamic>> history = _historyItems;
+      try {
+        final histRes = await apiClient.get('/rider/deliveries/history');
+        final rawHist = (histRes.data as Map<String, dynamic>)['items'] as List<dynamic>? ?? const [];
+        history = rawHist.whereType<Map<String, dynamic>>().toList(growable: false);
+      } catch (_) {}
       if (mounted) {
         setState(() {
+          _offers = offers;
+          _historyItems = history;
           final assignment =
               (res.data as Map<String, dynamic>)['data']
                   as Map<String, dynamic>?;
@@ -1386,6 +1424,294 @@ class _RiderDeliveriesScreenState extends State<RiderDeliveriesScreen> {
     }
   }
 
+  String _historyMoney(dynamic minor) {
+    final value = (minor is num ? minor.toInt() : 0) / 100.0;
+    return '₹${value.toStringAsFixed(2)}';
+  }
+
+  void _showHistoryDetails(Map<String, dynamic> item) {
+    final orderNum = (item['order_number']?.toString() ?? '').isNotEmpty
+        ? item['order_number'].toString()
+        : (item['order_id']?.toString() ?? '');
+    final isDelivered = item['status']?.toString() == 'delivered';
+    final payment = (item['payment_method']?.toString() ?? '').toUpperCase();
+    final itemsSummary = item['items_summary']?.toString() ?? '';
+    final customerName = item['customer_name']?.toString() ?? '';
+    final locality = item['delivery_locality']?.toString() ?? '';
+    final assignedAt = item['assigned_at']?.toString() ?? '';
+    final pickedUpAt = item['picked_up_at']?.toString() ?? '';
+    final deliveredAt = item['delivered_at']?.toString() ?? '';
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Order #$orderNum',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                Chip(
+                  label: Text(isDelivered ? 'Delivered' : 'Cancelled'),
+                  backgroundColor: isDelivered
+                      ? const Color(0xFFDCFCE7)
+                      : const Color(0xFFFEE2E2),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Merchant: ${item['merchant_name'] ?? 'Merchant'}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            if (itemsSummary.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text('Products: $itemsSummary'),
+            ],
+            if (customerName.isNotEmpty || locality.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Customer: ${customerName.isNotEmpty ? customerName : 'Customer'}${locality.isNotEmpty ? ' · $locality' : ''}',
+              ),
+            ],
+            const Divider(height: 22),
+            Text(
+              'Payment: ${payment.contains('CASH') ? 'COD' : 'UPI'} · Earnings: ${_historyMoney(item['delivery_earnings_minor'])}',
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 10),
+            if (assignedAt.isNotEmpty) Text('Assigned: $assignedAt'),
+            if (pickedUpAt.isNotEmpty) Text('Picked up: $pickedUpAt'),
+            if (deliveredAt.isNotEmpty)
+              Text('${isDelivered ? 'Delivered' : 'Ended'}: $deliveredAt'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHistoryList() {
+    final completedItems = _historyItems
+        .where((i) => i['status']?.toString() == 'delivered')
+        .toList(growable: false);
+    final totalEarningsMinor = completedItems.fold<int>(
+      0,
+      (sum, i) => sum + ((i['delivery_earnings_minor'] as num?)?.toInt() ?? 0),
+    );
+    final filtered = _historyItems.where((item) {
+      final st = item['status']?.toString() ?? '';
+      return _deliveryTab == 'completed'
+          ? st == 'delivered'
+          : st == 'cancelled';
+    }).toList(growable: false);
+
+    return RefreshIndicator(
+      onRefresh: _load,
+      color: AppTheme.emerald,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (_deliveryTab == 'completed')
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: const Color(0xFF004F54),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Completed deliveries',
+                          style: TextStyle(color: Colors.white70, fontSize: 12),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '${completedItems.length}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Delivery earnings',
+                          style: TextStyle(color: Colors.white70, fontSize: 12),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _historyMoney(totalEarningsMinor),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (filtered.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 64),
+              child: Center(
+                child: Text(
+                  _deliveryTab == 'completed'
+                      ? 'No completed deliveries yet.'
+                      : 'No cancelled deliveries.',
+                ),
+              ),
+            )
+          else
+            for (final item in filtered)
+              InkWell(
+                onTap: () => _showHistoryDetails(item),
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.grey.shade200),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            (item['order_number']?.toString() ?? '').isNotEmpty
+                                ? item['order_number'].toString()
+                                : (item['order_id']?.toString() ?? ''),
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          item['status']?.toString() == 'delivered'
+                              ? Icons.check_circle_outline
+                              : Icons.cancel_outlined,
+                          size: 16,
+                          color: item['status']?.toString() == 'delivered'
+                              ? const Color(0xFF15803D)
+                              : Colors.red.shade700,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          item['status']?.toString() == 'delivered'
+                              ? 'Delivered'
+                              : 'Cancelled',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: item['status']?.toString() == 'delivered'
+                                ? const Color(0xFF15803D)
+                                : Colors.red.shade700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      item['merchant_name']?.toString() ?? 'Merchant',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
+                    const Divider(height: 20),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Payment method',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.grey.shade600,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                (item['payment_method']?.toString() ?? '')
+                                        .toUpperCase()
+                                        .contains('CASH')
+                                    ? 'COD'
+                                    : 'UPI',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              'Delivery earnings',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.grey.shade600,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _historyMoney(item['delivery_earnings_minor']),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF15803D),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.abashyaka;
@@ -1405,8 +1731,43 @@ class _RiderDeliveriesScreenState extends State<RiderDeliveriesScreen> {
               ),
             ],
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Row(
+              children: [
+                for (final entry in const [
+                  ('active', 'Active'),
+                  ('completed', 'Completed'),
+                  ('cancelled', 'Cancelled'),
+                ])
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: ChoiceChip(
+                        label: Center(child: Text(entry.$2)),
+                        selected: _deliveryTab == entry.$1,
+                        selectedColor: const Color(0xFF00545B),
+                        labelStyle: TextStyle(
+                          color: _deliveryTab == entry.$1
+                              ? Colors.white
+                              : Colors.black87,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        onSelected: (selected) {
+                          if (selected) {
+                            setState(() => _deliveryTab = entry.$1);
+                          }
+                        },
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           Expanded(
-            child: RefreshIndicator(
+            child: _deliveryTab != 'active'
+                ? _buildHistoryList()
+                : RefreshIndicator(
               onRefresh: _load,
               color: AppTheme.emerald,
               child: ListView(
@@ -1636,6 +1997,20 @@ class _OfferCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
+              if ((offer['reference_code'] ?? offer['order_number'] ?? '')
+                  .toString()
+                  .isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    'Order #${offer['reference_code'] ?? offer['order_number']}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                      color: Color(0xFF00545B),
+                    ),
+                  ),
+                ),
               Text(
                 offer['pickup_business']?.toString() ?? 'Partner pickup',
                 style: const TextStyle(
@@ -2106,6 +2481,20 @@ class _AssignmentCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 8),
+                if ((value['reference_code'] ?? value['order_number'] ?? '')
+                    .toString()
+                    .isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      'Order #${value['reference_code'] ?? value['order_number']}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                        color: Color(0xFF00545B),
+                      ),
+                    ),
+                  ),
                 Text(
                   value['pickup_business']?.toString() ?? 'Partner',
                   style: const TextStyle(

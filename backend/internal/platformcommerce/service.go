@@ -500,7 +500,7 @@ func (s *Service) Submit(w http.ResponseWriter, r *http.Request, userID string) 
 	}
 	requestHash := fmt.Sprintf("%s|%s|%s|%s", userID, req.QuoteID, strings.TrimSpace(req.Notes), req.PaymentMethod)
 	orderID := uuid.NewString()
-	reference := "GN-" + strings.ToUpper(strings.ReplaceAll(orderID[:8], "-", ""))
+	reference := "AB-" + strings.ToUpper(strings.ReplaceAll(orderID[:8], "-", ""))
 	replay := false
 	selectedPartnerID := ""
 	err = s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {

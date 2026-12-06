@@ -374,7 +374,7 @@ func (s *Service) CreateOrder(w http.ResponseWriter, r *http.Request, userID str
 		requestHash = hex.EncodeToString(sum[:])
 	}
 	orderID := uuid.NewString()
-	reference := "GN-" + strings.ToUpper(strings.ReplaceAll(orderID[:8], "-", ""))
+	reference := "AB-" + strings.ToUpper(strings.ReplaceAll(orderID[:8], "-", ""))
 	replayed := false
 	err := s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
 		if req.OrderType == "food_delivery" {

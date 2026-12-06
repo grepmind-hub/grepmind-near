@@ -72,7 +72,7 @@ type order struct {
 	StatusEvents        []statusEvent `json:"status_events" db:"-"`
 }
 
-const orderColumns = `SELECT o.id::text,o.business_id::text,o.reference_code,o.status,COALESCE(o.fulfillment_type,'') AS fulfillment_type,COALESCE(o.platform_vertical, CASE WHEN b.category_slug IN (` + discovery.RetailProductSlugsSQL + `) THEN 'retail' WHEN o.order_type='food_delivery' THEN 'food' ELSE 'grocery' END) AS platform_vertical,
+const orderColumns = `SELECT o.id::text,o.business_id::text,o.reference_code,o.status,COALESCE(o.fulfillment_type,'') AS fulfillment_type,COALESCE(o.platform_vertical, CASE WHEN b.category_slug IN ('grocery','groceries','supermarket') THEN 'grocery' WHEN b.category_slug IN (` + discovery.RetailProductSlugsSQL + `) THEN 'retail' WHEN o.order_type='food_delivery' THEN 'food' ELSE 'grocery' END) AS platform_vertical,
 	COALESCE(l.name,'') AS delivery_locality,COALESCE(d.name,'') AS delivery_district,COALESCE(o.customer_notes,'') AS customer_notes,COALESCE(o.payment_status,'not_collected') AS payment_status,COALESCE(o.payment_method,'') AS payment_method,
 	CASE WHEN EXISTS(SELECT 1 FROM cod_collections c WHERE c.order_id=o.id) THEN 'collected' WHEN EXISTS(SELECT 1 FROM cod_obligations ob WHERE ob.order_id=o.id) THEN 'due' ELSE 'not_applicable' END AS cod_collection_state,
 	o.created_at::text AS created_at,o.updated_at::text AS updated_at

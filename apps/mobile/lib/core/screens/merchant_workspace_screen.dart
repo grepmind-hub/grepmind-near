@@ -28,6 +28,26 @@ class _MerchantWorkspaceScreenState
     extends ConsumerState<MerchantWorkspaceScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  List<Map<String, dynamic>> _platformOrders = const [];
+  String? _loadedOrdersBusinessId;
+
+  Future<void> _loadPlatformOrders(String businessId) async {
+    if (businessId.isEmpty || _loadedOrdersBusinessId == businessId) return;
+    _loadedOrdersBusinessId = businessId;
+    try {
+      final res = await apiClient.dio.get<Map<String, dynamic>>(
+        '/merchant/businesses/$businessId/platform-orders',
+      );
+      final raw = res.data?['data'] as List<dynamic>? ?? const [];
+      if (!mounted) return;
+      setState(() {
+        _platformOrders =
+            raw.whereType<Map<String, dynamic>>().toList(growable: false);
+      });
+    } catch (_) {
+      // Keep zero fallback if orders fail to load.
+    }
+  }
 
   @override
   void initState() {
@@ -52,6 +72,12 @@ class _MerchantWorkspaceScreenState
     final profileState = ref.watch(merchantProfileProvider(''));
     final analyticsState = ref.watch(merchantAnalyticsProvider);
 
+    final businessId = profileState.profile?['id']?.toString() ?? '';
+    if (businessId.isNotEmpty && _loadedOrdersBusinessId != businessId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadPlatformOrders(businessId);
+      });
+    }
     final palette = context.abashyaka;
     final businessTitle =
         profileState.profile?['business_name']?.toString().trim();
@@ -122,15 +148,44 @@ class _MerchantWorkspaceScreenState
       );
     }
 
-    final pendingCount = state.items
-        .where((r) => r.status == 'requested')
-        .length;
-    final acceptedCount = state.items
-        .where((r) => r.status == 'accepted')
-        .length;
-    final completedCount = state.items
-        .where((r) => r.status == 'completed')
-        .length;
+    final profileState = ref.watch(merchantProfileProvider(''));
+    final categorySlug =
+        (profileState.profile?['category_slug']?.toString() ?? '').toLowerCase();
+    final isCommerceCategory = categorySlug.contains('grocery') ||
+        categorySlug.contains('supermarket') ||
+        categorySlug.contains('food') ||
+        categorySlug.contains('restaurant') ||
+        categorySlug.contains('pharmacy') ||
+        categorySlug.contains('retail') ||
+        _platformOrders.isNotEmpty;
+
+    final pendingCount = isCommerceCategory
+        ? _platformOrders
+            .where((o) =>
+                o['status'] == 'placed' || o['status'] == 'awaiting_response')
+            .length
+        : state.items.where((r) => r.status == 'requested').length;
+    final acceptedCount = isCommerceCategory
+        ? _platformOrders
+            .where((o) => const {
+                  'accepted',
+                  'preparing',
+                  'ready_for_pickup',
+                  'out_for_delivery',
+                }.contains(o['status']))
+            .length
+        : state.items.where((r) => r.status == 'accepted').length;
+    final completedCount = isCommerceCategory
+        ? _platformOrders.where((o) => o['status'] == 'delivered').length
+        : state.items.where((r) => r.status == 'completed').length;
+
+    final sectionLabel = isCommerceCategory
+        ? (categorySlug.contains('grocery') || categorySlug.contains('supermarket')
+            ? 'Grocery orders'
+            : categorySlug.contains('food') || categorySlug.contains('restaurant')
+                ? 'Food orders'
+                : 'Store orders')
+        : 'Service requests';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
@@ -177,7 +232,9 @@ class _MerchantWorkspaceScreenState
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Manage your business and service requests',
+                        isCommerceCategory
+                            ? 'Manage your store, orders & catalog'
+                            : 'Manage your business and service requests',
                         style: TextStyle(
                           fontSize: 14,
                           color: context.abashyaka.textSecondary,
@@ -190,12 +247,12 @@ class _MerchantWorkspaceScreenState
             ),
           ),
 
-          _sectionTitle('Service requests'),
+          _sectionTitle(sectionLabel),
           Row(
             children: [
               Expanded(
                 child: _statCard(
-                  'Pending',
+                  isCommerceCategory ? 'New' : 'Pending',
                   pendingCount.toString(),
                   AppTheme.warning,
                   AppTheme.warningContainer,
@@ -204,7 +261,7 @@ class _MerchantWorkspaceScreenState
               const SizedBox(width: 12),
               Expanded(
                 child: _statCard(
-                  'Accepted',
+                  isCommerceCategory ? 'Preparing' : 'Accepted',
                   acceptedCount.toString(),
                   AppTheme.success,
                   AppTheme.successContainer,
@@ -213,7 +270,7 @@ class _MerchantWorkspaceScreenState
               const SizedBox(width: 12),
               Expanded(
                 child: _statCard(
-                  'Completed',
+                  isCommerceCategory ? 'Delivered' : 'Completed',
                   completedCount.toString(),
                   AppTheme.coral,
                   AppTheme.merchantCoralLight,

@@ -79,6 +79,12 @@ func NewServiceWithOTPProvider(db *database.DB, cfg *config.Config, provider OTP
 	}
 }
 
+func (s *Service) SetOTPProvider(provider OTPDeliveryProvider) {
+	if s != nil {
+		s.otpProvider = provider
+	}
+}
+
 // ConfigSecret returns the JWT secret for middleware use.
 func (s *Service) ConfigSecret() string {
 	if s == nil || s.cfg == nil {

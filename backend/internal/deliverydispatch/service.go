@@ -339,13 +339,20 @@ func (s *Service) advanceJob(ctx context.Context, jobID string) error {
 		return err
 	}
 	if dispatchStarted {
-		s.publishScoped(ctx, customerID, businessID, jobID, "delivery.job_created", "Delivery dispatch started", "Your partner started preparing this order; Grepmind is checking rider availability.")
+		s.publishScoped(ctx, customerID, businessID, jobID, "delivery.job_created", "Delivery dispatch started", "Your partner started preparing this order; Abashyaka is checking rider availability.")
 	}
 	if expiredOffer {
 		s.publishScoped(ctx, customerID, businessID, jobID, "delivery.offer_expired", "Rider offer expired", "A rider did not respond before the offer expired.")
 	}
 	if newOffer != nil && s.hub != nil {
-		s.hub.Publish(ctx, notifications.Event{Type: "delivery.offer", UserID: newOfferRider, Title: "Delivery offer available", Body: "A delivery offer is waiting for your response.", Payload: map[string]any{"offer_id": newOffer.ID, "job_id": jobID, "expires_at": newOffer.ExpiresAt}})
+		offerPayload := s.customerOrderEventPayload(ctx, jobID)
+		offerPayload["offer_id"] = newOffer.ID
+		offerPayload["expires_at"] = newOffer.ExpiresAt
+		offerBody := "A new delivery offer is waiting in your Rider workspace."
+		if num, ok := offerPayload["order_number"].(string); ok && num != "" {
+			offerBody = fmt.Sprintf("Order #%s · %s", num, offerBody)
+		}
+		s.hub.Publish(ctx, notifications.Event{Type: "delivery.offer", UserID: newOfferRider, Title: "New Delivery Assignment", Body: offerBody, SendFCM: true, Payload: offerPayload})
 		s.publishScoped(ctx, customerID, businessID, jobID, "delivery.dispatch", "Rider dispatch update", "A rider offer has been issued.")
 	}
 	if dispatchExhausted {
@@ -547,6 +554,65 @@ func (s *Service) GetOffer(w http.ResponseWriter, r *http.Request, riderID strin
 		return
 	}
 	writeJSON(w, 200, map[string]any{"data": value})
+}
+
+type deliveryHistoryItem struct {
+	OrderID             string `db:"order_id" json:"order_id"`
+	OrderNumber         string `db:"order_number" json:"order_number"`
+	AssignmentID        string `db:"assignment_id" json:"assignment_id"`
+	Status              string `db:"status" json:"status"`
+	MerchantName        string `db:"merchant_name" json:"merchant_name"`
+	PaymentMethod       string `db:"payment_method" json:"payment_method"`
+	DeliveryEarningsMin int64  `db:"delivery_earnings_minor" json:"delivery_earnings_minor"`
+	DeliveredAt         string `db:"delivered_at" json:"delivered_at"`
+	AssignedAt          string `db:"assigned_at" json:"assigned_at"`
+	PickedUpAt          string `db:"picked_up_at" json:"picked_up_at"`
+	CustomerName        string `db:"customer_name" json:"customer_name"`
+	DeliveryLocality    string `db:"delivery_locality" json:"delivery_locality"`
+	ItemsSummary        string `db:"items_summary" json:"items_summary"`
+}
+
+// DeliveryHistory returns the authenticated rider's completed/cancelled delivery assignments.
+func (s *Service) DeliveryHistory(w http.ResponseWriter, r *http.Request, riderID string) {
+	if !s.requireEnabled(w) {
+		return
+	}
+	items := make([]deliveryHistoryItem, 0)
+	err := s.db.SelectContext(r.Context(), &items, `
+		SELECT o.id::text AS order_id,
+		       COALESCE(o.reference_code, '') AS order_number,
+		       a.id::text AS assignment_id,
+		       j.execution_state AS status,
+		       b.name AS merchant_name,
+		       COALESCE(o.payment_method, '') AS payment_method,
+		       COALESCE((SELECT re.amount_minor FROM rider_earning_entries re WHERE re.order_id = o.id AND re.rider_user_id = $1 ORDER BY re.created_at DESC LIMIT 1), 0) AS delivery_earnings_minor,
+		       COALESCE(a.ended_at::text, j.updated_at::text, a.assigned_at::text) AS delivered_at,
+		       a.assigned_at::text AS assigned_at,
+		       COALESCE((SELECT e.created_at::text FROM delivery_execution_events e WHERE e.job_id = j.id AND e.to_state = 'picked_up' ORDER BY e.created_at DESC LIMIT 1), '') AS picked_up_at,
+		       COALESCE(o.delivery_address_snapshot->>'recipient_name', '') AS customer_name,
+		       COALESCE(o.delivery_address_snapshot->>'locality', l.name, '') AS delivery_locality,
+		       COALESCE((
+		           SELECT STRING_AGG(p.label, ', ')
+		           FROM (
+		               SELECT product_name || ' × ' || quantity AS label FROM customer_order_items WHERE order_id = o.id
+		               UNION ALL
+		               SELECT product_name || ' × ' || quantity AS label FROM platform_customer_order_items WHERE order_id = o.id
+		           ) p
+		       ), '') AS items_summary
+		FROM delivery_assignments a
+		JOIN delivery_jobs j ON j.id = a.job_id
+		JOIN customer_orders o ON o.id = j.order_id
+		JOIN businesses b ON b.id = j.business_id
+		LEFT JOIN platform_delivery_localities l ON l.id = j.locality_id
+		WHERE a.rider_user_id = $1
+		  AND j.execution_state IN ('delivered', 'cancelled')
+		ORDER BY COALESCE(a.ended_at, j.updated_at, a.assigned_at) DESC
+		LIMIT 50`, riderID)
+	if err != nil {
+		writeError(w, 500, "INTERNAL_ERROR", "Unable to load rider delivery history.")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"items": items, "next_cursor": nil})
 }
 
 func (s *Service) loadOfferItems(ctx context.Context, value *offer) error {
@@ -1078,7 +1144,14 @@ func (s *Service) publishScoped(ctx context.Context, customerID, businessID, job
 	}
 	payload := s.customerOrderEventPayload(ctx, jobID)
 	if customerID != "" {
-		s.hub.Publish(ctx, notifications.Event{Type: eventType, UserID: customerID, Title: title, Body: body, Payload: payload})
+		lowerTitle := strings.ToLower(title)
+		sendCustomerFCM := eventType == "delivery.delivered" ||
+			strings.Contains(lowerTitle, "delivered") ||
+			strings.Contains(lowerTitle, "completed") ||
+			strings.Contains(lowerTitle, "cancelled") ||
+			strings.Contains(lowerTitle, "failed") ||
+			strings.Contains(lowerTitle, "rejected")
+		s.hub.Publish(ctx, notifications.Event{Type: eventType, UserID: customerID, Title: title, Body: body, SendFCM: sendCustomerFCM, Payload: payload})
 	}
 	if businessID != "" {
 		s.hub.Publish(ctx, notifications.Event{Type: eventType, BusinessID: businessID, Title: title, Body: body, Payload: payload})
@@ -1093,9 +1166,48 @@ func (s *Service) publishScoped(ctx context.Context, customerID, businessID, job
 
 func (s *Service) customerOrderEventPayload(ctx context.Context, jobID string) map[string]any {
 	payload := map[string]any{"job_id": jobID}
-	var orderID string
-	if s.db != nil && s.db.GetContext(ctx, &orderID, `SELECT order_id::text FROM delivery_jobs WHERE id=$1`, jobID) == nil {
-		payload["order_id"] = orderID
+	var row struct {
+		OrderID             string `db:"order_id"`
+		OrderNumber         string `db:"order_number"`
+		PickupBusiness      string `db:"pickup_business"`
+		DestinationLocality string `db:"destination_locality"`
+		PaymentMethod       string `db:"payment_method"`
+		PaymentStatus       string `db:"payment_status"`
+		TotalAmountMinor    int64  `db:"total_amount_minor"`
+		CodAmountMinor      int64  `db:"cod_amount_minor"`
+	}
+	if s.db != nil && s.db.GetContext(ctx, &row, `
+		SELECT j.order_id::text AS order_id,
+		       COALESCE(o.reference_code,'') AS order_number,
+		       COALESCE(b.name,'') AS pickup_business,
+		       COALESCE(l.name,'') AS destination_locality,
+		       COALESCE(o.payment_method,'') AS payment_method,
+		       COALESCE(o.payment_status,'') AS payment_status,
+		       ROUND(COALESCE(o.grand_total,0) * 100)::bigint AS total_amount_minor,
+		       COALESCE((SELECT ob.amount_minor FROM cod_obligations ob WHERE ob.order_id=o.id),0) AS cod_amount_minor
+		FROM delivery_jobs j
+		JOIN customer_orders o ON o.id=j.order_id
+		LEFT JOIN businesses b ON b.id=j.business_id
+		LEFT JOIN platform_delivery_localities l ON l.id=j.locality_id
+		WHERE j.id=$1`, jobID) == nil {
+		payload["order_id"] = row.OrderID
+		if row.OrderNumber != "" {
+			payload["order_number"] = row.OrderNumber
+		}
+		if row.PickupBusiness != "" {
+			payload["pickup_business"] = row.PickupBusiness
+		}
+		if row.DestinationLocality != "" {
+			payload["destination_locality"] = row.DestinationLocality
+		}
+		if row.PaymentMethod != "" {
+			payload["payment_method"] = row.PaymentMethod
+		}
+		if row.PaymentStatus != "" {
+			payload["payment_status"] = row.PaymentStatus
+		}
+		payload["total_amount_minor"] = row.TotalAmountMinor
+		payload["cod_amount_minor"] = row.CodAmountMinor
 	}
 	return payload
 }

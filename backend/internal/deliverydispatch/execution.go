@@ -379,7 +379,7 @@ func (s *Service) ConfirmDelivery(w http.ResponseWriter, r *http.Request, riderI
 		writeJSON(w, 200, map[string]any{"data": map[string]any{"job_id": jobID, "state": "delivered", "idempotent": true}})
 		return
 	}
-	s.publishScoped(r.Context(), customerID, businessID, jobID, "delivery.delivered", "Delivery completed", "Your order was handed over using customer verification.")
+	s.publishScoped(r.Context(), customerID, businessID, jobID, "delivery.delivered", "Order Delivered", "Your Abashyaka order has been delivered.")
 	writeJSON(w, 200, map[string]string{"job_id": jobID, "state": "delivered"})
 }
 

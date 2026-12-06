@@ -86,6 +86,7 @@ func (p *fcmOTPDeliveryProvider) SendOTP(ctx context.Context, delivery OTPDelive
 	msg := fcmOTPMessage(reg.FCMToken, delivery, reg.NotificationPermission)
 	result, sendErr := p.fcmSvc.Send(ctx, msg)
 	if sendErr != nil {
+		fmt.Printf("[fcm-otp] SendOTP failed for installation %s: %v\n", delivery.InstallationID, sendErr)
 		if fcm.IsInvalidToken(sendErr) {
 			if revokeErr := p.deviceSvc.MarkTokenInvalid(ctx, reg.FCMToken); revokeErr != nil {
 				return revokeErr

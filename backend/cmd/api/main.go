@@ -95,7 +95,7 @@ func main() {
 
 	// FCM test OTP provider (Phase F4) - QA only, fail-closed in production.
 	var fcmOTPProvider auth.OTPDeliveryProvider
-	if cfg.FCMTestOTPEnabled {
+	if cfg.FCMTestOTPEnabled || strings.EqualFold(os.Getenv("FCM_TEST_OTP_ENABLED"), "true") {
 		fcmOTPProvider, err = auth.NewFCMOTPDeliveryProvider(auth.FCMOTPConfig{
 			DeviceService:  deviceSvc,
 			FCMService:     fcmSvc,
@@ -107,7 +107,7 @@ func main() {
 			log.Fatal().Err(err).Msg("FCM test OTP provider configuration error")
 		}
 		// Rebuild auth service with the FCM OTP provider.
-		authSvc = auth.NewServiceWithOTPProvider(db, cfg, fcmOTPProvider)
+		authSvc.SetOTPProvider(fcmOTPProvider)
 	}
 
 	earningsSvc := riderearnings.NewService(db, cfg)
@@ -179,14 +179,70 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	}
 	if opsSvc != nil && notifHub != nil {
 		opsSvc.SetOrderStatusPublisher(func(ctx context.Context, customerID, businessID, orderID, status string) {
+			allowedCustomerFCM := status == "placed" || status == "payment_confirmed" || status == "accepted" ||
+				status == "delivered" || status == "cancelled" || status == "rejected" ||
+				status == "payment_failed" || status == "refund_completed"
+			title := "Order status updated"
+			switch status {
+			case "placed":
+				title = "Order Placed"
+			case "payment_confirmed":
+				title = "Payment Confirmed"
+			case "accepted":
+				title = "Partner Accepted"
+			case "delivered":
+				title = "Order Delivered"
+			case "cancelled":
+				title = "Order Cancelled"
+			case "rejected":
+				title = "Order Rejected"
+			}
 			notifHub.Publish(ctx, notifications.Event{
 				Type: "order.status", UserID: customerID, BusinessID: businessID,
-				Title:      "Order status updated",
-				Body:       "Your order status is now " + strings.ReplaceAll(status, "_", " ") + ".",
+				Title:      title,
+				Body:       "Your Abashyaka order is now " + strings.ReplaceAll(status, "_", " ") + ".",
 				Payload:    map[string]interface{}{"order_id": orderID, "status": status},
-				SendFCM:    true,
+				SendFCM:    allowedCustomerFCM,
 				FCMChannel: "orders",
 			})
+			if status == "placed" && businessID != "" {
+				var meta struct {
+					OwnerID       string `db:"owner_id"`
+					RefCode       string `db:"ref_code"`
+					PaymentMethod string `db:"payment_method"`
+					PaymentStatus string `db:"payment_status"`
+					TotalMinor    int64  `db:"total_minor"`
+					ItemCount     int    `db:"item_count"`
+				}
+				_ = authSvc.DB().GetContext(ctx, &meta, `
+					SELECT COALESCE(b.owner_user_id::text,'') AS owner_id,
+					       COALESCE(o.reference_code,'') AS ref_code,
+					       COALESCE(o.payment_method,'') AS payment_method,
+					       COALESCE(o.payment_status,'') AS payment_status,
+					       ROUND(COALESCE(o.grand_total,0) * 100)::bigint AS total_minor,
+					       COALESCE((SELECT COUNT(*) FROM customer_order_items i WHERE i.order_id=o.id),0) AS item_count
+					FROM customer_orders o
+					LEFT JOIN businesses b ON b.id=o.business_id
+					WHERE o.id=$1`, orderID)
+				if meta.OwnerID != "" {
+					mBody := fmt.Sprintf("Order #%s · %d items · ₹%.2f (%s)", meta.RefCode, meta.ItemCount, float64(meta.TotalMinor)/100.0, meta.PaymentMethod)
+					notifHub.Publish(ctx, notifications.Event{
+						Type: "platform.order.assigned", UserID: meta.OwnerID, BusinessID: businessID,
+						Title: "New Abashyaka Order", Body: mBody,
+						Payload: map[string]interface{}{
+							"order_id":       orderID,
+							"order_number":   meta.RefCode,
+							"status":         "placed",
+							"payment_method": meta.PaymentMethod,
+							"payment_status": meta.PaymentStatus,
+							"total_minor":    meta.TotalMinor,
+							"item_count":     meta.ItemCount,
+						},
+						SendFCM:    true,
+						FCMChannel: "merchant_operations",
+					})
+				}
+			}
 		})
 	}
 	if notifHub != nil {
@@ -198,37 +254,83 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 				"rejected":         "could not accept",
 			}
 			payload := map[string]interface{}{"order_id": orderID, "status": status}
-			customerBody := "Your Grepmind order is " + labels[status] + "."
+			var refCode string
+			if err := authSvc.DB().GetContext(ctx, &refCode, `SELECT COALESCE(reference_code,'') FROM customer_orders WHERE id=$1`, orderID); err == nil && refCode != "" {
+				payload["order_number"] = refCode
+			}
+			title := "Partner Accepted"
+			customerBody := "Your Abashyaka order is " + labels[status] + "."
+			if refCode != "" && status == "accepted" {
+				customerBody = "Your order #" + refCode + " has been accepted by your local partner."
+			}
 			if status == "rejected" {
+				title = "Order Rejected"
 				customerBody = "Your fulfillment partner could not accept the order: " + reason
 				payload["reason"] = reason
+			} else if status != "accepted" {
+				title = "Order status updated"
 			}
+			sendCustomerFCM := status == "accepted" || status == "rejected"
 			notifHub.Publish(ctx, notifications.Event{
 				Type: "order.status", UserID: customerID,
-				Title: "Order status updated", Body: customerBody, Payload: payload,
-				SendFCM:    true,
+				Title: title, Body: customerBody, Payload: payload,
+				SendFCM:    sendCustomerFCM,
 				FCMChannel: "orders",
 			})
 			notifHub.Publish(ctx, notifications.Event{
 				Type: "platform.order.status", BusinessID: businessID,
 				Title: "Platform order updated", Body: "Order " + orderID + " is " + labels[status] + ".", Payload: payload,
-				SendFCM:    true,
+				SendFCM:    false,
 				FCMChannel: "merchant_operations",
 			})
 		})
 		if platformCommerceSvc != nil {
 			platformCommerceSvc.SetOrderAssignmentPublisher(func(ctx context.Context, customerID, businessID, orderID string) {
+				var meta struct {
+					OwnerID       string `db:"owner_id"`
+					RefCode       string `db:"ref_code"`
+					PaymentMethod string `db:"payment_method"`
+					PaymentStatus string `db:"payment_status"`
+					TotalMinor    int64  `db:"total_minor"`
+					ItemCount     int    `db:"item_count"`
+				}
+				_ = authSvc.DB().GetContext(ctx, &meta, `
+					SELECT COALESCE(b.owner_user_id::text,'') AS owner_id,
+					       COALESCE(o.reference_code,'') AS ref_code,
+					       COALESCE(o.payment_method,'') AS payment_method,
+					       COALESCE(o.payment_status,'') AS payment_status,
+					       ROUND(COALESCE(o.grand_total,0) * 100)::bigint AS total_minor,
+					       COALESCE((SELECT COUNT(*) FROM platform_customer_order_items i WHERE i.order_id=o.id),0) AS item_count
+					FROM customer_orders o
+					LEFT JOIN businesses b ON b.id=o.business_id
+					WHERE o.id=$1`, orderID)
+				merchantBody := fmt.Sprintf("Order #%s · %d items · ₹%.2f (%s)", meta.RefCode, meta.ItemCount, float64(meta.TotalMinor)/100.0, meta.PaymentMethod)
+				if meta.RefCode == "" {
+					merchantBody = "A new Abashyaka order is awaiting your response."
+				}
 				notifHub.Publish(ctx, notifications.Event{
-					Type: "platform.order.assigned", BusinessID: businessID,
-					Title: "New Grepmind order", Body: "A new platform order is awaiting your response.",
-					Payload:    map[string]interface{}{"order_id": orderID, "status": "placed"},
-					SendFCM:    true,
+					Type: "platform.order.assigned", UserID: meta.OwnerID, BusinessID: businessID,
+					Title: "New Abashyaka Order", Body: merchantBody,
+					Payload: map[string]interface{}{
+						"order_id":       orderID,
+						"order_number":   meta.RefCode,
+						"status":         "placed",
+						"payment_method": meta.PaymentMethod,
+						"payment_status": meta.PaymentStatus,
+						"total_minor":    meta.TotalMinor,
+						"item_count":     meta.ItemCount,
+					},
+					SendFCM:    meta.OwnerID != "",
 					FCMChannel: "merchant_operations",
 				})
+				custBody := "Your Abashyaka order is awaiting partner acceptance."
+				if meta.RefCode != "" {
+					custBody = "Your Abashyaka order #" + meta.RefCode + " has been placed."
+				}
 				notifHub.Publish(ctx, notifications.Event{
 					Type: "order.status", UserID: customerID,
-					Title: "Order placed", Body: "Your Grepmind order is awaiting partner acceptance.",
-					Payload:    map[string]interface{}{"order_id": orderID, "status": "placed"},
+					Title: "Order Placed", Body: custBody,
+					Payload:    map[string]interface{}{"order_id": orderID, "order_number": meta.RefCode, "status": "placed"},
 					SendFCM:    true,
 					FCMChannel: "orders",
 				})
@@ -367,6 +469,9 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 		}))
 		mux.HandleFunc("GET /api/v1/rider/assignments/active", requireRider(authSvc, riderSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 			dispatchSvc.ActiveAssignment(w, r, uid)
+		}))
+		mux.HandleFunc("GET /api/v1/rider/deliveries/history", requireRider(authSvc, riderSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+			dispatchSvc.DeliveryHistory(w, r, uid)
 		}))
 		mux.HandleFunc("GET /api/v1/rider/cash-accountability", requireRider(authSvc, riderSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 			codSvc.RiderSummary(w, r, uid)
