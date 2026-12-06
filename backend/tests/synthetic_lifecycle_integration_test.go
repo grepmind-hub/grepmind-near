@@ -470,6 +470,117 @@ func verifyRefundAfterRuntimeAllocation(t *testing.T, db, runtime *database.DB, 
 	}
 }
 
+// orderJournalScopeSQL resolves every posted journal that belongs to one
+// order's accounting lifecycle. The scope is built from authoritative foreign
+// keys (payable, refund, provider event, COD, settlement, payout, rider earning
+// and recovery records derived from the order) plus the order-keyed source_id
+// references, so journals posted by unrelated test scenarios never enter this
+// order's closing-balance or journal-inventory assertions.
+//
+// Every comparison is performed on text so PostgreSQL deduces a single type for
+// the $1 parameter.
+const orderJournalScopeSQL = `
+SELECT j.id FROM financial_journals j
+ WHERE j.status='posted'
+   AND j.source_type IN ('merchant_payable_accrual','order_receipt_allocation')
+   AND j.source_id=$1::text
+UNION
+SELECT DISTINCT v.jid FROM (
+	SELECT p.financial_journal_id AS jid FROM merchant_payable_snapshots p
+	 WHERE p.order_id::text=$1::text AND p.financial_journal_id IS NOT NULL
+	UNION
+	SELECT r.financial_journal_id FROM payment_refunds r
+	 WHERE r.order_id::text=$1::text AND r.financial_journal_id IS NOT NULL
+	UNION
+	SELECT x.allocation_journal_id FROM allocated_refund_journals x
+	 JOIN payment_refunds r ON r.id=x.refund_id
+	 WHERE r.order_id::text=$1::text
+	UNION
+	SELECT x.refund_journal_id FROM allocated_refund_journals x
+	 JOIN payment_refunds r ON r.id=x.refund_id
+	 WHERE r.order_id::text=$1::text
+	UNION
+	SELECT e.financial_journal_id FROM payment_provider_events e
+	 JOIN payment_attempts a ON a.id=e.payment_attempt_id
+	 JOIN payment_intents i ON i.id=a.payment_intent_id
+	 WHERE i.order_id::text=$1::text AND e.financial_journal_id IS NOT NULL
+	UNION
+	SELECT e.financial_journal_id FROM payment_provider_events e
+	 JOIN payment_refunds r ON r.id=e.refund_id
+	 WHERE r.order_id::text=$1::text AND e.financial_journal_id IS NOT NULL
+	UNION
+	SELECT c.financial_journal_id FROM cod_collections c
+	 WHERE c.order_id::text=$1::text AND c.financial_journal_id IS NOT NULL
+	UNION
+	SELECT rm.financial_journal_id FROM cod_remittances rm
+	 WHERE rm.financial_journal_id IS NOT NULL
+	   AND rm.rider_user_id::text = (
+		SELECT c.rider_user_id::text FROM cod_collections c
+		 WHERE c.order_id::text=$1::text LIMIT 1)
+	UNION
+	SELECT rm.financial_journal_id FROM cod_remittances rm
+	 JOIN qa_cod_remittance_attributions at ON at.remittance_id=rm.id
+	 JOIN cod_collections c ON c.id=at.collection_id
+	 WHERE c.order_id::text=$1::text AND rm.financial_journal_id IS NOT NULL
+	UNION
+	SELECT sb.financial_journal_id FROM merchant_settlement_batches sb
+	 JOIN merchant_settlement_batch_items bi ON bi.batch_id=sb.id
+	 JOIN merchant_payable_snapshots p ON p.id=bi.payable_id
+	 WHERE p.order_id::text=$1::text AND sb.financial_journal_id IS NOT NULL
+	UNION
+	SELECT se.financial_journal_id FROM merchant_settlement_events se
+	 JOIN merchant_settlement_batches sb ON sb.id=se.batch_id
+	 JOIN merchant_settlement_batch_items bi ON bi.batch_id=sb.id
+	 JOIN merchant_payable_snapshots p ON p.id=bi.payable_id
+	 WHERE p.order_id::text=$1::text AND se.financial_journal_id IS NOT NULL
+	UNION
+	SELECT ma.financial_journal_id FROM merchant_payable_adjustments ma
+	 JOIN merchant_payable_snapshots p ON p.id=ma.payable_id
+	 WHERE p.order_id::text=$1::text AND ma.financial_journal_id IS NOT NULL
+	UNION
+	SELECT q.journal_id FROM qa_component_refunds q
+	 JOIN merchant_payable_snapshots p ON p.id=q.payable_id
+	 WHERE p.order_id::text=$1::text
+	UNION
+	SELECT q.allocation_journal_id FROM qa_component_refunds q
+	 JOIN merchant_payable_snapshots p ON p.id=q.payable_id
+	 WHERE p.order_id::text=$1::text
+	UNION
+	SELECT q.capture_journal_id FROM qa_component_refunds q
+	 JOIN merchant_payable_snapshots p ON p.id=q.payable_id
+	 WHERE p.order_id::text=$1::text
+	UNION
+	SELECT q.original_journal_id FROM qa_component_refunds q
+	 JOIN merchant_payable_snapshots p ON p.id=q.payable_id
+	 WHERE p.order_id::text=$1::text
+	UNION
+	SELECT pt.allocation_journal_id FROM payout_transfers pt
+	 JOIN rider_settlement_batch_items ri ON ri.batch_id=pt.rider_batch_id
+	 JOIN rider_earning_entries e ON e.id=ri.earning_entry_id
+	 WHERE e.order_id::text=$1::text AND pt.allocation_journal_id IS NOT NULL
+	UNION
+	SELECT pt.disbursement_journal_id FROM payout_transfers pt
+	 JOIN rider_settlement_batch_items ri ON ri.batch_id=pt.rider_batch_id
+	 JOIN rider_earning_entries e ON e.id=ri.earning_entry_id
+	 WHERE e.order_id::text=$1::text AND pt.disbursement_journal_id IS NOT NULL
+	UNION
+	SELECT pt.reversal_journal_id FROM payout_transfers pt
+	 JOIN rider_settlement_batch_items ri ON ri.batch_id=pt.rider_batch_id
+	 JOIN rider_earning_entries e ON e.id=ri.earning_entry_id
+	 WHERE e.order_id::text=$1::text AND pt.reversal_journal_id IS NOT NULL
+	UNION
+	SELECT m.financial_journal_id FROM rider_earning_financial_mappings m
+	 JOIN rider_earning_entries e ON e.id=m.earning_entry_id
+	 WHERE e.order_id::text=$1::text AND m.financial_journal_id IS NOT NULL
+	UNION
+	SELECT f.merchant_journal_id FROM qa_fulfillment_accounting_events f
+	 WHERE f.order_id::text=$1::text
+	UNION
+	SELECT f.allocation_journal_id FROM qa_fulfillment_accounting_events f
+	 WHERE f.order_id::text=$1::text
+) v WHERE v.jid IS NOT NULL
+`
+
 func reconcileReferenceSettlements(t *testing.T, db *database.DB, order, rider, creator, reviewer, approver, simulator string) {
 	t.Helper()
 	ctx := context.Background()
@@ -619,23 +730,32 @@ func reconcileReferenceSettlements(t *testing.T, db *database.DB, order, rider, 
 	if err := db.Select(&balances, `SELECT a.account_code AS code,
 		sum(CASE WHEN f.side='credit' THEN f.amount_minor ELSE -f.amount_minor END)::bigint AS net
 		FROM financial_postings f JOIN financial_accounts a ON a.id=f.account_id JOIN financial_journals j ON j.id=f.journal_id
-		WHERE j.status='posted' AND a.account_code IN ('qa_customer_receipts','platform_commission_clearing',
+		WHERE j.status='posted' AND j.id IN (`+orderJournalScopeSQL+`)
+		  AND a.account_code IN ('qa_customer_receipts','platform_commission_clearing',
 			'merchant_payable_liability','rider_payable_liability','payout_clearing_liability',
 			'cod_collection_clearing','rider_cash_receivable')
-		GROUP BY a.account_code`); err != nil {
+		GROUP BY a.account_code`, order); err != nil {
 		t.Fatal(err)
 	}
 	for _, account := range balances {
 		if account.Net != 0 {
-			t.Fatalf("closing %s=%d", account.Code, account.Net)
+			t.Fatalf("order-scoped closing %s=%d", account.Code, account.Net)
 		}
 	}
+	// Database-wide trial balance verification, kept independent of the
+	// order-scoped assertion above: every posted journal must balance and the
+	// whole ledger must sum to zero regardless of which scenario posted it.
 	var imbalance int
 	if err := db.Get(&imbalance, `SELECT count(*) FROM (
 		SELECT f.journal_id FROM financial_postings f JOIN financial_journals j ON j.id=f.journal_id WHERE j.status='posted'
 		GROUP BY f.journal_id HAVING sum(CASE WHEN f.side='credit' THEN f.amount_minor ELSE -f.amount_minor END)<>0
 		) x`); err != nil || imbalance != 0 {
-		t.Fatalf("reference journal imbalance count=%d: %v", imbalance, err)
+		t.Fatalf("database-wide journal imbalance count=%d: %v", imbalance, err)
+	}
+	var trialBalance int64
+	if err := db.Get(&trialBalance, `SELECT COALESCE(sum(CASE WHEN f.side='credit' THEN f.amount_minor ELSE -f.amount_minor END),0)
+		FROM financial_postings f JOIN financial_journals j ON j.id=f.journal_id WHERE j.status='posted'`); err != nil || trialBalance != 0 {
+		t.Fatalf("database-wide trial balance=%d: %v", trialBalance, err)
 	}
 	var journalTypes []string
 	expected := "merchant_payable_accrual,merchant_settlement_simulation,order_receipt_allocation,payout_allocation,payout_disbursement,rider_earning_accrual,sandbox_payment_capture"
@@ -691,12 +811,13 @@ func reconcileReferenceSettlements(t *testing.T, db *database.DB, order, rider, 
 		var inventory []string
 		if err := db.Select(&inventory, `SELECT j.source_type||' '||j.id||' '||a.account_code||' '||f.side||' '||f.amount_minor
 			FROM financial_journals j JOIN financial_postings f ON f.journal_id=j.id JOIN financial_accounts a ON a.id=f.account_id
-			WHERE j.status='posted' ORDER BY j.posted_at,j.id,f.side,a.account_code`); err != nil {
+			WHERE j.status='posted' AND j.id IN (`+orderJournalScopeSQL+`) ORDER BY j.posted_at,j.id,f.side,a.account_code`, order); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("COD merchant batch=%s rider batch=%s transfer=%s\n%s", batch.Data.ID, riderBatch.ID, transfer, strings.Join(inventory, "\n"))
 	}
-	if err := db.Select(&journalTypes, "SELECT source_type FROM financial_journals WHERE status='posted' ORDER BY source_type"); err != nil ||
+	if err := db.Select(&journalTypes, `SELECT source_type FROM financial_journals
+		WHERE status='posted' AND id IN (`+orderJournalScopeSQL+`) ORDER BY source_type`, order); err != nil ||
 		strings.Join(journalTypes, ",") != expected {
 		t.Fatalf("clean reference journal inventory=%v: %v", journalTypes, err)
 	}
@@ -1534,8 +1655,8 @@ func TestSyntheticStatutoryScenariosAndReportsPostGIS(t *testing.T) {
 		bID := uuid.NewString()
 		pID := uuid.NewString()
 		if _, err := db.Exec(`INSERT INTO businesses(id,owner_user_id,name,slug,category_slug,address_text,locality,city,postal_code,location,status,verification_status,delivery_enabled,delivery_fee,min_order_amount,delivery_time_mins,is_synthetic)
-			VALUES($1,$2,$3,$4,$5,'QA Lane','Chhatia','Jajpur','754023',ST_SetSRID(ST_MakePoint(86.1,20.6),4326)::geography,'approved','verified',true,20.00,50.00,25,true)`,
-			bID, rootID, "QA "+gstClass, "qa-"+bID[:8], catSlug); err != nil {
+			VALUES($1,$2,$3,$4,$5,$6,'Chhatia','Jajpur','754023',ST_SetSRID(ST_MakePoint(86.1,20.6),4326)::geography,'approved','verified',true,20.00,50.00,25,true)`,
+			bID, rootID, "QA "+gstClass, "qa-"+bID[:8], catSlug, "QA Lane "+bID); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.Exec(`INSERT INTO professional_profiles(business_id,service_radius_m) VALUES($1,10000)`, bID); err != nil {

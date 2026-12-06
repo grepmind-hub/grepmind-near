@@ -100,4 +100,16 @@ func TestAvailabilityReturnAutomaticallyReopensEligibleDispatch(t *testing.T) {
 	if runCount != 1 {
 		t.Fatalf("expected exactly one active offer after rider availability, got %d", runCount)
 	}
+	// Retire the fixture before exiting: this job was created directly by the
+	// test, so later Process sweeps in the same disposable database must not
+	// revive it and compete with other tests for the same locality's riders.
+	if _, err := db.ExecContext(ctx, `UPDATE delivery_offers SET state='cancelled',responded_at=now() WHERE job_id=$1 AND state='offered'`, jobID); err != nil {
+		t.Fatalf("retire availability fixture offer: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE delivery_jobs SET state='cancelled',updated_at=now() WHERE id=$1`, jobID); err != nil {
+		t.Fatalf("retire availability fixture job: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE rider_availability_sessions SET is_online=false,updated_at=now() WHERE rider_user_id=$1`, riderID); err != nil {
+		t.Fatalf("take availability fixture rider offline: %v", err)
+	}
 }

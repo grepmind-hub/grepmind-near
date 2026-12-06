@@ -48,7 +48,7 @@ func TestStage3RE2EPoliciesPANConcurrencyAndXLSXPostGIS(t *testing.T) {
 	biz2 := uuid.NewString()
 	for _, b := range []string{biz1, biz2} {
 		if _, err := db.Exec(`INSERT INTO businesses(id,owner_user_id,name,slug,category_slug,address_text,locality,city,postal_code,location,status,verification_status)
-			VALUES($1,$2,'PAN Biz',$3,'grocery','Addr','Loc','Cuttack','753001',ST_SetSRID(ST_MakePoint(85.9,20.5),4326)::geography,'approved','verified')`, b, rootID, "pan-"+b[:8]); err != nil {
+			VALUES($1,$2,'PAN Biz',$3,'grocery','Addr ' || $3,'Loc','Cuttack','753001',ST_SetSRID(ST_MakePoint(85.9,20.5),4326)::geography,'approved','verified')`, b, rootID, "pan-"+b[:8]); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.Exec(`INSERT INTO merchant_tax_profiles(business_id,legal_business_name,trade_name,entity_type,pan,gstin,gst_classification,is_restaurant,state_code,interstate_allowed,status,created_by,reviewed_by,reviewed_at)
@@ -169,6 +169,12 @@ func TestStage3RE2EPoliciesPANConcurrencyAndXLSXPostGIS(t *testing.T) {
 		WHERE order_id IN ($1,$2) AND source_event_type='verified_payment_capture' AND source_event_id IS NOT NULL`, o1, o2); err != nil || linkedOrders != 2 {
 		t.Fatalf("expected both orders to have exact capture links: count=%d err=%v", linkedOrders, err)
 	}
+	// Clean up the TCS & TDS rules inserted at the start of this test so they don't pollute other test packages.
+	// The rules have ON DELETE RESTRICT from gst_tcs_entries, so we update their status instead.
+	t.Cleanup(func() {
+		_, _ = db.Exec(`UPDATE gst_tcs_rules SET status='expired' WHERE rule_name='S3R TCS 1%'`)
+		_, _ = db.Exec(`UPDATE income_tax_tds_rules SET status='expired' WHERE rule_name='S3R TDS 1%'`)
+	})
 
 	// A second order for the same merchant on the same day must have its own
 	// deduction and must not alter the first order's attributable amount.

@@ -109,6 +109,12 @@ func TestCAReportOpeningAndClosingPostGIS(t *testing.T) {
 		change_reason='Isolated reporting history fixture' WHERE singleton`, actor); err != nil {
 		t.Fatal(err)
 	}
+	// Deferred after db.Close's registration so it runs first: without this the
+	// committed gate stays enabled for every later package sharing the database.
+	defer func() {
+		_, _ = db.Exec(`UPDATE financial_feature_config SET financial_posting_enabled=false,updated_by=$1,
+			change_reason='Restore reporting history fixture gate' WHERE singleton`, actor)
+	}()
 	debit, credit := uuid.NewString(), uuid.NewString()
 	code := "task_d_history_" + debit[:8]
 	if _, err := tx.Exec(`INSERT INTO financial_accounts(id,account_code,display_name,account_class,currency,normal_side)

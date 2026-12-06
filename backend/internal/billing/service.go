@@ -169,7 +169,7 @@ func IssueDocumentsForOrderTx(ctx context.Context, tx *sqlx.Tx, orderID, orderSo
 		WHERE status IN ('approved','superseded') AND approved_at <= $1
 			AND effective_from <= $1 AND (effective_to IS NULL OR effective_to > $1)
 			AND (NOT is_synthetic_profile OR $2)
-		ORDER BY is_synthetic_profile DESC,approved_at DESC,id LIMIT 1`, snap.ProfileAsOf,snap.IsSyntheticQA).Scan(&platLegalName, &platAddr); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		ORDER BY is_synthetic_profile DESC,approved_at DESC,id LIMIT 1`, snap.ProfileAsOf, snap.IsSyntheticQA).Scan(&platLegalName, &platAddr); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	if platLegalName == "" {

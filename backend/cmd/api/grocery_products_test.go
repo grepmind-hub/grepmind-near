@@ -19,8 +19,8 @@ import (
 func TestLocalRetailPickup(t *testing.T) {
 	db, owner, _, customer, _, shop, outside, _, _, _, _ := newAPISecurityFixture(t)
 	if _, err := db.Exec(`
-		ALTER TABLE businesses ADD COLUMN is_synthetic boolean NOT NULL DEFAULT false;
-		ALTER TABLE customer_orders ADD COLUMN payment_method text;
+		ALTER TABLE businesses ADD COLUMN IF NOT EXISTS is_synthetic boolean NOT NULL DEFAULT false;
+		ALTER TABLE customer_orders ADD COLUMN IF NOT EXISTS payment_method text;
 		CREATE TABLE cod_collections(order_id uuid NOT NULL);
 		CREATE TABLE cod_obligations(order_id uuid NOT NULL);
 	`); err != nil {
@@ -103,7 +103,7 @@ func TestLocalRetailPickup(t *testing.T) {
 func TestLocalFoodProducts(t *testing.T) {
 	db, _, _, _, _, restaurant, outside, _, _, _, _ := newAPISecurityFixture(t)
 	if _, err := db.Exec(`
-		ALTER TABLE businesses ADD COLUMN is_synthetic BOOLEAN NOT NULL DEFAULT false;
+		ALTER TABLE businesses ADD COLUMN IF NOT EXISTS is_synthetic BOOLEAN NOT NULL DEFAULT false;
 		ALTER TABLE products ADD COLUMN food_category TEXT;
 	`); err != nil {
 		t.Fatal(err)
@@ -179,7 +179,7 @@ func TestLocalFoodProducts(t *testing.T) {
 
 func TestLocalGroceryProducts(t *testing.T) {
 	db, _, _, _, _, shop, outside, _, _, _, _ := newAPISecurityFixture(t)
-	if _, err := db.Exec(`ALTER TABLE businesses ADD COLUMN is_synthetic BOOLEAN NOT NULL DEFAULT false`); err != nil {
+	if _, err := db.Exec(`ALTER TABLE businesses ADD COLUMN IF NOT EXISTS is_synthetic BOOLEAN NOT NULL DEFAULT false`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`UPDATE businesses

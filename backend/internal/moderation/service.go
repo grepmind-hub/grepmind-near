@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"grepmind-near/backend/pkg/config"
 	"grepmind-near/backend/pkg/database"
 )
@@ -482,20 +484,47 @@ func (s *Service) ApproveBusiness(w http.ResponseWriter, r *http.Request, adminU
 		reason = "Listing approved by administrator"
 	}
 
-	result, err := s.db.ExecContext(r.Context(), `
-		UPDATE businesses SET status = 'approved', updated_at = now() WHERE id = $1
+	tx, err := s.db.BeginTxx(r.Context(), nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to approve business.")
+		return
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(r.Context(), `
+		UPDATE businesses SET status = 'approved', updated_at = now()
+		WHERE id = $1 AND status IN ('pending','pending_review','draft')
 	`, id)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.ConstraintName == "merchant_premises_registration" {
+			writeError(w, http.StatusConflict, "BUSINESS_REGISTRATION_CONFLICT", "Another registration for these premises is already approved.")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to approve business.")
 		return
 	}
 	n, _ := result.RowsAffected()
 	if n == 0 {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "Business not found.")
+		var exists bool
+		if err := tx.GetContext(r.Context(), &exists, `SELECT EXISTS (SELECT 1 FROM businesses WHERE id=$1)`, id); err != nil {
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to check business status.")
+		} else if exists {
+			writeError(w, http.StatusConflict, "BUSINESS_ALREADY_REVIEWED", "This application is no longer pending.")
+		} else {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "Business not found.")
+		}
 		return
 	}
 
-	s.logAudit(r.Context(), adminUserID, "approve_business", "business", id, reason)
+	if _, err := tx.ExecContext(r.Context(), `INSERT INTO audit_logs(actor_user_id,action,target_type,target_id,reason)
+		VALUES($1,'approve_business','business',$2,$3)`, adminUserID, id, reason); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to record approval.")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to complete approval.")
+		return
+	}
 
 	writeJSON(w, http.StatusOK, envelope{
 		"data": map[string]interface{}{"id": id, "status": "approved"},

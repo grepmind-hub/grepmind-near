@@ -19,7 +19,7 @@ import (
 func TestAdminMerchantCatalog(t *testing.T) {
 	db, adminID, _, customer, _, businessA, businessB, productID, _, _, _ := newAPISecurityFixture(t)
 	// The shared fixture predates the public catalog's food and synthetic flags.
-	if _, err := db.Exec(`ALTER TABLE businesses ADD COLUMN is_synthetic BOOLEAN NOT NULL DEFAULT false;
+	if _, err := db.Exec(`ALTER TABLE businesses ADD COLUMN IF NOT EXISTS is_synthetic BOOLEAN NOT NULL DEFAULT false;
 		ALTER TABLE products ADD COLUMN food_category TEXT, ADD COLUMN preparation_time_min INT`); err != nil {
 		t.Fatal(err)
 	}

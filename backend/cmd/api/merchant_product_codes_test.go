@@ -17,7 +17,7 @@ import (
 func TestMerchantProductCodes(t *testing.T) {
 	db, merchant, _, _, _, shop, otherShop, legacyProduct, _, _, _ := newAPISecurityFixture(t)
 	if _, err := db.Exec(`
-		ALTER TABLE businesses ADD COLUMN is_synthetic boolean DEFAULT false;
+		ALTER TABLE businesses ADD COLUMN IF NOT EXISTS is_synthetic boolean DEFAULT false;
 		ALTER TABLE products ADD COLUMN food_category text, ADD COLUMN preparation_time_min int;
 	`); err != nil {
 		t.Fatal(err)

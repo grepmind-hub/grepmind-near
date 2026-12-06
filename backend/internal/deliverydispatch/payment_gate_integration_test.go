@@ -51,6 +51,10 @@ func TestUPIDispatchWaitsForVerifiedPaymentPostGIS(t *testing.T) {
 		{`INSERT INTO customer_addresses(id,customer_user_id,label,recipient_name,address_line1,locality,delivery_locality_id,landmark,city,state,postal_code,contact_phone,is_default) VALUES($1,$2,'QA','QA Customer','QA Lane','Kuanpal',$3,'','Cuttack','Odisha','754082',$4,true)`, []any{addressID, customerID, localityID, phone()}},
 		{`INSERT INTO platform_checkout_quotes(id,customer_user_id,vertical,locality_id,service_date,address_id,address_updated_at,partner_business_id,items,item_subtotal_minor,grand_total_minor,currency,expires_at) SELECT $1,$2,'food',$3,current_date,$4,updated_at,$5,'[{}]'::jsonb,10000,10000,'INR',now()+interval '5 minutes' FROM customer_addresses WHERE id=$4`, []any{quoteID, customerID, localityID, addressID, businessID}},
 		{`INSERT INTO rider_profiles(user_id,display_name,vehicle_type,status) VALUES($1,'QA dispatch payment rider','two_wheeler','approved')`, []any{riderID}},
+		{`INSERT INTO rider_documents(rider_profile_id,requirement_id,bucket,object_key,content_type,size_bytes,sha256,review_status,reviewed_at)
+			SELECT p.id,q.id,'qa-fixture',p.id::text||'/'||q.id::text,'image/png',1,sha256(convert_to(p.id::text||q.id::text,'UTF8')),'accepted',now()
+			FROM rider_profiles p JOIN rider_document_requirements q ON q.is_active AND q.is_required AND q.vehicle_type IN ('any',p.vehicle_type)
+			WHERE p.user_id=$1`, []any{riderID}},
 		{`INSERT INTO rider_profile_localities(rider_profile_id,locality_id,status) SELECT id,$2,'approved' FROM rider_profiles WHERE user_id=$1`, []any{riderID, localityID}},
 		{`INSERT INTO rider_availability_sessions(rider_user_id,is_online,lease_expires_at,last_heartbeat_at) VALUES($1,true,now()+interval '10 minutes',now())`, []any{riderID}},
 		{`INSERT INTO customer_orders(id,customer_user_id,business_id,order_type,status,fulfillment_type,item_total,grand_total,reference_code,order_source,platform_vertical,delivery_locality_id,platform_checkout_quote_id,payment_status,payment_method,delivery_address_snapshot) VALUES($1,$2,$3,'platform_order','accepted','delivery',10000,10000,$4,'platform_catalog','food',$5,$6,'not_collected','upi','{}'::jsonb)`, []any{orderID, customerID, businessID, "QA-DISPATCH-PAYMENT-" + strings.ReplaceAll(orderID, "-", ""), localityID, quoteID}},
@@ -59,6 +63,11 @@ func TestUPIDispatchWaitsForVerifiedPaymentPostGIS(t *testing.T) {
 		if _, err := db.ExecContext(ctx, fixture.query, fixture.args...); err != nil {
 			t.Fatalf("create isolated dispatch payment fixtures: %v", err)
 		}
+	}
+	// The rider uses a QA display name, which the synthetic isolation guard
+	// treats as synthetic; the partner must match or acceptance is rejected.
+	if _, err := db.ExecContext(ctx, `UPDATE businesses SET is_synthetic=true WHERE id=$1`, businessID); err != nil {
+		t.Fatalf("mark QA dispatch payment partner synthetic: %v", err)
 	}
 	if _, err := db.ExecContext(ctx, `UPDATE customer_orders SET status='preparing' WHERE id=$1`, orderID); err != nil {
 		t.Fatalf("create delivery job: %v", err)

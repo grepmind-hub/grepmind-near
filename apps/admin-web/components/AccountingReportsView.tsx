@@ -22,6 +22,7 @@ const registers = [
   ['cod_cash_movements', 'COD rider cash movements', 'qa'],
   ['rider_settlements', 'Rider treasury settlements', 'qa'], ['merchant_recovery_offsets', 'Merchant recovery offsets', 'qa'],
   ['reconciliation_balances', 'Reconciliation balances', 'combined'],
+  ['statutory_reconciliation', 'Statutory register-to-ledger reconciliation', 'combined'],
 ];
 const registerFilters: Record<string, readonly string[]> = {
   payment_attempts: ['reference_code', 'payment_method'],
@@ -54,7 +55,7 @@ export function AccountingReportsView() {
   const [filter, setFilter] = useState('');
   const [search, setSearch] = useState('');
   const currentOnly = ['chart_of_accounts', 'rider_treasury', 'accounting_exceptions'].includes(register);
-  const supportsBusiness = !['chart_of_accounts', 'trial_balance', 'journal_register', 'general_ledger', 'recognized_income_expense', 'statutory_ledger', 'rider_treasury', 'rider_treasury_history', 'cod_cash_movements', 'rider_settlements', 'reconciliation_balances'].includes(register);
+  const supportsBusiness = !['chart_of_accounts', 'trial_balance', 'journal_register', 'general_ledger', 'recognized_income_expense', 'statutory_ledger', 'rider_treasury', 'rider_treasury_history', 'cod_cash_movements', 'rider_settlements', 'reconciliation_balances', 'statutory_reconciliation'].includes(register);
 
   function reportParams() {
     const params = new URLSearchParams({ type: register, scope });

@@ -187,6 +187,7 @@ export interface Business {
 }
 
 export interface BusinessApplication extends Business {
+  potential_duplicates?: { id: string; status: string }[];
   description: string | null;
   owner_name: string | null;
   whatsapp_e164: string | null;

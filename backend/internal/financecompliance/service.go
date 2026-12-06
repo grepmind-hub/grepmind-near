@@ -83,13 +83,13 @@ func handleAuthOrDBErr(w http.ResponseWriter, err error) {
 func (s *Service) GetPublicBusinessProfile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var profile struct {
-		Version           string `json:"version" db:"version"`
-		LegalName         string `json:"legal_name" db:"legal_name"`
-		TradeName         string `json:"trade_name" db:"trade_name"`
-		RegisteredAddress string `json:"registered_address" db:"registered_address"`
-		Synthetic bool `json:"synthetic" db:"synthetic"`
-		Details publicProfileDetails `json:"public_details" db:"-"`
-		Registrations json.RawMessage `json:"registrations" db:"registrations"`
+		Version           string               `json:"version" db:"version"`
+		LegalName         string               `json:"legal_name" db:"legal_name"`
+		TradeName         string               `json:"trade_name" db:"trade_name"`
+		RegisteredAddress string               `json:"registered_address" db:"registered_address"`
+		Synthetic         bool                 `json:"synthetic" db:"synthetic"`
+		Details           publicProfileDetails `json:"public_details" db:"-"`
+		Registrations     json.RawMessage      `json:"registrations" db:"registrations"`
 	}
 	var details []byte
 	err := s.db.QueryRowxContext(r.Context(), `SELECT p.id::text,legal_name,trade_name,registered_address,is_synthetic_profile,public_details,
@@ -99,12 +99,12 @@ func (s *Service) GetPublicBusinessProfile(w http.ResponseWriter, r *http.Reques
 			AND (effective_to IS NULL OR effective_to>now())
 			AND (NOT is_synthetic_profile OR $1)
 		ORDER BY is_synthetic_profile DESC,approved_at DESC NULLS LAST,id LIMIT 1`, publicProfileQA()).Scan(
-		&profile.Version,&profile.LegalName,&profile.TradeName,&profile.RegisteredAddress,&profile.Synthetic,&details,&profile.Registrations)
+		&profile.Version, &profile.LegalName, &profile.TradeName, &profile.RegisteredAddress, &profile.Synthetic, &details, &profile.Registrations)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "BUSINESS_PROFILE_UNAVAILABLE", "An approved business profile is unavailable.")
 		return
 	}
-	if err != nil || json.Unmarshal(details,&profile.Details)!=nil {
+	if err != nil || json.Unmarshal(details, &profile.Details) != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to load business profile.")
 		return
 	}
@@ -112,8 +112,8 @@ func (s *Service) GetPublicBusinessProfile(w http.ResponseWriter, r *http.Reques
 }
 
 func publicProfileQA() bool {
-	env:=strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
-	return env=="qa" || env=="test"
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+	return env == "qa" || env == "test"
 }
 func (s *Service) ListPlatformLegalProfiles(w http.ResponseWriter, r *http.Request, actorID string) {
 	if err := s.authorizeRead(r.Context(), actorID); err != nil {
@@ -143,17 +143,17 @@ func (s *Service) ListPlatformLegalProfiles(w http.ResponseWriter, r *http.Reque
 
 func (s *Service) CreatePlatformLegalProfile(w http.ResponseWriter, r *http.Request, actorID string) {
 	var in struct {
-		LegalName         string `json:"legal_name"`
-		TradeName         string `json:"trade_name"`
-		EntityType        string `json:"entity_type"`
-		RegisteredAddress string `json:"registered_address"`
-		StateCode         string `json:"state_code"`
-		PAN               string `json:"pan"`
-		TAN               string `json:"tan"`
-		CinOrLlpin        string `json:"cin_or_llpin"`
-		CAReference       string `json:"ca_reference"`
-		Details publicProfileDetails `json:"public_details"`
-		Synthetic bool `json:"synthetic"`
+		LegalName         string               `json:"legal_name"`
+		TradeName         string               `json:"trade_name"`
+		EntityType        string               `json:"entity_type"`
+		RegisteredAddress string               `json:"registered_address"`
+		StateCode         string               `json:"state_code"`
+		PAN               string               `json:"pan"`
+		TAN               string               `json:"tan"`
+		CinOrLlpin        string               `json:"cin_or_llpin"`
+		CAReference       string               `json:"ca_reference"`
+		Details           publicProfileDetails `json:"public_details"`
+		Synthetic         bool                 `json:"synthetic"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeError(w, 400, "INVALID_REQUEST", "Invalid JSON payload.")
@@ -167,8 +167,10 @@ func (s *Service) CreatePlatformLegalProfile(w http.ResponseWriter, r *http.Requ
 		if in.Synthetic && !publicProfileQA() {
 			return financialledger.ErrUnauthorized
 		}
-		details,err:=in.Details.validatedJSON()
-		if err!=nil { return err }
+		details, err := in.Details.validatedJSON()
+		if err != nil {
+			return err
+		}
 		if err := tx.QueryRowxContext(r.Context(), `INSERT INTO platform_legal_profiles(
 			legal_name, trade_name, entity_type, registered_address, state_code, pan, tan, cin_or_llpin, ca_reference, status, created_by,public_details,is_synthetic_profile
 		) VALUES($1,$2,$3,$4,$5,NULLIF($6,''),NULLIF($7,''),NULLIF($8,''),NULLIF($9,''),'pending_approval',$10,$11::jsonb,$12)
@@ -176,7 +178,7 @@ func (s *Service) CreatePlatformLegalProfile(w http.ResponseWriter, r *http.Requ
 			strings.TrimSpace(in.LegalName), strings.TrimSpace(in.TradeName), strings.TrimSpace(in.EntityType),
 			strings.TrimSpace(in.RegisteredAddress), strings.TrimSpace(in.StateCode),
 			strings.ToUpper(strings.TrimSpace(in.PAN)), strings.ToUpper(strings.TrimSpace(in.TAN)),
-			strings.TrimSpace(in.CinOrLlpin), strings.TrimSpace(in.CAReference), actorID,string(details),in.Synthetic).Scan(&id); err != nil {
+			strings.TrimSpace(in.CinOrLlpin), strings.TrimSpace(in.CAReference), actorID, string(details), in.Synthetic).Scan(&id); err != nil {
 			return err
 		}
 		return recordAuditTx(r.Context(), tx, "platform_legal_profile", id, "created", actorID, in.CAReference, map[string]any{"legal_name": in.LegalName})
@@ -212,10 +214,12 @@ func (s *Service) DecidePlatformLegalProfile(w http.ResponseWriter, r *http.Requ
 				return err
 			}
 		}
-		if err := tx.QueryRowxContext(r.Context(), `SELECT created_by::text, status,is_synthetic_profile FROM platform_legal_profiles WHERE id=$1 FOR UPDATE`, profileID).Scan(&createdBy, &status,&synthetic); err != nil {
+		if err := tx.QueryRowxContext(r.Context(), `SELECT created_by::text, status,is_synthetic_profile FROM platform_legal_profiles WHERE id=$1 FOR UPDATE`, profileID).Scan(&createdBy, &status, &synthetic); err != nil {
 			return err
 		}
-		if synthetic && !publicProfileQA() { return financialledger.ErrUnauthorized }
+		if synthetic && !publicProfileQA() {
+			return financialledger.ErrUnauthorized
+		}
 		if createdBy == actorID {
 			return errors.New("SELF_APPROVAL_FORBIDDEN: creator cannot approve or reject their own platform legal profile")
 		}
@@ -228,7 +232,7 @@ func (s *Service) DecidePlatformLegalProfile(w http.ResponseWriter, r *http.Requ
 				return err
 			}
 			if _, err := tx.ExecContext(r.Context(), `UPDATE platform_legal_profiles
-				SET status='superseded', effective_to=$2, updated_at=$2 WHERE status='approved' AND id<>$1 AND is_synthetic_profile=$3`, profileID, effectiveAt,synthetic); err != nil {
+				SET status='superseded', effective_to=$2, updated_at=$2 WHERE status='approved' AND id<>$1 AND is_synthetic_profile=$3`, profileID, effectiveAt, synthetic); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(r.Context(), `UPDATE platform_legal_profiles

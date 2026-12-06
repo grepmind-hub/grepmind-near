@@ -34,6 +34,7 @@ type createMerchantBusinessRequest struct {
 	FieldExecutiveCode string               `json:"field_executive_code,omitempty"`
 	Hours              []createBusinessHour `json:"hours"`
 	Application        *merchantApplication `json:"application"`
+	ResubmitBusinessID string               `json:"resubmit_business_id,omitempty"`
 }
 
 type merchantApplication struct {
@@ -89,7 +90,7 @@ func createMerchantBusiness(db *database.DB, w http.ResponseWriter, r *http.Requ
 	req.Name, req.Description, req.CategorySlug = trim(req.Name), trim(req.Description), trim(req.CategorySlug)
 	req.AddressText, req.Locality = trim(req.AddressText), trim(req.Locality)
 	req.City, req.PostalCode = trim(req.City), trim(req.PostalCode)
-	req.PhoneE164, req.WhatsAppE164 = trim(req.PhoneE164), trim(req.WhatsAppE164)
+	req.PhoneE164, req.WhatsAppE164 = canonicalIndianBusinessPhone(req.PhoneE164), canonicalIndianBusinessPhone(req.WhatsAppE164)
 	req.CoverPhotoURL = trim(req.CoverPhotoURL)
 	var applicationJSON []byte
 	if application := req.Application; application != nil {
@@ -184,13 +185,49 @@ func createMerchantBusiness(db *database.DB, w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if req.PhoneE164 == "" {
-		req.PhoneE164 = phone
+		req.PhoneE164 = canonicalIndianBusinessPhone(phone)
 	}
 	if req.WhatsAppE164 == "" {
 		req.WhatsAppE164 = req.PhoneE164
 	}
 	if !validIndianMobile(req.PhoneE164) || !validIndianMobile(req.WhatsAppE164) {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Use a valid Indian mobile number.")
+		return
+	}
+	if _, err = tx.ExecContext(r.Context(), `SELECT pg_advisory_xact_lock(hashtextextended(
+		'merchant-premises:'||merchant_premises_key($1,$2,$3,$4),0))`, req.Name, req.AddressText, req.City, req.PostalCode); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to check existing registrations.")
+		return
+	}
+	var existingID, existingStatus, verification, rejection string
+	var owned bool
+	err = tx.QueryRowxContext(r.Context(), `SELECT b.id::text,b.status,b.verification_status,b.owner_user_id=$5::uuid,
+		CASE WHEN b.owner_user_id=$5::uuid AND b.status='rejected' THEN COALESCE((SELECT a.reason FROM audit_logs a
+			WHERE a.action='reject_business' AND a.target_type='business' AND a.target_id=b.id
+			ORDER BY a.created_at DESC,a.id DESC LIMIT 1),'') ELSE '' END
+		FROM businesses b WHERE merchant_premises_key(b.name,b.address_text,b.city,b.postal_code)
+			= merchant_premises_key($1,$2,$3,$4)
+		AND (b.status IN ('pending','pending_review','draft','approved') OR (b.status='rejected' AND b.owner_user_id=$5::uuid))
+		ORDER BY (b.status='rejected'),(b.status='approved') DESC,b.created_at DESC,b.id LIMIT 1`,
+		req.Name, req.AddressText, req.City, req.PostalCode, userID).Scan(&existingID, &existingStatus, &verification, &owned, &rejection)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to check existing registrations.")
+		return
+	}
+	if existingID != "" && (existingStatus != "rejected" || existingID != req.ResubmitBusinessID) {
+		if !owned {
+			writeError(w, http.StatusConflict, "BUSINESS_REGISTRATION_CONFLICT", "An application already exists for this business. Use the claim workflow if it is your listing.")
+			return
+		}
+		writeJSON(w, http.StatusConflict, envelope{"error": map[string]any{
+			"code": "BUSINESS_REGISTRATION_EXISTS", "message": "An application already exists for this business.",
+			"business_id": existingID, "status": existingStatus, "verification_status": verification,
+			"rejection_reason": rejection, "can_resubmit": existingStatus == "rejected",
+		}})
+		return
+	}
+	if req.ResubmitBusinessID != "" && existingID == "" {
+		writeError(w, http.StatusConflict, "INVALID_RESUBMISSION", "Review the latest application before resubmitting.")
 		return
 	}
 	id := uuid.NewString()
@@ -277,8 +314,8 @@ func createMerchantBusiness(db *database.DB, w http.ResponseWriter, r *http.Requ
 	}
 	if _, err = tx.ExecContext(r.Context(), `
 		INSERT INTO audit_logs(actor_user_id,action,target_type,target_id,reason,created_at)
-		VALUES($1,'create_business','business',$2,'New listing submitted through merchant onboarding',now())
-	`, userID, businessID); err != nil {
+		VALUES($1,'create_business','business',$2,$3,now())
+	`, userID, businessID, registrationAuditReason(req.ResubmitBusinessID)); err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to record listing activity.")
 		return
 	}
@@ -293,6 +330,29 @@ func createMerchantBusiness(db *database.DB, w http.ResponseWriter, r *http.Requ
 		"whatsapp_e164": req.WhatsAppE164, "cover_photo_url": req.CoverPhotoURL,
 		"latitude": req.Latitude, "longitude": req.Longitude, "status": "pending", "verification_status": "pending",
 	}, "meta": map[string]string{"request_id": "merchant-business-created"}})
+}
+
+func registrationAuditReason(previous string) string {
+	if previous != "" {
+		return "Resubmitted rejected business application " + previous
+	}
+	return "New listing submitted through merchant onboarding"
+}
+
+func canonicalIndianBusinessPhone(raw string) string {
+	value := strings.NewReplacer(" ", "", "-", "", "(", "", ")", "").Replace(strings.TrimSpace(raw))
+	switch {
+	case len(value) == 10 && digitsOnly(value):
+		return "+91" + value
+	case len(value) == 11 && strings.HasPrefix(value, "0") && digitsOnly(value):
+		return "+91" + value[1:]
+	case len(value) == 12 && strings.HasPrefix(value, "91") && digitsOnly(value):
+		return "+" + value
+	case len(value) == 14 && strings.HasPrefix(value, "0091") && digitsOnly(value):
+		return "+" + value[2:]
+	default:
+		return value
+	}
 }
 
 var (

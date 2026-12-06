@@ -100,9 +100,12 @@ func TestPaymentIntentPostGISAcceptance(t *testing.T) {
 		}
 	}
 	setIntentGate(false)
-	t.Cleanup(func() {
+	// Deferred (not t.Cleanup) because t.Cleanup runs after this function's
+	// defers, so db would already be closed and the gate would stay enabled for
+	// every later package sharing this disposable database.
+	defer func() {
 		_, _ = db.Exec(`UPDATE financial_feature_config SET payment_intent_creation_enabled=false,updated_by=$1,change_reason='Disposable payment intent QA cleanup disabled gate',updated_at=now() WHERE singleton=true`, rootID)
-	})
+	}()
 	svc := NewService(&database.DB{DB: db})
 	key := uuid.NewString()
 	callBody := func(user, order, idem string, method, body string) *httptest.ResponseRecorder {

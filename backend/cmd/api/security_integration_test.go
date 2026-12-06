@@ -198,6 +198,66 @@ func TestMerchantRegistrationServiceAreaFlow(t *testing.T) {
 	if strings.Contains(w.Body.String(), "TEST-GST") {
 		t.Fatal("private registration data leaked into the listing response")
 	}
+	listingPath := "/api/v1/merchant/businesses"
+	aliasBody := strings.ReplaceAll(applicationBody, "+919876543219", "09876543219")
+	if repeated := request(http.MethodPost, listingPath, token(customerA), aliasBody); repeated.Code != 409 ||
+		!strings.Contains(repeated.Body.String(), createdBusiness.Data.ID) || !strings.Contains(repeated.Body.String(), `"status":"pending"`) {
+		t.Fatalf("normalized duplicate: %d %s", repeated.Code, repeated.Body.String())
+	}
+	foreignBody := strings.ReplaceAll(applicationBody, "+919876543219", "+919876543218")
+	if foreign := request(http.MethodPost, listingPath, token(customerB), foreignBody); foreign.Code != 409 ||
+		strings.Contains(foreign.Body.String(), createdBusiness.Data.ID) || strings.Contains(foreign.Body.String(), "TEST-GST") {
+		t.Fatalf("cross-account duplicate disclosed private data: %d %s", foreign.Code, foreign.Body.String())
+	}
+	branch := strings.Replace(applicationBody, "12 Test Road", "14 Test Road", 1)
+	branchToken := token(customerA)
+	start := make(chan struct{})
+	finished := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() {
+			<-start
+			finished <- request(http.MethodPost, listingPath, branchToken, branch)
+		}()
+	}
+	close(start)
+	var branchID string
+	for range 2 {
+		out := <-finished
+		switch out.Code {
+		case 201:
+			var response struct{ Data struct{ ID string } }
+			if err := json.Unmarshal(out.Body.Bytes(), &response); err != nil || branchID != "" {
+				t.Fatalf("duplicate branch creation: %s", out.Body.String())
+			}
+			branchID = response.Data.ID
+		case 409:
+		default:
+			t.Fatalf("concurrent branch request: %d %s", out.Code, out.Body.String())
+		}
+	}
+	var branchRows, memberRows int
+	if err := db.QueryRow(`SELECT (SELECT count(*) FROM businesses WHERE name='QA Merchant Fresh' AND address_text='14 Test Road'),
+		(SELECT count(*) FROM business_members WHERE business_id=$1 AND user_id=$2)`, branchID, customerA).Scan(&branchRows, &memberRows); err != nil || branchRows != 1 || memberRows != 1 {
+		t.Fatalf("concurrent branch rows=%d membership=%d: %v", branchRows, memberRows, err)
+	}
+	t.Logf("simultaneous branch submission: one 201, one 409; rows=%d memberships=%d", branchRows, memberRows)
+	if _, err := db.Exec(`INSERT INTO businesses(id,owner_user_id,name,category_slug,address_text,city,postal_code,status,verification_status)
+		SELECT gen_random_uuid(),$2,name,category_slug,address_text,city,postal_code,'pending','pending' FROM businesses WHERE id=$1`, branchID, customerB); err == nil || !strings.Contains(err.Error(), "existing registration for these premises") {
+		t.Fatalf("direct database insertion did not enforce registration uniqueness: %v", err)
+	}
+	if second := request(http.MethodPost, listingPath, branchToken, strings.Replace(branch, "QA Merchant Fresh", "QA Merchant Second", 1)); second.Code != 201 {
+		t.Fatalf("legitimate second business: %d %s", second.Code, second.Body.String())
+	}
+	if out := request(http.MethodPost, "/api/v1/admin/businesses/"+branchID+"/reject", token(adminID), `{"reason":"Replace incomplete details"}`); out.Code != 200 {
+		t.Fatalf("reject test branch: %d %s", out.Code, out.Body.String())
+	}
+	if out := request(http.MethodPost, listingPath, branchToken, branch); out.Code != 409 || !strings.Contains(out.Body.String(), "Replace incomplete details") {
+		t.Fatalf("rejected application status: %d %s", out.Code, out.Body.String())
+	}
+	replaceBranch := strings.TrimSuffix(branch, "}") + `,"resubmit_business_id":"` + branchID + `"}`
+	if out := request(http.MethodPost, listingPath, branchToken, replaceBranch); out.Code != 201 {
+		t.Fatalf("resubmit rejected branch: %d %s", out.Code, out.Body.String())
+	}
 	detailPath := "/api/v1/admin/businesses/" + createdBusiness.Data.ID
 	for _, path := range []string{detailPath, detailPath + "/storefront"} {
 		if w = request(http.MethodGet, path, token(customerA), ""); w.Code != http.StatusForbidden {
@@ -267,6 +327,12 @@ func TestMerchantRegistrationServiceAreaFlow(t *testing.T) {
 	if w = request(http.MethodPost, approvePath, token(adminID), "{}"); w.Code != http.StatusOK {
 		t.Fatalf("admin approval: status=%d body=%s", w.Code, w.Body.String())
 	}
+	if out := request(http.MethodPost, approvePath, token(adminID), "{}"); out.Code != 409 {
+		t.Fatalf("repeated approval: %d %s", out.Code, out.Body.String())
+	}
+	if out := request(http.MethodPost, listingPath, branchToken, applicationBody); out.Code != 409 || !strings.Contains(out.Body.String(), `"status":"approved"`) {
+		t.Fatalf("approved application duplicate: %d %s", out.Code, out.Body.String())
+	}
 	var approved bool
 	if err := db.Get(&approved, `SELECT EXISTS(SELECT 1 FROM businesses WHERE id=$1 AND status='approved' AND category_slug='general' AND postal_code='754204')`, createdBusiness.Data.ID); err != nil || !approved {
 		t.Fatalf("approved listing lost its category or locality data: approved=%v err=%v", approved, err)
@@ -276,6 +342,24 @@ func TestMerchantRegistrationServiceAreaFlow(t *testing.T) {
 		!strings.Contains(w.Body.String(), `"status":"outside_service_area"`) {
 		t.Fatalf("unsupported PIN: status=%d body=%s", w.Code, w.Body.String())
 	}
+	// These mutations are part of the serviceability failure scenarios below.
+	// The shared disposable database must still expose the migrated schema and
+	// district defaults to every later test, so restore them on exit even when
+	// an assertion fails first.
+	t.Cleanup(func() {
+		_, _ = db.Exec(`DO $$
+BEGIN
+	IF EXISTS (SELECT 1 FROM information_schema.columns
+		WHERE table_schema='public' AND table_name='platform_delivery_localities'
+		  AND column_name='unavailable_pin_codes')
+	   AND NOT EXISTS (SELECT 1 FROM information_schema.columns
+		WHERE table_schema='public' AND table_name='platform_delivery_localities'
+		  AND column_name='pin_codes') THEN
+		EXECUTE 'ALTER TABLE platform_delivery_localities RENAME COLUMN unavailable_pin_codes TO pin_codes';
+	END IF;
+END $$`)
+		_, _ = db.Exec(`UPDATE platform_districts SET is_active=true WHERE name='Cuttack'`)
+	})
 	if _, err := db.Exec(`UPDATE platform_districts SET is_active=false WHERE name='Cuttack'`); err != nil {
 		t.Fatal(err)
 	}
@@ -1360,7 +1444,7 @@ func TestOwnershipAndTenantRoutes(t *testing.T) {
 		t.Fatalf("takeaway quote status=%d body=%s err=%v", takeawayQuote.Code, takeawayQuote.Body.String(), err)
 	}
 	key := uuid.NewString()
-	orderBody := fmt.Sprintf(`{"order_type":"food_delivery","checkout_quote_id":%q,"fulfillment_type":"takeaway"}`, takeaway.Data.QuoteID)
+	orderBody := fmt.Sprintf(`{"order_type":"food_delivery","checkout_quote_id":%q,"fulfillment_type":"takeaway","payment_method":"upi"}`, takeaway.Data.QuoteID)
 	createdOrder := requestWithIdempotency("/api/v1/businesses/"+businessA+"/orders", token(customerA), key, orderBody)
 	if createdOrder.Code != http.StatusCreated || !strings.Contains(createdOrder.Body.String(), `"payment_status":"not_collected"`) {
 		t.Fatalf("quote-based order create status=%d body=%s", createdOrder.Code, createdOrder.Body.String())
@@ -1399,7 +1483,7 @@ func TestOwnershipAndTenantRoutes(t *testing.T) {
 	if err := json.Unmarshal(finalDeliveryQuote.Body.Bytes(), &finalDeliveryData); err != nil || finalDeliveryQuote.Code != http.StatusCreated {
 		t.Fatalf("final delivery quote status=%d body=%s err=%v", finalDeliveryQuote.Code, finalDeliveryQuote.Body.String(), err)
 	}
-	deliveryOrder := requestWithIdempotency("/api/v1/businesses/"+businessA+"/orders", token(customerA), uuid.NewString(), fmt.Sprintf(`{"order_type":"food_delivery","checkout_quote_id":%q,"fulfillment_type":"delivery"}`, finalDeliveryData.Data.QuoteID))
+	deliveryOrder := requestWithIdempotency("/api/v1/businesses/"+businessA+"/orders", token(customerA), uuid.NewString(), fmt.Sprintf(`{"order_type":"food_delivery","checkout_quote_id":%q,"fulfillment_type":"delivery","payment_method":"upi"}`, finalDeliveryData.Data.QuoteID))
 	if deliveryOrder.Code != http.StatusCreated || !strings.Contains(deliveryOrder.Body.String(), `"delivery_address_snapshot"`) {
 		t.Fatalf("delivery order snapshot status=%d body=%s", deliveryOrder.Code, deliveryOrder.Body.String())
 	}
@@ -1441,8 +1525,8 @@ func TestOwnershipAndTenantRoutes(t *testing.T) {
 	}
 	_ = json.Unmarshal(quoteA.Body.Bytes(), &quoteAData)
 	_ = json.Unmarshal(quoteB.Body.Bytes(), &quoteBData)
-	orderBodyA := fmt.Sprintf(`{"order_type":"food_delivery","checkout_quote_id":%q,"fulfillment_type":"takeaway"}`, quoteAData.Data.QuoteID)
-	orderBodyB := fmt.Sprintf(`{"order_type":"food_delivery","checkout_quote_id":%q,"fulfillment_type":"takeaway"}`, quoteBData.Data.QuoteID)
+	orderBodyA := fmt.Sprintf(`{"order_type":"food_delivery","checkout_quote_id":%q,"fulfillment_type":"takeaway","payment_method":"upi"}`, quoteAData.Data.QuoteID)
+	orderBodyB := fmt.Sprintf(`{"order_type":"food_delivery","checkout_quote_id":%q,"fulfillment_type":"takeaway","payment_method":"upi"}`, quoteBData.Data.QuoteID)
 	type finiteStockResult struct {
 		code     int
 		orderID  string
@@ -1509,7 +1593,7 @@ func TestOwnershipAndTenantRoutes(t *testing.T) {
 	if err := json.Unmarshal(secondQuote.Body.Bytes(), &secondQuoteData); err != nil || secondQuote.Code != http.StatusCreated {
 		t.Fatalf("second quote status=%d body=%s err=%v", secondQuote.Code, secondQuote.Body.String(), err)
 	}
-	secondBody := fmt.Sprintf(`{"order_type":"food_delivery","checkout_quote_id":%q,"fulfillment_type":"takeaway"}`, secondQuoteData.Data.QuoteID)
+	secondBody := fmt.Sprintf(`{"order_type":"food_delivery","checkout_quote_id":%q,"fulfillment_type":"takeaway","payment_method":"upi"}`, secondQuoteData.Data.QuoteID)
 	secondOrder := requestWithIdempotency("/api/v1/businesses/"+businessA+"/orders", token(winningCustomer), uuid.NewString(), secondBody)
 	if secondOrder.Code != http.StatusCreated {
 		t.Fatalf("second order for restored unit status=%d body=%s", secondOrder.Code, secondOrder.Body.String())
@@ -1651,11 +1735,11 @@ func TestPlatformCheckoutPartnerSelectionIdempotencyAndStockRestoration(t *testi
 	if err := db.Get(&stock, `SELECT available_quantity FROM platform_partner_product_mappings WHERE id=$1`, mappingID); err != nil || stock != 1 {
 		t.Fatalf("quote must not reserve stock=%d err=%v", stock, err)
 	}
-	if w = request(customerB, http.MethodPost, "/api/v1/platform/orders", `{"quote_id":"`+quote.Data.QuoteID+`"}`, uuid.NewString()); w.Code != http.StatusNotFound {
+	if w = request(customerB, http.MethodPost, "/api/v1/platform/orders", `{"quote_id":"`+quote.Data.QuoteID+`","payment_method":"upi","notes":"QA"}`, uuid.NewString()); w.Code != http.StatusNotFound {
 		t.Fatalf("cross-customer quote submit=%d body=%s", w.Code, w.Body.String())
 	}
 	idem := uuid.NewString()
-	submitBody := `{"quote_id":"` + quote.Data.QuoteID + `","notes":"QA"}`
+	submitBody := `{"quote_id":"` + quote.Data.QuoteID + `","payment_method":"upi","notes":"QA"}`
 	w = request(customerA, http.MethodPost, "/api/v1/platform/orders", submitBody, idem)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("submit=%d body=%s", w.Code, w.Body.String())
@@ -1697,7 +1781,7 @@ func TestPlatformCheckoutPartnerSelectionIdempotencyAndStockRestoration(t *testi
 	if err := db.Get(&customerPlacementEvents, `SELECT count(*) FROM notifications WHERE user_id=$1 AND event_type='order.status' AND payload->>'order_id'=$2`, customerA, order.Data.ID); err != nil || customerPlacementEvents != 1 {
 		t.Fatalf("customer placement notifications=%d err=%v, want one", customerPlacementEvents, err)
 	}
-	if mismatch := request(customerA, http.MethodPost, "/api/v1/platform/orders", `{"quote_id":"`+quote.Data.QuoteID+`","notes":"changed request"}`, idem); mismatch.Code != http.StatusConflict {
+	if mismatch := request(customerA, http.MethodPost, "/api/v1/platform/orders", `{"quote_id":"`+quote.Data.QuoteID+`","payment_method":"upi","notes":"changed request"}`, idem); mismatch.Code != http.StatusConflict {
 		t.Fatalf("idempotency key reused with changed request=%d body=%s", mismatch.Code, mismatch.Body.String())
 	}
 	if err := db.Get(&stock, `SELECT available_quantity FROM platform_partner_product_mappings WHERE id=$1`, mappingID); err != nil || stock != 0 {
@@ -1736,7 +1820,7 @@ func TestPlatformCheckoutPartnerSelectionIdempotencyAndStockRestoration(t *testi
 	results := make(chan int, 2)
 	for _, entry := range []struct{ customer, quote string }{{customerA, qa.Data.QuoteID}, {customerB, qb.Data.QuoteID}} {
 		go func(customer, quote string) {
-			result := request(customer, http.MethodPost, "/api/v1/platform/orders", `{"quote_id":"`+quote+`"}`, uuid.NewString())
+			result := request(customer, http.MethodPost, "/api/v1/platform/orders", `{"quote_id":"`+quote+`","payment_method":"upi","notes":"QA"}`, uuid.NewString())
 			results <- result.Code
 		}(entry.customer, entry.quote)
 	}
@@ -2007,13 +2091,13 @@ func newAPISecurityFixture(t *testing.T) (*database.DB, string, string, string, 
 		`CREATE TABLE users(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), phone_e164 TEXT NOT NULL UNIQUE, display_name TEXT, avatar_url TEXT, status TEXT NOT NULL DEFAULT 'active', preferred_language TEXT NOT NULL DEFAULT 'en', notification_preferences JSONB NOT NULL DEFAULT '{"booking_updates":true,"offers":true,"service_updates":true}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
 		`CREATE TABLE sessions(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL, refresh_token_hash TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL, revoked_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
 		`CREATE TABLE media_uploads(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID, purpose TEXT NOT NULL, object_key TEXT NOT NULL, public_url TEXT)`,
-		`CREATE TABLE user_roles(user_id UUID NOT NULL, role TEXT NOT NULL)`,
+		`CREATE TABLE user_roles(user_id UUID NOT NULL, role TEXT NOT NULL, PRIMARY KEY(user_id,role))`,
 		`CREATE TABLE categories(slug TEXT PRIMARY KEY, name TEXT NOT NULL, is_active BOOLEAN NOT NULL DEFAULT true)`,
 		`CREATE TABLE audit_logs(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), actor_user_id UUID, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id UUID NOT NULL, reason TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
 		`CREATE SEQUENCE fixture_merchant_code_seq START 1000`,
-		`CREATE TABLE businesses(id UUID PRIMARY KEY, merchant_code TEXT UNIQUE NOT NULL DEFAULT ('AM-' || nextval('fixture_merchant_code_seq')::text), owner_user_id UUID NOT NULL, name TEXT NOT NULL, slug TEXT, description TEXT, category_slug TEXT NOT NULL, address_text TEXT NOT NULL, locality TEXT, city TEXT, postal_code TEXT, phone_e164 TEXT, whatsapp_e164 TEXT, cover_photo_url TEXT, location GEOGRAPHY(POINT,4326), status TEXT NOT NULL, verification_status TEXT NOT NULL, delivery_enabled BOOLEAN NOT NULL DEFAULT false, delivery_fee NUMERIC(12,2) NOT NULL DEFAULT 0, min_order_amount NUMERIC(12,2) NOT NULL DEFAULT 0, delivery_time_mins INT NOT NULL DEFAULT 30, table_booking_enabled BOOLEAN NOT NULL DEFAULT false, room_booking_enabled BOOLEAN NOT NULL DEFAULT false, time_zone TEXT NOT NULL DEFAULT 'Asia/Kolkata', created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+		`CREATE TABLE businesses(id UUID PRIMARY KEY, merchant_code TEXT UNIQUE NOT NULL DEFAULT ('AM-' || nextval('fixture_merchant_code_seq')::text), owner_user_id UUID NOT NULL, name TEXT NOT NULL, slug TEXT, description TEXT, category_slug TEXT NOT NULL, address_text TEXT NOT NULL, locality TEXT, city TEXT, postal_code TEXT, phone_e164 TEXT, whatsapp_e164 TEXT, cover_photo_url TEXT, location GEOGRAPHY(POINT,4326), status TEXT NOT NULL, verification_status TEXT NOT NULL, delivery_enabled BOOLEAN NOT NULL DEFAULT false, delivery_fee NUMERIC(12,2) NOT NULL DEFAULT 0, min_order_amount NUMERIC(12,2) NOT NULL DEFAULT 0, delivery_time_mins INT NOT NULL DEFAULT 30, table_booking_enabled BOOLEAN NOT NULL DEFAULT false, room_booking_enabled BOOLEAN NOT NULL DEFAULT false, time_zone TEXT NOT NULL DEFAULT 'Asia/Kolkata', is_synthetic BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
 		`CREATE TABLE merchant_view_events(business_id UUID NOT NULL REFERENCES businesses(id) ON DELETE CASCADE, view_type TEXT NOT NULL CHECK(view_type IN ('profile','catalog')), view_date DATE NOT NULL, viewer_fingerprint BYTEA NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(business_id,view_type,view_date,viewer_fingerprint))`,
-		`CREATE TABLE business_members(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), business_id UUID NOT NULL, user_id UUID NOT NULL, role TEXT NOT NULL DEFAULT 'staff', status TEXT NOT NULL)`,
+		`CREATE TABLE business_members(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), business_id UUID NOT NULL, user_id UUID NOT NULL, role TEXT NOT NULL DEFAULT 'staff', status TEXT NOT NULL, UNIQUE(business_id,user_id))`,
 		`CREATE TABLE business_hours(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), business_id UUID NOT NULL, weekday SMALLINT NOT NULL, opens_at TIME, closes_at TIME, is_closed BOOLEAN NOT NULL, UNIQUE(business_id,weekday))`,
 		`CREATE TABLE business_hour_exceptions(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), business_id UUID NOT NULL, local_date DATE NOT NULL, is_closed BOOLEAN NOT NULL DEFAULT false, opens_at TIME, closes_at TIME, UNIQUE(business_id,local_date))`,
 		`CREATE TABLE products(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), business_id UUID NOT NULL, name TEXT NOT NULL, description TEXT, price NUMERIC(12,2), currency CHAR(3) NOT NULL DEFAULT 'INR', stock_status TEXT NOT NULL DEFAULT 'unknown', inventory_mode TEXT NOT NULL DEFAULT 'untracked', available_quantity INT, dietary_type TEXT, unit_label TEXT, mrp NUMERIC(12,2), barcode TEXT, grocery_category TEXT, is_published BOOLEAN NOT NULL DEFAULT false, image_url TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), published_at TIMESTAMPTZ)`,
@@ -2027,25 +2111,27 @@ func newAPISecurityFixture(t *testing.T) (*database.DB, string, string, string, 
 		`CREATE TABLE notifications(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID, business_id UUID, title TEXT NOT NULL, body TEXT NOT NULL, event_type TEXT NOT NULL, reference_id TEXT, payload JSONB, is_read BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
 		`CREATE TABLE reports(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), reporter_user_id UUID, target_type TEXT NOT NULL, target_id UUID NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), resolved_at TIMESTAMPTZ, resolution_reason TEXT)`,
 		`CREATE TABLE customer_addresses(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), customer_user_id UUID NOT NULL, label TEXT NOT NULL, recipient_name TEXT NOT NULL, address_line1 TEXT NOT NULL, locality TEXT NOT NULL, landmark TEXT NOT NULL DEFAULT '', city TEXT NOT NULL, state TEXT NOT NULL, postal_code TEXT NOT NULL, contact_phone TEXT NOT NULL, location GEOGRAPHY(POINT,4326), is_default BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
-		`CREATE TABLE customer_orders(id UUID PRIMARY KEY, customer_user_id UUID NOT NULL, business_id UUID NOT NULL, order_type TEXT NOT NULL CHECK(order_type IN ('food_delivery','table_reservation','hotel_booking')), status TEXT NOT NULL CHECK(status IN ('placed','confirmed','preparing','out_for_delivery','delivered','completed','cancelled')), fulfillment_type TEXT, delivery_address TEXT, delivery_address_id UUID REFERENCES customer_addresses(id) ON DELETE SET NULL, delivery_address_snapshot JSONB, checkout_quote_id UUID, checkout_idempotency_key UUID, checkout_request_hash TEXT, payment_status TEXT NOT NULL DEFAULT 'not_collected', customer_notes TEXT, item_total NUMERIC NOT NULL, delivery_fee NUMERIC NOT NULL, tax_amount NUMERIC NOT NULL, grand_total NUMERIC NOT NULL, currency CHAR(3) NOT NULL DEFAULT 'INR', eta_minutes INT, reservation_at TIMESTAMPTZ, reservation_end_at TIMESTAMPTZ, guest_count INT, seating_area TEXT, room_product_id UUID, reference_code TEXT NOT NULL, cancelled_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT now(), updated_at TIMESTAMPTZ DEFAULT now())`,
+		`CREATE TABLE customer_orders(id UUID PRIMARY KEY, customer_user_id UUID NOT NULL, business_id UUID NOT NULL, order_type TEXT NOT NULL CHECK(order_type IN ('food_delivery','table_reservation','hotel_booking')), status TEXT NOT NULL CHECK(status IN ('placed','confirmed','preparing','out_for_delivery','delivered','completed','cancelled')), fulfillment_type TEXT, delivery_address TEXT, delivery_address_id UUID REFERENCES customer_addresses(id) ON DELETE SET NULL, delivery_address_snapshot JSONB, checkout_quote_id UUID, checkout_idempotency_key UUID, checkout_request_hash TEXT, payment_status TEXT NOT NULL DEFAULT 'not_collected', payment_method TEXT CHECK (payment_method IS NULL OR payment_method IN ('upi','cash_on_delivery')), customer_notes TEXT, item_total NUMERIC NOT NULL, delivery_fee NUMERIC NOT NULL, tax_amount NUMERIC NOT NULL, grand_total NUMERIC NOT NULL, currency CHAR(3) NOT NULL DEFAULT 'INR', eta_minutes INT, reservation_at TIMESTAMPTZ, reservation_end_at TIMESTAMPTZ, guest_count INT, seating_area TEXT, room_product_id UUID, reference_code TEXT NOT NULL, cancelled_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT now(), updated_at TIMESTAMPTZ DEFAULT now())`,
 		`CREATE TABLE customer_order_items(order_id UUID, product_id UUID, product_name TEXT, unit_price NUMERIC, quantity INT, dietary_type TEXT)`,
 		`CREATE TABLE customer_order_status_events(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), order_id UUID NOT NULL REFERENCES customer_orders(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK(status IN ('placed','confirmed','preparing','out_for_delivery','delivered','completed','cancelled')), event_kind TEXT NOT NULL DEFAULT 'status_change' CHECK(event_kind IN ('status_change','history_snapshot')), actor_user_id UUID, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
 		`CREATE TABLE checkout_quotes(id UUID PRIMARY KEY, customer_user_id UUID NOT NULL, business_id UUID NOT NULL, fulfillment_type TEXT NOT NULL, address_id UUID REFERENCES customer_addresses(id) ON DELETE CASCADE, address_updated_at TIMESTAMPTZ, items JSONB NOT NULL, item_subtotal_minor BIGINT NOT NULL, minimum_order_minor BIGINT NOT NULL, delivery_fee_minor BIGINT NOT NULL, tax_minor BIGINT NOT NULL, grand_total_minor BIGINT NOT NULL, currency CHAR(3) NOT NULL DEFAULT 'INR', serviceability_method TEXT, expires_at TIMESTAMPTZ NOT NULL, consumed_order_id UUID, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
 		`ALTER TABLE customer_orders ADD CONSTRAINT customer_orders_checkout_quote_fk FOREIGN KEY(checkout_quote_id) REFERENCES checkout_quotes(id) ON DELETE SET NULL`,
 		`CREATE UNIQUE INDEX customer_orders_checkout_quote_uidx ON customer_orders(checkout_quote_id) WHERE checkout_quote_id IS NOT NULL`,
 		`ALTER TABLE checkout_quotes ADD CONSTRAINT checkout_quotes_consumed_order_fk FOREIGN KEY(consumed_order_id) REFERENCES customer_orders(id) ON DELETE SET NULL`,
+		`CREATE TABLE financial_feature_config(singleton BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton), financial_posting_enabled BOOLEAN NOT NULL DEFAULT false, payment_intent_creation_enabled BOOLEAN NOT NULL DEFAULT false, payment_attempt_creation_enabled BOOLEAN NOT NULL DEFAULT false, sandbox_payment_enabled BOOLEAN NOT NULL DEFAULT false, sandbox_cod_enabled BOOLEAN NOT NULL DEFAULT false, sandbox_merchant_settlement_enabled BOOLEAN NOT NULL DEFAULT false, sandbox_rider_settlement_enabled BOOLEAN NOT NULL DEFAULT false, payout_enabled BOOLEAN NOT NULL DEFAULT false, statutory_billing_enabled BOOLEAN NOT NULL DEFAULT false, statutory_tax_enabled BOOLEAN NOT NULL DEFAULT false, upi_enabled BOOLEAN NOT NULL DEFAULT false, cod_enabled BOOLEAN NOT NULL DEFAULT false, merchant_settlement_enabled BOOLEAN NOT NULL DEFAULT false, real_money_enabled BOOLEAN NOT NULL DEFAULT false, change_reason TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_by UUID REFERENCES users(id) ON DELETE RESTRICT, CHECK (NOT upi_enabled AND NOT cod_enabled AND NOT merchant_settlement_enabled AND NOT real_money_enabled))`,
+		`INSERT INTO financial_feature_config(singleton, financial_posting_enabled, payment_intent_creation_enabled, payment_attempt_creation_enabled, sandbox_payment_enabled, sandbox_cod_enabled) VALUES (true, true, true, true, true, true)`,
 	} {
 		if _, err := raw.Exec(ddl); err != nil {
 			t.Fatalf("create isolated fixture: %v", err)
 		}
 	}
-	for _, migration := range []string{"021_platform_catalog.sql", "022_delivery_locality_hierarchy.sql", "023_platform_cart_checkout.sql", "024_platform_partner_fulfillment.sql", "025_rider_onboarding.sql", "047_service_locations_and_interest_leads.sql", "049_merchant_application_details.sql", "050_merchant_product_gst.sql", "052_app_home_configuration.sql", "053_merchant_product_packs.sql"} {
+	for _, migration := range []string{"021_platform_catalog.sql", "022_delivery_locality_hierarchy.sql", "023_platform_cart_checkout.sql", "024_platform_partner_fulfillment.sql", "025_rider_onboarding.sql", "047_service_locations_and_interest_leads.sql", "049_merchant_application_details.sql", "050_merchant_product_gst.sql", "051_rider_address_and_human_ids.sql", "052_app_home_configuration.sql", "053_merchant_product_packs.sql"} {
 		migrationSQL, err := os.ReadFile("../../migrations/" + migration)
 		if err != nil {
 			t.Fatalf("read %s: %v", migration, err)
 		}
 		switch migration {
-		case "024_platform_partner_fulfillment.sql", "025_rider_onboarding.sql", "049_merchant_application_details.sql":
+		case "024_platform_partner_fulfillment.sql", "025_rider_onboarding.sql", "049_merchant_application_details.sql", "051_rider_address_and_human_ids.sql":
 			if _, err := raw.Exec(string(migrationSQL)); err != nil {
 				t.Fatalf("apply %s to isolated fixture: %v", migration, err)
 			}
@@ -2060,6 +2146,18 @@ func newAPISecurityFixture(t *testing.T) (*database.DB, string, string, string, 
 				t.Fatalf("apply %s to isolated fixture: %v\nSQL: %s", migration, err, statement)
 			}
 		}
+	}
+	// Migration 035 adds the order-time partner supply snapshot; the fixture
+	// does not apply that whole migration, so add just the columns it needs.
+	if _, err := raw.Exec(`ALTER TABLE platform_customer_order_items ADD COLUMN IF NOT EXISTS partner_supply_price_minor BIGINT CHECK (partner_supply_price_minor IS NULL OR partner_supply_price_minor >= 0), ADD COLUMN IF NOT EXISTS partner_supply_currency CHAR(3) CHECK (partner_supply_currency IS NULL OR partner_supply_currency = 'INR')`); err != nil {
+		t.Fatalf("add partner supply snapshot columns to isolated fixture: %v", err)
+	}
+	registrationMigration, err := os.ReadFile("../../migrations/089_merchant_premises_registration.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(strings.ReplaceAll(string(registrationMigration), "public.", schema+".")); err != nil {
+		t.Fatalf("apply registration guard to isolated fixture: %v", err)
 	}
 	ownerA, memberA, customerA, customerB := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	businessA, businessB := uuid.NewString(), uuid.NewString()
@@ -2180,6 +2278,18 @@ func TestRiderOnboardingApprovalAndImmediateSuspensionRevocation(t *testing.T) {
 	if err := db.Get(&profileID, `SELECT id::text FROM rider_profiles WHERE user_id=$1`, applicant); err != nil {
 		t.Fatal(err)
 	}
+	// Migration 051 seeds active required rider documents; submit rejects an
+	// application until every required requirement has an uploaded document,
+	// and approval rejects one until every document has been reviewed.
+	uploadRequiredDocs := func(user string) {
+		if _, err := db.Exec(`INSERT INTO rider_documents(rider_profile_id,requirement_id,bucket,object_key,content_type,size_bytes,sha256,review_status,reviewed_at)
+			SELECT p.id,q.id,'qa-fixture',p.id::text||'/'||q.id::text,'image/png',1,sha256(convert_to(p.id::text||q.id::text,'UTF8')),'accepted',now()
+			FROM rider_profiles p JOIN rider_document_requirements q ON q.is_active AND q.is_required AND q.vehicle_type IN ('any',p.vehicle_type)
+			WHERE p.user_id=$1 AND NOT EXISTS(SELECT 1 FROM rider_documents d WHERE d.rider_profile_id=p.id AND d.requirement_id=q.id)`, user); err != nil {
+			t.Fatalf("upload required rider documents: %v", err)
+		}
+	}
+	uploadRequiredDocs(applicant)
 	var requirementID, documentID string
 	if err := db.QueryRow(`INSERT INTO rider_document_requirements(code,label,vehicle_type,is_required,is_active) VALUES('qa_optional','QA optional image','bicycle',false,true) RETURNING id::text`).Scan(&requirementID); err != nil {
 		t.Fatal(err)
@@ -2271,6 +2381,7 @@ func TestRiderOnboardingApprovalAndImmediateSuspensionRevocation(t *testing.T) {
 	if err := db.Get(&rejectedProfileID, `SELECT id::text FROM rider_profiles WHERE user_id=$1`, rejectedApplicant); err != nil {
 		t.Fatal(err)
 	}
+	uploadRequiredDocs(rejectedApplicant)
 	if got := request("POST", "/api/v1/rider/application/submit", rejectedToken, `{}`); got.Code != http.StatusOK {
 		t.Fatalf("rejected fixture submit=%d %s", got.Code, got.Body.String())
 	}
@@ -2289,6 +2400,7 @@ func TestRiderOnboardingApprovalAndImmediateSuspensionRevocation(t *testing.T) {
 	if err := db.Get(&concurrentID, `SELECT id::text FROM rider_profiles WHERE user_id=$1`, otherApplicant); err != nil {
 		t.Fatal(err)
 	}
+	uploadRequiredDocs(otherApplicant)
 	if got := request("POST", "/api/v1/rider/application/submit", otherToken, `{}`); got.Code != http.StatusOK {
 		t.Fatalf("concurrent fixture submit=%d %s", got.Code, got.Body.String())
 	}

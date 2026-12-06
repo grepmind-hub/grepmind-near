@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 	"github.com/minio/minio-go/v7"
 	"grepmind-near/backend/internal/financialledger"
+	"grepmind-near/backend/internal/stage3ops"
 	"grepmind-near/backend/pkg/database"
 )
 
@@ -59,15 +61,15 @@ func TestBillingLifecyclePDFCreditNoteAndAuthPostGIS(t *testing.T) {
 	}
 	for _, b := range []string{bizID, otherBizID} {
 		if _, err := db.Exec(`INSERT INTO businesses(id,owner_user_id,name,slug,category_slug,address_text,locality,city,postal_code,location,status,verification_status)
-			VALUES($1,$2,'Billing Biz',$3,'grocery','Addr','Loc','Cuttack','753001',ST_SetSRID(ST_MakePoint(85.9,20.5),4326)::geography,'approved','verified')`, b, rootID, "bill-"+b[:8]); err != nil {
+			VALUES($1,$2,'Billing Biz',$3,'grocery','QA premises ' || $3,'Loc','Cuttack','753001',ST_SetSRID(ST_MakePoint(85.9,20.5),4326)::geography,'approved','verified')`, b, rootID, "bill-"+b[:8]); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	// Create order tax snapshot with both merchant goods line AND Section 9(5) ECO line -> 2 supplier-specific docs
 	var originalProfile string
-	if err := db.QueryRow(`INSERT INTO platform_legal_profiles(legal_name,trade_name,entity_type,registered_address,state_code,status,created_by,approved_by,approved_at,effective_from)
-		VALUES('Abashyaka Demo Earlier','Abashyaka Demo','llp','Demo Earlier Registered Office','21','approved',$1,$2,now(),now()-interval '1 day')
+	if err := db.QueryRow(`INSERT INTO platform_legal_profiles(legal_name,trade_name,entity_type,registered_address,state_code,status,created_by,approved_by,approved_at,effective_from,is_synthetic_profile)
+		VALUES('Abashyaka Demo Earlier','Abashyaka Demo','llp','Demo Earlier Registered Office','21','approved',$1,$2,now(),now()-interval '1 day',true)
 		RETURNING id::text`, custID, rootID).Scan(&originalProfile); err != nil {
 		t.Fatal(err)
 	}
@@ -92,8 +94,8 @@ func TestBillingLifecyclePDFCreditNoteAndAuthPostGIS(t *testing.T) {
 	if _, err := db.Exec(`UPDATE platform_legal_profiles SET status='superseded',effective_to=clock_timestamp() WHERE id=$1`, originalProfile); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO platform_legal_profiles(legal_name,trade_name,entity_type,registered_address,state_code,status,created_by,approved_by,approved_at)
-		VALUES('Abashyaka Demo Replacement','Abashyaka Demo','llp','Demo Replacement Registered Office','21','approved',$1,$2,now())`, custID, rootID); err != nil {
+	if _, err := db.Exec(`INSERT INTO platform_legal_profiles(legal_name,trade_name,entity_type,registered_address,state_code,status,created_by,approved_by,approved_at,is_synthetic_profile)
+		VALUES('Abashyaka Demo Replacement','Abashyaka Demo','llp','Demo Replacement Registered Office','21','approved',$1,$2,now(),true)`, custID, rootID); err != nil {
 		t.Fatal(err)
 	}
 	var docs []BillingDocument
@@ -110,6 +112,12 @@ func TestBillingLifecyclePDFCreditNoteAndAuthPostGIS(t *testing.T) {
 		_ = tx.Rollback()
 		t.Fatalf("expected 2 supplier-specific documents (merchant + platform_eco), got %d", len(docs))
 	}
+	if docs[0].IssuerType != "platform_eco" {
+		docs[0], docs[1] = docs[1], docs[0]
+	}
+	if docs[0].IssuerType != "platform_eco" || docs[1].IssuerType != "merchant" {
+		t.Fatalf("expected separate Section 9(5) and merchant documents: %+v", docs)
+	}
 	for _, doc := range docs {
 		if doc.IssuerType == "platform_eco" && (doc.SupplierLegalName != "Abashyaka Demo Earlier" || doc.SupplierAddress != "Demo Earlier Registered Office") {
 			t.Fatalf("platform document changed issuer after profile replacement: %+v", doc)
@@ -123,6 +131,64 @@ func TestBillingLifecyclePDFCreditNoteAndAuthPostGIS(t *testing.T) {
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
+	}
+
+	newOrder, newSnapshot := uuid.NewString(), uuid.NewString()
+	var approved12 string
+	if err := db.Get(&approved12, `INSERT INTO tax_rules(rule_name,scope_type,category_slug,hsn_sac_code,gst_rate_bps,
+		liability_owner,status,created_by,approved_by,approved_at,effective_from)
+		VALUES('Synthetic billing 12%','category',$1,'1006',1200,'merchant','approved',$2,$3,now(),now()-interval '1 day')
+		RETURNING id::text`, "qa-12-"+newOrder, custID, rootID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO order_tax_snapshots SELECT copy.* FROM order_tax_snapshots original
+		CROSS JOIN LATERAL jsonb_populate_record(NULL::order_tax_snapshots,to_jsonb(original) ||
+			jsonb_build_object('id',$2::uuid,'order_id',$3::uuid,'created_at',clock_timestamp(),
+				'item_gross_minor',32200,'grand_total_minor',32200,'cgst_minor',1100,'sgst_minor',1100,'total_tax_minor',2200)) copy WHERE original.id=$1`,
+		snapID, newSnapshot, newOrder); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO order_line_tax_components SELECT copy.* FROM order_line_tax_components original
+		CROSS JOIN LATERAL jsonb_populate_record(NULL::order_line_tax_components,to_jsonb(original) ||
+			jsonb_build_object('id',gen_random_uuid(),'order_snapshot_id',$2::uuid) ||
+			CASE WHEN original.liability_owner='merchant' THEN jsonb_build_object('tax_rule_id',$3::uuid,
+				'gst_rate_bps',1200,'unit_price_minor',11200,'gross_amount_minor',11200,'cgst_minor',600,'sgst_minor',600)
+				ELSE '{}'::jsonb END) copy WHERE original.order_snapshot_id=$1`, snapID, newSnapshot, approved12); err != nil {
+		t.Fatal(err)
+	}
+	txNew, err := db.BeginTxx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer txNew.Rollback()
+	newDocs, err := IssueDocumentsForOrderTx(ctx, txNew, newOrder, "merchant", rootID, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var replacementSeen, seen12 bool
+	for _, doc := range newDocs {
+		if doc.IssuerType == "platform_eco" {
+			replacementSeen = doc.SupplierLegalName == "Abashyaka Demo Replacement" && doc.SupplierAddress == "Demo Replacement Registered Office"
+		}
+		if doc.IssuerType == "merchant" {
+			seen12 = doc.TaxableTotalMinor == 10000 && doc.CGSTMinor == 600 && doc.SGSTMinor == 600 && doc.GrandTotalMinor == 11200
+			note, err := IssueCreditNoteTx(ctx, txNew, doc.ID, "cn-12-"+newOrder, rootID, "Synthetic full 12 percent credit", 11200, time.Now().UTC())
+			if err != nil || note.CGSTMinor != 600 || note.SGSTMinor != 600 || note.GrandTotalMinor != 11200 {
+				t.Fatalf("12 percent credit note: %+v %v", note, err)
+			}
+		}
+	}
+	if !replacementSeen || !seen12 {
+		t.Fatalf("new invoice did not use the replacement issuer: %+v", newDocs)
+	}
+	if err := txNew.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	gstExport := httptest.NewRecorder()
+	stage3ops.NewService(db).ExportCAReportCSV(gstExport,
+		httptest.NewRequest(http.MethodGet, "/?type=invoice_register&scope=synthetic_only&business_id="+bizID, nil), rootID)
+	if gstExport.Code != 200 || strings.Count(gstExport.Body.String(), ",10000,600,600,0,0,11200,issued") != 2 {
+		t.Fatalf("12 percent invoice and credit export: %d %s", gstExport.Code, gstExport.Body.String())
 	}
 
 	// Enable financial_posting_enabled temporarily with defer restore to test balanced ledger posting
@@ -162,6 +228,40 @@ func TestBillingLifecyclePDFCreditNoteAndAuthPostGIS(t *testing.T) {
 	if err := txL.Commit(); err != nil {
 		t.Fatal(err)
 	}
+
+	txStatutory, err := db.BeginTxx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer txStatutory.Rollback()
+	for _, doc := range append(append([]BillingDocument{}, docs...), newDocs...) {
+		if doc.IssuerType != "platform_eco" {
+			continue
+		}
+		if _, err := PostBillingRecognitionTx(ctx, txStatutory, doc, rootID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := txStatutory.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	checkSection95 := func(expected string) {
+		t.Helper()
+		report := httptest.NewRecorder()
+		stage3ops.NewService(db).ExportCAReportCSV(report,
+			httptest.NewRequest(http.MethodGet, "/?scope=combined&type=statutory_reconciliation", nil), rootID)
+		if report.Code != 200 || !strings.Contains(report.Body.String(), expected) {
+			t.Fatalf("Section 9(5) register-to-ledger reconciliation: %d %s", report.Code, report.Body.String())
+		}
+	}
+	checkSection95("section_9_5,0,2000,239,0,1761,,2000,1000,-761,register_ledger_difference")
+	if err := db.Transaction(ctx, func(tx *sqlx.Tx) error {
+		_, err := PostBillingRecognitionTx(ctx, tx, last, rootID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	checkSection95("section_9_5,0,2000,1000,0,1000,,2000,1000,0,")
 
 	// Private PDF generation + cross-customer / cross-merchant authorization denial
 	svc := NewService(db)

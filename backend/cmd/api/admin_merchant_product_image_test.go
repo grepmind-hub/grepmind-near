@@ -39,7 +39,7 @@ func TestAdminMerchantProductImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`
-		ALTER TABLE businesses ADD COLUMN is_synthetic BOOLEAN NOT NULL DEFAULT false, ADD COLUMN updated_at timestamptz NOT NULL DEFAULT now();
+		ALTER TABLE businesses ADD COLUMN IF NOT EXISTS is_synthetic BOOLEAN NOT NULL DEFAULT false, ADD COLUMN updated_at timestamptz NOT NULL DEFAULT now();
 		ALTER TABLE media_uploads ADD COLUMN bucket TEXT, ADD COLUMN content_type TEXT,
 			ADD COLUMN size_bytes BIGINT, ADD COLUMN original_name TEXT;`); err != nil {
 		t.Fatal(err)

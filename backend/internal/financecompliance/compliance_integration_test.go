@@ -125,10 +125,17 @@ func TestComplianceAndTaxMasterIntegration(t *testing.T) {
 		}
 		return result.Data.ID
 	}
-	profile := map[string]string{"legal_name": "Abashyaka Demo Entity", "trade_name": "Abashyaka Demo",
+	t.Setenv("APP_ENV", "qa")
+	profile := map[string]any{"legal_name": "Abashyaka Demo Entity", "trade_name": "Abashyaka Demo",
 		"entity_type": "llp", "registered_address": "Demo Registered Office, Odisha",
-		"state_code": "21", "pan": "DEMOA0000A", "tan": "DEMO00000A", "cin_or_llpin": "DEMO-0001"}
+		"state_code": "21", "pan": "DEMOA0000A", "tan": "DEMO00000A", "cin_or_llpin": "DEMO-0001",
+		"synthetic": true, "public_details": map[string]string{"brand_name": "Demo brand", "support_email": "support@example.test",
+			"privacy_url": "https://example.test/privacy", "pan": "forbidden"}}
 	post(profile, plainAdminID, svc.CreatePlatformLegalProfile, http.StatusForbidden)
+	publicDetails := profile["public_details"].(map[string]string)
+	publicDetails["website"] = "javascript:alert(1)"
+	post(profile, makerID, svc.CreatePlatformLegalProfile, http.StatusBadRequest)
+	delete(publicDetails, "website")
 	profileID := post(profile, makerID, svc.CreatePlatformLegalProfile, http.StatusCreated)
 	approve := map[string]string{"decision": "approved", "reason": "Independent disposable QA review"}
 	decideProfile := func(id string) func(http.ResponseWriter, *http.Request, string) {
@@ -138,7 +145,7 @@ func TestComplianceAndTaxMasterIntegration(t *testing.T) {
 	}
 	post(approve, makerID, decideProfile(profileID), http.StatusForbidden)
 	post(approve, checkerID, decideProfile(profileID), http.StatusOK)
-	for kind, number := range map[string]string{"gst_regular": "DEMO-GST-QA", "gst_tcs": "DEMO-TCS-QA"} {
+	for kind, number := range map[string]string{"gst_regular": "21ABCDE1234F1Z5", "gst_tcs": "21ABCDE1234F2Z5", "fssai_central": "10000000000001"} {
 		id := post(map[string]string{"legal_profile_id": profileID, "registration_type": kind, "registration_number": number,
 			"issuing_authority": "Disposable QA", "state_code": "21"}, makerID, svc.CreatePlatformRegistration, http.StatusCreated)
 		post(approve, checkerID, func(w http.ResponseWriter, r *http.Request, actor string) {
@@ -157,12 +164,18 @@ func TestComplianceAndTaxMasterIntegration(t *testing.T) {
 		t.Helper()
 		rec := httptest.NewRecorder()
 		svc.GetPublicBusinessProfile(rec, httptest.NewRequest(http.MethodGet, "/api/v1/platform/business-profile", nil))
-		var body struct{ Data map[string]string }
+		var body struct{ Data map[string]any }
 		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusOK ||
-			rec.Header().Get("Cache-Control") != "no-store" || len(body.Data) != 4 ||
+			rec.Header().Get("Cache-Control") != "no-store" || len(body.Data) != 7 ||
 			body.Data["version"] != id || body.Data["legal_name"] != legalName ||
-			body.Data["registered_address"] != profile["registered_address"] || body.Data["trade_name"] != profile["trade_name"] {
+			body.Data["registered_address"] != profile["registered_address"] || body.Data["trade_name"] != profile["trade_name"] ||
+			body.Data["synthetic"] != true || bytes.Contains(rec.Body.Bytes(), []byte("forbidden")) ||
+			bytes.Contains(rec.Body.Bytes(), []byte("DEMOA0000A")) || !bytes.Contains(rec.Body.Bytes(), []byte("support@example.test")) {
 			t.Fatalf("unexpected public profile version, cache or fields: status=%d decode=%v", rec.Code, err)
+		}
+		registrations, ok := body.Data["registrations"].([]any)
+		if !ok || (id == profileID && len(registrations) != 3) || (id == replacementID && len(registrations) != 0) {
+			t.Fatalf("published registrations are not linked to the selected profile: %v", registrations)
 		}
 	}
 	checkPublic(profileID, "Abashyaka Demo Entity")
@@ -172,13 +185,19 @@ func TestComplianceAndTaxMasterIntegration(t *testing.T) {
 	}
 	post(approve, checkerID, decideProfile(replacementID), http.StatusOK)
 	checkPublic(replacementID, "Abashyaka Demo Revised Entity")
+	t.Setenv("APP_ENV", "production")
+	rec := httptest.NewRecorder()
+	svc.GetPublicBusinessProfile(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusNotFound || bytes.Contains(rec.Body.Bytes(), []byte("Demo Revised Entity")) {
+		t.Fatalf("synthetic profile available outside QA: %d", rec.Code)
+	}
 	var active, history, registrations, licences int
 	if err := db.QueryRow(`SELECT
 		(SELECT count(*) FROM platform_legal_profiles WHERE status='approved' AND id=$1),
 		(SELECT count(*) FROM platform_legal_profiles WHERE status='superseded' AND id=$2 AND effective_to IS NOT NULL),
 		(SELECT count(*) FROM platform_registrations WHERE legal_profile_id=$2 AND status='approved'),
 		(SELECT count(*) FROM compliance_licences WHERE id=$3 AND status='approved')`, replacementID, profileID, licenceID).
-		Scan(&active, &history, &registrations, &licences); err != nil || active != 1 || history != 1 || registrations != 2 || licences != 1 {
+		Scan(&active, &history, &registrations, &licences); err != nil || active != 1 || history != 1 || registrations != 3 || licences != 1 {
 		t.Fatalf("demo profile active=%d history=%d registrations=%d licences=%d: %v", active, history, registrations, licences, err)
 	}
 }

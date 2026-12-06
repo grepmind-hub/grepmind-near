@@ -69,6 +69,13 @@ func TestChhatiaDeliveryTimelineAndLocalityIsolation(t *testing.T) {
 			change_reason='Disposable Chhatia system posting test' WHERE singleton`, rootAdminID); err != nil {
 			t.Fatal(err)
 		}
+		// Restored on exit so later packages sharing this disposable database
+		// still observe the closed-by-default financial gates.
+		defer func() {
+			_, _ = db.ExecContext(context.Background(), `UPDATE financial_feature_config
+				SET financial_posting_enabled=false,sandbox_rider_settlement_enabled=false,sandbox_payment_enabled=false,updated_by=$1,
+				change_reason='Restore disposable Chhatia system posting gates' WHERE singleton`, rootAdminID)
+		}()
 	}
 	chhatiaRiderID, kuanpalRiderID := newID(), newID()
 	businessID, orderID, addressID, quoteID := newID(), newID(), newID(), newID()

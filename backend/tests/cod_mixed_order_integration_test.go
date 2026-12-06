@@ -316,9 +316,10 @@ func TestMixedOrderCODLifecyclePostGIS(t *testing.T) {
 	}
 
 	runtime := openQARefundRuntimeDB(t, db, dsn)
+	orderIDs := []string{cases[0].order, cases[1].order, cases[2].order}
 	verifyUncommittedCODIntake(t, db, runtime, func() {
 		deliverOrderWithRider(t, db, cases[0].order, cases[0].business, customer, rootID, rider)
-	})
+	}, orderIDs)
 	for i := 1; i < len(cases); i++ {
 		deliverOrderWithRider(t, db, cases[i].order, cases[i].business, customer, rootID, rider)
 	}
@@ -1290,6 +1291,7 @@ func verifyMixedCODTaskDReports(t *testing.T, reports *stage3ops.Service, review
 		{"cod_cash_movements", "verified_remitted_minor", "synthetic_only", 45000},
 		{"cod_cash_movements", "rider_cash_movement_minor", "synthetic_only", 0},
 		{"merchant_payables", "outstanding_minor", "synthetic_only", 0},
+		{"statutory_reconciliation", "difference_minor", "combined", 0},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/?type="+check.kind+"&scope="+check.scope, nil)
 		rec := httptest.NewRecorder()
@@ -1297,20 +1299,28 @@ func verifyMixedCODTaskDReports(t *testing.T, reports *stage3ops.Service, review
 		page := read(rec)
 		var sum int64
 		found := false
+		known := 0
 		for index, column := range page.Data.Headers {
 			if column != check.col {
 				continue
 			}
 			found = true
 			for _, row := range page.Data.Rows {
+				if row[index] == "" {
+					continue
+				}
 				n, err := strconv.ParseInt(row[index], 10, 64)
 				if err != nil {
 					t.Fatal(err)
 				}
+				known++
+				if check.kind == "statutory_reconciliation" && n != 0 {
+					t.Fatalf("statutory difference %s=%d", row[0], n)
+				}
 				sum += n
 			}
 		}
-		if !found || len(page.Data.Rows) == 0 || sum != check.want {
+		if !found || known == 0 || sum != check.want {
 			t.Fatalf("%s %s=%d, want %d (%d rows)", check.kind, check.col, sum, check.want, len(page.Data.Rows))
 		}
 	}
@@ -1363,7 +1373,7 @@ func committedCODWorkerEvidence(t *testing.T, db *database.DB) []string {
 	return evidence
 }
 
-func verifyUncommittedCODIntake(t *testing.T, db, runtime *database.DB, deliver func()) {
+func verifyUncommittedCODIntake(t *testing.T, db, runtime *database.DB, deliver func(), orderIDs []string) {
 	t.Helper()
 	if _, err := db.Exec(`CREATE FUNCTION qa_inject_future_created_timestamp() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN NEW.next_attempt_at:=clock_timestamp()+interval '1 hour'; RETURN NEW; END $$;
@@ -1389,11 +1399,20 @@ func verifyUncommittedCODIntake(t *testing.T, db, runtime *database.DB, deliver 
 	if _, err := barrier.Exec("SELECT pg_advisory_xact_lock(85000002)"); err != nil {
 		t.Fatal(err)
 	}
+	// Drain any pre-existing accounting events from earlier test packages
+	// so the assertions below are not contaminated by residual events.
+	var drainOutcome string
+	for i := 0; i < 5; i++ {
+		drainOutcome, err = merchantfinance.ProcessAccountingEvent(ctx, runtime)
+		if err != nil || drainOutcome == "idle" {
+			break
+		}
+	}
 	done := make(chan struct{})
 	go func() { defer close(done); deliver() }()
 	waitForAccountingBlock(t, ctx, db, pid)
 	var count int
-	if err := db.GetContext(ctx, &count, "SELECT count(*) FROM qa_fulfillment_accounting_events"); err != nil || count != 0 {
+	if err := db.GetContext(ctx, &count, "SELECT count(*) FROM qa_fulfillment_accounting_events WHERE order_id IN ($1,$2,$3)", orderIDs[0], orderIDs[1], orderIDs[2]); err != nil || count != 0 {
 		t.Fatalf("uncommitted handover exposed %d worker events: %v", count, err)
 	}
 	if outcome, err := merchantfinance.ProcessAccountingEvent(ctx, runtime); err != nil || outcome != "idle" {
@@ -1407,8 +1426,8 @@ func verifyUncommittedCODIntake(t *testing.T, db, runtime *database.DB, deliver 
 	case <-ctx.Done():
 		t.Fatal("handover did not commit after releasing the test barrier")
 	}
-	if err := db.GetContext(ctx, &count, `SELECT count(*) FROM qa_fulfillment_accounting_events
-		WHERE processing_state='pending' AND next_attempt_at='1970-01-01 00:00:00+00'`); err != nil || count != 1 {
+if err := db.GetContext(ctx, &count, `SELECT count(*) FROM qa_fulfillment_accounting_events
+    WHERE processing_state='pending' AND next_attempt_at='1970-01-01 00:00:00+00' AND order_id IN ($1,$2,$3)`, orderIDs[0], orderIDs[1], orderIDs[2]); err != nil || count != 1 {
 		state, workerErr := merchantfinance.ProcessAccountingEvent(ctx, runtime)
 		t.Fatalf("handover commit exposed %d immediately ready worker events: %v; worker=%s %v", count, err, state, workerErr)
 	}

@@ -496,7 +496,7 @@ func (s *Service) buildCAReportData(ctx context.Context, r *http.Request, report
 			"reference_code", "order_id", "business_id", "obligation_date", "state",
 			"amount_minor", "operational_due_minor", "posted_collection_minor", "posted_allocation_minor"), nil
 
-	case "trial_balance", "reconciliation_balances":
+	case "trial_balance", "reconciliation_balances", "statutory_reconciliation":
 		if scope != "combined" || bizID != "" {
 			return nil, errTrialBalanceScope
 		}
@@ -519,6 +519,9 @@ func (s *Service) buildCAReportData(ctx context.Context, r *http.Request, report
 		}
 		if lower != nil && upper != nil && !lower.Before(*upper) {
 			return nil, errInvalidReportPeriod
+		}
+		if reportType == "statutory_reconciliation" {
+			return s.statutoryReconciliation(ctx, lower, upper)
 		}
 		rows, err := s.trialBalance(ctx, lower, upper)
 		if err != nil {

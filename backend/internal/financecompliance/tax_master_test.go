@@ -2,6 +2,27 @@ package financecompliance
 
 import "testing"
 
+func TestTwelvePercentGSTCalculations(t *testing.T) {
+	for _, tc := range []struct {
+		name, state             string
+		gross, cgst, sgst, igst int64
+		inclusive               bool
+	}{
+		{"exclusive", "21", 10000, 600, 600, 0, false},
+		{"inclusive", "21", 11200, 600, 600, 0, true},
+		{"interstate", "27", 10000, 0, 0, 1200, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := CalculateTaxPreview(TaxPreviewInput{AmountMinor: tc.gross, GSTRateBps: 1200, IsTaxInclusive: tc.inclusive,
+				MerchantClass: "regular_gst", SupplierStateCode: "21", RecipientStateCode: tc.state})
+			if got.TaxableValueMinor != 10000 || got.TotalTaxMinor != 1200 || got.GrandTotalMinor != 11200 ||
+				got.CGSTMinor != tc.cgst || got.SGSTMinor != tc.sgst || got.IGSTMinor != tc.igst {
+				t.Fatalf("incorrect 12%% GST: %+v", got)
+			}
+		})
+	}
+}
+
 func TestCalculateTaxPreviewScenarios(t *testing.T) {
 	// 1. Regular GST intrastate (5% inclusive on Rs 105.00 = 10500 paise -> 10000 taxable + 250 CGST + 250 SGST)
 	regIntra := CalculateTaxPreview(TaxPreviewInput{

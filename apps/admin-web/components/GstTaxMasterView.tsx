@@ -62,8 +62,17 @@ export function GstTaxMasterView() {
   const [ruleName, setRuleName] = useState('');
   const [scopeType, setScopeType] = useState('category');
   const [categorySlug, setCategorySlug] = useState('grocery');
+  const [scopeRecordID, setScopeRecordID] = useState('');
   const [hsnCode, setHsnCode] = useState('');
   const [gstBps, setGstBps] = useState(500);
+  const [gstOptions, setGstOptions] = useState<number[]>([]);
+  useEffect(() => {
+    const abort = new AbortController();
+    fetch('/api/v1/platform/gst-rate-options', { signal: abort.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((body) => { if (body) setGstOptions(body.data); }).catch(() => {});
+    return () => abort.abort();
+  }, []);
   const [isInclusive, setIsInclusive] = useState(true);
   const [isSection95, setIsSection95] = useState(false);
   const [caRef, setCaRef] = useState('');
@@ -114,6 +123,8 @@ export function GstTaxMasterView() {
         rule_name: ruleName,
         scope_type: scopeType,
         category_slug: scopeType === 'category' ? categorySlug : '',
+        product_id: scopeType === 'product' ? scopeRecordID.trim() : '',
+        service_id: scopeType === 'service' ? scopeRecordID.trim() : '',
         hsn_sac_code: hsnCode,
         gst_rate_bps: Number(gstBps),
         is_tax_inclusive: isInclusive,
@@ -189,6 +200,9 @@ export function GstTaxMasterView() {
 
   return (
     <div className="space-y-6">
+      <datalist id="tax-master-gst-rates">
+        {gstOptions.map((rate) => <option key={rate} value={rate} label={`${rate / 100}%`} />)}
+      </datalist>
       <div className="rounded-2xl border border-[#D7E6E4] bg-white p-6 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -249,18 +263,24 @@ export function GstTaxMasterView() {
               className="w-full rounded-xl border border-[#D0D5DD] px-3 py-2.5 text-sm"
             />
             <div className="grid grid-cols-2 gap-3">
-              <select value={scopeType} onChange={(e) => setScopeType(e.target.value)} className="rounded-xl border border-[#D0D5DD] px-3 py-2.5 text-sm">
+              <select value={scopeType} onChange={(e) => { setScopeType(e.target.value); setScopeRecordID(''); }} className="rounded-xl border border-[#D0D5DD] px-3 py-2.5 text-sm">
                 <option value="category">Category</option>
                 <option value="global">Global</option>
                 <option value="product">Product</option>
                 <option value="service">Service</option>
               </select>
-              <input
+              {scopeType === 'category' && <input
                 value={categorySlug}
                 onChange={(e) => setCategorySlug(e.target.value)}
                 placeholder="Category slug"
                 className="rounded-xl border border-[#D0D5DD] px-3 py-2.5 text-sm"
-              />
+              />}
+              {(scopeType === 'product' || scopeType === 'service') && <input
+                aria-label={scopeType === 'product' ? 'Product ID' : 'Service ID'}
+                required value={scopeRecordID} onChange={(e) => setScopeRecordID(e.target.value)}
+                placeholder={scopeType === 'product' ? 'Product UUID' : 'Service UUID'}
+                className="rounded-xl border border-[#D0D5DD] px-3 py-2.5 text-sm"
+              />}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <input
@@ -273,6 +293,7 @@ export function GstTaxMasterView() {
                 type="number"
                 min={0}
                 max={4000}
+                list="tax-master-gst-rates"
                 value={gstBps}
                 onChange={(e) => setGstBps(Number(e.target.value))}
                 placeholder="GST bps (500 = 5%)"
@@ -400,7 +421,7 @@ export function GstTaxMasterView() {
               </label>
               <label className="text-xs font-semibold text-[#475467]">
                 GST Rate (bps)
-                <input type="number" min={0} value={simBps} onChange={(e) => setSimBps(Number(e.target.value))} className="mt-1 w-full rounded-xl border border-[#D0D5DD] px-3 py-2 text-sm" />
+                <input list="tax-master-gst-rates" type="number" min={0} value={simBps} onChange={(e) => setSimBps(Number(e.target.value))} className="mt-1 w-full rounded-xl border border-[#D0D5DD] px-3 py-2 text-sm" />
               </label>
             </div>
             <div className="grid grid-cols-3 gap-3">

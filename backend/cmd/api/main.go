@@ -242,6 +242,9 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	financeAccessSvc := financialaccess.NewService(authSvc.DB(), config.Load().Env)
 	complianceSvc := financecompliance.NewService(authSvc.DB())
 	mux.HandleFunc("GET /api/v1/platform/business-profile", complianceSvc.GetPublicBusinessProfile)
+	mux.HandleFunc("GET /api/v1/platform/gst-rate-options", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, envelope{"data": []int{0, 500, 1200, 1800, 4000}})
+	})
 	billingSvc := billing.NewService(authSvc.DB())
 	stage3Svc := stage3ops.NewService(authSvc.DB())
 	var payoutProvider payouts.PayoutProvider

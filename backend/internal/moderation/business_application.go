@@ -29,6 +29,13 @@ func (s *Service) BusinessApplication(w http.ResponseWriter, r *http.Request) {
 			'locality', b.locality, 'city', b.city, 'postal_code', b.postal_code,
 			'latitude', ST_Y(b.location::geometry), 'longitude', ST_X(b.location::geometry),
 			'time_zone', b.time_zone, 'application', a.details,
+			'potential_duplicates', COALESCE((
+				SELECT jsonb_agg(jsonb_build_object('id', d.id, 'status', d.status) ORDER BY d.created_at DESC,d.id)
+				FROM (SELECT id,status,created_at FROM businesses
+					WHERE id<>b.id AND status IN ('pending','pending_review','draft','approved')
+					AND merchant_premises_key(name,address_text,city,postal_code)=merchant_premises_key(b.name,b.address_text,b.city,b.postal_code)
+					ORDER BY created_at DESC,id LIMIT 20) d
+			),'[]'::jsonb),
 			'has_storefront_photo', EXISTS (
 				SELECT 1 FROM media_uploads m
 				WHERE m.user_id = b.owner_user_id AND m.purpose = 'storefront'

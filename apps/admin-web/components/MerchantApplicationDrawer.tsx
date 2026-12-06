@@ -136,6 +136,7 @@ export function MerchantApplicationDrawer({ id, showCatalog, onCatalogSaved, onC
   const alreadyApproved = record?.status === 'approved';
   const reviewable = record && (['pending', 'pending_review', 'draft'].includes(record.status) || (alreadyApproved && record.verification_status === 'pending'));
   const approvalLabel = alreadyApproved ? 'Verify listing' : 'Verify & approve';
+  const duplicateApprovalBlocked = !alreadyApproved && record?.potential_duplicates?.some((item) => item.status === 'approved');
   return createPortal(
     <dialog ref={dialogRef} aria-labelledby="merchant-application-title" onCancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}
       className="merchant-application-dialog fixed inset-y-0 left-auto right-0 m-0 h-[100dvh] max-h-none w-full max-w-4xl overflow-y-auto bg-slate-50 text-left text-slate-900 shadow-2xl backdrop:bg-slate-950/45">
@@ -165,6 +166,9 @@ export function MerchantApplicationDrawer({ id, showCatalog, onCatalogSaved, onC
             {record.merchant_code && <Field label="Merchant ID">{record.merchant_code}</Field>}
             <Field label="Submitted (IST)">{formatDate.format(new Date(record.created_at))}</Field>
             <Field label="Verification">{record.verification_status.replaceAll('_', ' ')}</Field>
+            {!!record.potential_duplicates?.length && <Field label="Possible duplicate applications">
+              {record.potential_duplicates.map((item) => <div key={item.id}>{item.id} · {item.status.replaceAll('_', ' ')}</div>)}
+            </Field>}
           </dl>
         </div>
 
@@ -241,7 +245,7 @@ export function MerchantApplicationDrawer({ id, showCatalog, onCatalogSaved, onC
           {decisionError && <p role="alert" className="text-sm text-rose-700">The decision could not be confirmed. Reload the application to check its current status before retrying.</p>}
           <div className="flex flex-wrap justify-end gap-2">
             {decisionError && <button type="button" onClick={() => { setDecisionError(false); reload(); }} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold">Reload application</button>}
-            <button type="submit" disabled={saving || decisionError || reason.trim().length < (action === 'approve' ? 8 : 1)} className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-50 ${action === 'approve' ? 'bg-teal-800' : 'bg-rose-700'}`}>{action === 'approve' && <Check className="h-4 w-4" aria-hidden />}{saving ? 'Saving…' : action === 'approve' ? approvalLabel : 'Reject application'}</button>
+            <button type="submit" disabled={saving || decisionError || (action === 'approve' && duplicateApprovalBlocked) || reason.trim().length < (action === 'approve' ? 8 : 1)} className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-50 ${action === 'approve' ? 'bg-teal-800' : 'bg-rose-700'}`}>{action === 'approve' && <Check className="h-4 w-4" aria-hidden />}{saving ? 'Saving…' : action === 'approve' ? approvalLabel : 'Reject application'}</button>
           </div>
         </form>}
       </div>}

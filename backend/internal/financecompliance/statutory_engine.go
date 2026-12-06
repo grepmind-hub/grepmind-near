@@ -188,7 +188,7 @@ func ResolveAndCalculateOrderTaxTx(ctx context.Context, tx *sqlx.Tx, in Statutor
 		AND (expires_at IS NULL OR expires_at >= $1::date)
 		AND (legal_profile_id=(SELECT id FROM active_profile)
 			OR (legal_profile_id IS NULL AND NOT EXISTS (SELECT 1 FROM active_profile)))
-	ORDER BY approved_at DESC NULLS LAST,id LIMIT 1`, in.AtTime,in.IsSyntheticQA); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	ORDER BY approved_at DESC NULLS LAST,id LIMIT 1`, in.AtTime, in.IsSyntheticQA); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return StatutoryQuoteSnapshot{}, err
 	}
 

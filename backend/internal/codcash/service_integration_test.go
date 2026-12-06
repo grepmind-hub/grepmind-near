@@ -103,9 +103,11 @@ func TestCODSyntheticCollectionAndRemittancePostGIS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
+	// Deferred (not t.Cleanup) because t.Cleanup runs after this function's
+	// defers, so db would already be closed and the restore would be lost.
+	defer func() {
 		_, _ = db.Exec(`UPDATE financial_feature_config SET financial_posting_enabled=false,sandbox_cod_enabled=false,updated_by=$1,change_reason='Disable synthetic COD after isolated integration test',updated_at=now() WHERE singleton=true`, rootID)
-	})
+	}()
 	newUser := func(role string) string {
 		t.Helper()
 		id := uuid.NewString()

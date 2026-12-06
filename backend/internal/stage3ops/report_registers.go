@@ -162,7 +162,7 @@ const contributionQuery = `SELECT o.id::text order_id,o.business_id::text,o.refe
 	lines.revenue_minor,lines.refund_revenue_movement_minor,
 	lines.direct_expense_minor,lines.rider_compensation_minor,
 	lines.revenue_minor-COALESCE(lines.direct_expense_minor,0) recorded_contribution_minor,
-	'Recorded components only; processing fees and costs without linked postings are unavailable' cost_coverage,
+	'Recorded components only; gateway charges without linked postings are unavailable; checkout discounts are shown separately' cost_coverage,
 	o.created_at activity_at,ts.is_synthetic_qa synthetic_scope
 	FROM customer_orders o JOIN ca_report_order_tax_basis ts ON ts.order_id=o.id
 	CROSS JOIN LATERAL (

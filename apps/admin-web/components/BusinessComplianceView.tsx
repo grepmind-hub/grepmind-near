@@ -16,7 +16,7 @@ export type ComplianceSection =
 
 const SECTION_META: Record<ComplianceSection, { title: string; subtitle: string }> = {
   'platform-legal': { title: 'Platform Legal Profile', subtitle: 'Versioned Abashyaka legal entity, PAN, TAN, and registered office.' },
-  'gst-tcs': { title: 'GST & TCS Registration', subtitle: 'Regular GSTIN and e-commerce operator (ECO) TCS registrations.' },
+  'gst-tcs': { title: 'Public Platform Registrations', subtitle: 'GST, TCS and central FSSAI registrations linked to an approved legal profile.' },
   fssai: { title: 'FSSAI Management', subtitle: 'Central e-commerce food licence and premises-level FSSAI oversight.' },
   'trademark-licences': { title: 'Trademark & Licences', subtitle: 'Trademark certificates, trade licences, and incorporation records.' },
   'merchant-tax': { title: 'Merchant Tax Profiles', subtitle: 'Regular GST, Composition, Unregistered Eligible, and separate Restaurant classification.' },
@@ -26,6 +26,13 @@ const SECTION_META: Record<ComplianceSection, { title: string; subtitle: string 
 };
 
 const fieldClass = 'mt-1 w-full rounded-xl border border-[#D0D5DD] px-3 py-2.5 text-sm';
+const publicFields = [
+  ['brand_name', 'Brand name', 'text'], ['corporate_address', 'Corporate office', 'text'],
+  ['website', 'Website', 'url'], ['support_phone', 'Support phone (+country code)', 'tel'],
+  ['support_email', 'Support email', 'email'], ['grievance_phone', 'Grievance phone (+country code)', 'tel'],
+  ['grievance_email', 'Grievance email', 'email'], ['terms_url', 'Terms and Conditions URL', 'url'],
+  ['privacy_url', 'Privacy Policy URL', 'url'], ['refund_policy_url', 'Refund and Cancellation Policy URL', 'url'],
+];
 const entityTypes = [
   ['proprietorship', 'Proprietorship'], ['partnership', 'Partnership'], ['llp', 'LLP'],
   ['private_limited', 'Private limited'], ['public_limited', 'Public limited'], ['opc', 'One person company'],
@@ -43,7 +50,7 @@ export function BusinessComplianceView({ section }: { section: ComplianceSection
   const [approvedProfiles, setApprovedProfiles] = useState<Record<string, any>[]>([]);
 
   const meta = SECTION_META[section];
-  const publicProfile = section === 'platform-legal' ? rows.find((profile) => profile.status === 'approved') : undefined;
+  const [publicProfile, setPublicProfile] = useState<Record<string, any> | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -52,13 +59,15 @@ export function BusinessComplianceView({ section }: { section: ComplianceSection
       if (section === 'platform-legal') {
         const res = await api.get<{ data: Record<string, any>[] }>('/admin/compliance/platform-legal-profiles');
         setRows(res.data.data ?? []);
+        const published = await fetch('/api/v1/platform/business-profile', { cache: 'no-store' });
+        setPublicProfile(published.ok ? (await published.json()).data : null);
       } else if (section === 'gst-tcs') {
         const [res, profiles] = await Promise.all([
           api.get<{ data: Record<string, any>[] }>('/admin/compliance/platform-registrations'),
           api.get<{ data: Record<string, any>[] }>('/admin/compliance/platform-legal-profiles'),
         ]);
         setApprovedProfiles((profiles.data.data ?? []).filter((profile) => profile.status === 'approved'));
-        setRows((res.data.data ?? []).filter((r) => r.registration_type === 'gst_regular' || r.registration_type === 'gst_tcs'));
+        setRows((res.data.data ?? []).filter((r) => ['gst_regular', 'gst_tcs', 'fssai_central'].includes(r.registration_type)));
       } else if (section === 'fssai') {
         const res = await api.get<{ data: Record<string, any>[] }>('/admin/compliance/licences');
         setRows((res.data.data ?? []).filter((r) => String(r.licence_type || '').startsWith('fssai')));
@@ -108,7 +117,10 @@ export function BusinessComplianceView({ section }: { section: ComplianceSection
     setError('');
     setSaving(true);
     try {
-      await api.post(`/admin/compliance/${endpoint}`, section === 'fssai' ? { ...values, owner_type: 'platform' } : values);
+      const payload = section === 'platform-legal'
+        ? { ...values, synthetic: values.synthetic === 'on', public_details: Object.fromEntries(publicFields.map(([key]) => [key, values[key] ?? ''])) }
+        : section === 'fssai' ? { ...values, owner_type: 'platform' } : values;
+      await api.post(`/admin/compliance/${endpoint}`, payload);
       form.reset();
       setNotice('Submitted for independent approval.');
       await load();
@@ -162,12 +174,15 @@ export function BusinessComplianceView({ section }: { section: ComplianceSection
       {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</div>}
       {notice && <div className="rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm text-teal-900">{notice}</div>}
 
-      {publicProfile && <section aria-label="Published platform information" className="rounded-2xl border border-[#E4E7EC] bg-white p-5 text-sm">
+      {section === 'platform-legal' && publicProfile && <section aria-label="Published platform information" className="rounded-2xl border border-[#E4E7EC] bg-white p-5 text-sm">
         <h3 className="font-semibold text-[#172033]">Published platform information</h3>
+        {publicProfile.synthetic && <p className="font-semibold text-amber-900">TEST DATA · Synthetic profile</p>}
         <dl className="mt-2 space-y-1">
           <dt className="font-medium">Legal entity</dt><dd>{publicProfile.legal_name}</dd>
           <dt className="font-medium">Trade name</dt><dd>{publicProfile.trade_name}</dd>
           <dt className="font-medium">Registered address</dt><dd>{publicProfile.registered_address}</dd>
+          {publicFields.map(([key, label]) => publicProfile.public_details?.[key] && <React.Fragment key={key}><dt className="font-medium">{label}</dt><dd>{publicProfile.public_details[key]}</dd></React.Fragment>)}
+          <dt className="font-medium">Approved version</dt><dd>{publicProfile.version}</dd>
         </dl>
       </section>}
 
@@ -187,6 +202,8 @@ export function BusinessComplianceView({ section }: { section: ComplianceSection
               <label>TAN<input className={fieldClass} name="tan" pattern="[A-Za-z]{4}[0-9]{5}[A-Za-z]" maxLength={10} /></label>
               <label>CIN or LLPIN<input className={fieldClass} name="cin_or_llpin" maxLength={80} /></label>
               <label>CA reference<input className={fieldClass} name="ca_reference" maxLength={200} /></label>
+              {publicFields.map(([key, label, type]) => <label key={key}>{label}<input className={fieldClass} name={key} type={type} maxLength={500} /></label>)}
+              <label><input type="checkbox" name="synthetic" /> Synthetic profile (isolated QA only)</label>
             </> : <>
               {section === 'gst-tcs' ? <>
                 <label>Approved legal profile<select className={fieldClass} name="legal_profile_id" required defaultValue="">
@@ -195,6 +212,7 @@ export function BusinessComplianceView({ section }: { section: ComplianceSection
                 </select></label>
                 <label>Registration type<select className={fieldClass} name="registration_type">
                   <option value="gst_regular">GST registration</option><option value="gst_tcs">GST TCS registration</option>
+                  <option value="fssai_central">Public central FSSAI licence</option>
                 </select></label>
                 <label>Registration number<input className={fieldClass} name="registration_number" required /></label>
                 <label>State code<input className={fieldClass} name="state_code" pattern="[0-9]{2}" maxLength={2} inputMode="numeric" /></label>

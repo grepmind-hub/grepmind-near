@@ -50,7 +50,7 @@ func TestStatutoryTaxEnginePostGISScenarios(t *testing.T) {
 	makeBiz := func(class string, isRest, interstate bool, gstin string) string {
 		bID := uuid.NewString()
 		if _, err := db.Exec(`INSERT INTO businesses(id,owner_user_id,name,slug,category_slug,address_text,locality,city,postal_code,location,status,verification_status)
-			VALUES($1,$2,'Stage2 Biz',$3,'grocery','Addr','Loc','Cuttack','753001',ST_SetSRID(ST_MakePoint(85.9,20.5),4326)::geography,'approved','verified')`,
+			VALUES($1,$2,'Stage2 Biz',$3,'grocery','QA premises ' || $3,'Loc','Cuttack','753001',ST_SetSRID(ST_MakePoint(85.9,20.5),4326)::geography,'approved','verified')`,
 			bID, rootID, "s2-"+bID[:8]); err != nil {
 			t.Fatal(err)
 		}
@@ -67,12 +67,19 @@ func TestStatutoryTaxEnginePostGISScenarios(t *testing.T) {
 	cat18 := "s2-groc-18-" + uuid.NewString()[:6]
 	cat95 := "s2-rest-95-" + uuid.NewString()[:6]
 	catUnapp := "s2-unapp-" + uuid.NewString()[:6]
+	cat12 := "s2-12-" + uuid.NewString()[:6]
 	if _, err := db.Exec(`INSERT INTO tax_rules(rule_name,scope_type,category_slug,hsn_sac_code,gst_rate_bps,is_tax_inclusive,is_section_9_5,tcs_applicable,liability_owner,status,created_by,approved_by,approved_at)
 		VALUES('S2 5%','category',$1,'1006',500,true,false,true,'merchant','approved',$5,$6,now()),
 		      ('S2 18%','category',$2,'2106',1800,true,false,true,'merchant','approved',$5,$6,now()),
 		      ('S2 9(5)','category',$3,'996331',500,true,true,false,'platform_eco','approved',$5,$6,now()),
 		      ('S2 Draft','category',$4,'1001',500,true,false,true,'merchant','draft',$5,NULL,NULL)`,
 		cat5, cat18, cat95, catUnapp, makerID, rootID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO tax_rules(rule_name,scope_type,category_slug,hsn_sac_code,gst_rate_bps,is_tax_inclusive,
+		tcs_applicable,liability_owner,status,created_by,approved_by,approved_at,effective_from)
+		VALUES('Synthetic 12%','category',$1,'2106',1200,false,true,'merchant','approved',$2,$3,now(),now()-interval '1 day')`,
+		cat12, makerID, rootID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -92,6 +99,18 @@ func TestStatutoryTaxEnginePostGISScenarios(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
+
+	approved12, err := ResolveAndCalculateOrderTaxTx(ctx, tx, StatutoryQuoteInput{
+		QuoteID: uuid.NewString(), QuoteSource: "merchant", CustomerUserID: rootID, SellerBusinessID: regBiz,
+		PlaceOfSupplyState: "21", PricingMethod: "exclusive", IsSyntheticQA: true,
+		Lines: []StatutoryLineInput{{CategorySlug: cat12, Description: "Synthetic 12 percent item", Quantity: 1, UnitPriceMinor: 10000}},
+	})
+	if err != nil || approved12.CGSTMinor != 600 || approved12.SGSTMinor != 600 || approved12.GrandTotalMinor != 11200 {
+		t.Fatalf("approved 12 percent checkout: %+v %v", approved12, err)
+	}
+	if err := SaveCheckoutTaxSnapshotTx(ctx, tx, approved12); err != nil {
+		t.Fatal(err)
+	}
 
 	// 1. Mixed GST rates + merchant & platform discount + fee tax (intra-state)
 	snap, err := ResolveAndCalculateOrderTaxTx(ctx, tx, StatutoryQuoteInput{

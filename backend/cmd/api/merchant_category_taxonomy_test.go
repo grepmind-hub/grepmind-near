@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -18,7 +19,7 @@ func TestMerchantCategoryTaxonomyInLaunchAreas(t *testing.T) {
 	db, _, _, owner, _, _, _, _, _, _, _ := newAPISecurityFixture(t)
 	if _, err := db.Exec(`
 		ALTER TABLE categories ADD COLUMN icon_name text, ADD COLUMN description text, ADD COLUMN sort_order int NOT NULL DEFAULT 0;
-		ALTER TABLE businesses ADD COLUMN onboarding_source text, ADD COLUMN field_executive_id uuid, ADD COLUMN is_synthetic boolean NOT NULL DEFAULT false;
+		ALTER TABLE businesses ADD COLUMN IF NOT EXISTS onboarding_source text, ADD COLUMN IF NOT EXISTS field_executive_id uuid, ADD COLUMN IF NOT EXISTS is_synthetic boolean NOT NULL DEFAULT false;
 		ALTER TABLE products ADD COLUMN food_category text, ADD COLUMN preparation_time_min int;
 		ALTER TABLE services ALTER COLUMN id SET DEFAULT gen_random_uuid();
 		INSERT INTO categories(slug,name) VALUES ('restaurant','Restaurant & Food'),('medical','Medical & Pharmacy'),('hotel','Hotels & Stays');
@@ -34,9 +35,14 @@ func TestMerchantCategoryTaxonomyInLaunchAreas(t *testing.T) {
 		{City: "Jajpur", Locality: "Chhatia", PostalCode: "754023", Latitude: 20.6105, Longitude: 86.0270},
 		{City: "Cuttack", Locality: "Kuanpal", PostalCode: "754204", Latitude: 20.5348, Longitude: 86.0827},
 	}
+	// Each application gets distinct premises so the migration 089 duplicate
+	// registration guard does not reject legitimate per-category fixtures.
+	sequence := 0
 	apply := func(place createMerchantBusinessRequest, category string, status int) string {
 		t.Helper()
-		place.Name, place.CategorySlug, place.AddressText = "Synthetic "+category, category, "15 Catalog Test Lane"
+		sequence++
+		place.Name, place.CategorySlug = "Synthetic "+category, category
+		place.AddressText = fmt.Sprintf("15 Catalog Test Lane %d", sequence)
 		place.PhoneE164, place.Hours = "+919990000110", hours
 		body, err := json.Marshal(place)
 		if err != nil {

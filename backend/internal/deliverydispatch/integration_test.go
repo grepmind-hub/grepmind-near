@@ -77,6 +77,10 @@ func TestDispatchPrepareOfferAcceptAndIsolation(t *testing.T) {
 		{`INSERT INTO users(id,phone_e164,display_name,status) VALUES($1,$2,$3,'active'),($4,$5,$6,'active')`, []any{riderOne, "+91" + phoneSuffix(), "QA Rider One", riderTwo, "+91" + phoneSuffix(), "QA Rider Two"}},
 		{`INSERT INTO user_roles(user_id,role) VALUES($1,'rider'),($2,'rider')`, []any{riderOne, riderTwo}},
 		{`INSERT INTO rider_profiles(user_id,display_name,vehicle_type,status) VALUES($1,'QA Rider One','two_wheeler','approved'),($2,'QA Rider Two','bicycle','approved')`, []any{riderOne, riderTwo}},
+		{`INSERT INTO rider_documents(rider_profile_id,requirement_id,bucket,object_key,content_type,size_bytes,sha256,review_status,reviewed_at)
+			SELECT p.id,q.id,'qa-fixture',p.id::text||'/'||q.id::text,'image/png',1,sha256(convert_to(p.id::text||q.id::text,'UTF8')),'accepted',now()
+			FROM rider_profiles p JOIN rider_document_requirements q ON q.is_active AND q.is_required AND q.vehicle_type IN ('any',p.vehicle_type)
+			WHERE p.user_id IN ($1,$2)`, []any{riderOne, riderTwo}},
 		{`INSERT INTO rider_profile_localities(rider_profile_id,locality_id,status) SELECT id,$3,'approved' FROM rider_profiles WHERE user_id IN ($1,$2)`, []any{riderOne, riderTwo, localityID}},
 		{`INSERT INTO rider_availability_sessions(rider_user_id,is_online,lease_expires_at,last_heartbeat_at) VALUES($1,true,now()+interval '10 minutes',now()),($2,true,now()+interval '10 minutes',now())`, []any{riderOne, riderTwo}},
 		{`INSERT INTO customer_addresses(id,customer_user_id,label,recipient_name,address_line1,locality,city,state,postal_code,contact_phone,is_default,delivery_locality_id) VALUES($1,$2,'QA','QA Customer','QA House 1','Kuanpal','Cuttack','Odisha','754082',$3,true,$4)`, []any{addressID, customerID, "+91" + phoneSuffix(), localityID}},
@@ -93,6 +97,12 @@ func TestDispatchPrepareOfferAcceptAndIsolation(t *testing.T) {
 		if _, err := db.ExecContext(ctx, item.query, item.args...); err != nil {
 			t.Fatalf("QA fixture/setup failed: %v", err)
 		}
+	}
+	// Riders use QA display names, which the synthetic isolation guard treats
+	// as synthetic. Mark the partner synthetic too so acceptance is not
+	// rejected as a synthetic/ordinary mismatch.
+	if _, err := db.ExecContext(ctx, `UPDATE businesses SET is_synthetic=true WHERE id=$1`, businessID); err != nil {
+		t.Fatalf("mark QA partner synthetic: %v", err)
 	}
 
 	// Customers can open order history immediately after checkout, before the
@@ -136,6 +146,12 @@ func TestDispatchPrepareOfferAcceptAndIsolation(t *testing.T) {
 	service.CustomerTimeline(foreignPreDispatchTimeline, preDispatchRequest, newID())
 	if foreignPreDispatchTimeline.Code != 404 {
 		t.Fatalf("foreign customer read pre-dispatch order history: HTTP %d", foreignPreDispatchTimeline.Code)
+	}
+	// The no-rider row above is a read-only fixture for the customer-summary
+	// assertions. Leave it terminal so later Process sweeps cannot revive it
+	// and compete with the real job for the same two riders.
+	if _, err := db.ExecContext(ctx, `UPDATE delivery_jobs SET state='cancelled',updated_at=now() WHERE order_id=$1`, preDispatchOrderID); err != nil {
+		t.Fatalf("retire no-rider QA delivery job fixture: %v", err)
 	}
 
 	heartbeat := httptest.NewRecorder()
@@ -1466,6 +1482,12 @@ func TestDispatchPrepareOfferAcceptAndIsolation(t *testing.T) {
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO rider_profiles(user_id,display_name,vehicle_type,status) VALUES($1,'QA Recovery Rider','two_wheeler','approved'),($2,'QA Replacement Rider','bicycle','approved')`, staleRider, fallbackRider); err != nil {
 		t.Fatalf("create reassignment race profiles: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO rider_documents(rider_profile_id,requirement_id,bucket,object_key,content_type,size_bytes,sha256,review_status,reviewed_at)
+		SELECT p.id,q.id,'qa-fixture',p.id::text||'/'||q.id::text,'image/png',1,sha256(convert_to(p.id::text||q.id::text,'UTF8')),'accepted',now()
+		FROM rider_profiles p JOIN rider_document_requirements q ON q.is_active AND q.is_required AND q.vehicle_type IN ('any',p.vehicle_type)
+		WHERE p.user_id IN ($1,$2)`, staleRider, fallbackRider); err != nil {
+		t.Fatalf("accept reassignment race rider documents: %v", err)
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO rider_profile_localities(rider_profile_id,locality_id,status) SELECT id,$2,'approved' FROM rider_profiles WHERE user_id IN ($1,$3)`, staleRider, localityID, fallbackRider); err != nil {
 		t.Fatalf("approve reassignment race localities: %v", err)

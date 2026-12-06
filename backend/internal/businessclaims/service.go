@@ -137,6 +137,14 @@ func (s *Service) Submit(w http.ResponseWriter, r *http.Request, userID string) 
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			var existingID string
+			if readErr := s.db.GetContext(r.Context(), &existingID, `SELECT id::text FROM business_claim_requests
+				WHERE business_id=$1 AND claimant_user_id=$2 AND status='pending'`, businessID, userID); readErr == nil {
+				writeJSON(w, http.StatusConflict, response{"error": map[string]string{
+					"code": "CLAIM_ALREADY_PENDING", "message": "Your claim is already under review.", "claim_id": existingID, "status": "pending",
+				}})
+				return
+			}
 			writeError(w, http.StatusConflict, "CLAIM_ALREADY_PENDING", "A claim request for this listing is already under review.")
 			return
 		}
