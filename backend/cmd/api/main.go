@@ -988,6 +988,9 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	}))
 
 	// Stage 3: Commercial Policies, Subscriptions, GST TCS, Income-tax TDS & CA Reports
+	mux.HandleFunc("GET /api/v1/admin/finance/system-health", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		stage3Svc.GetSystemHealth(w, r, uid)
+	}))
 	mux.HandleFunc("GET /api/v1/admin/finance/commercial-policies", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		stage3Svc.ListCommercialPolicies(w, r, uid)
 	}))

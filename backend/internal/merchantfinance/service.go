@@ -1078,6 +1078,9 @@ func (s *Service) CreateSettlement(w http.ResponseWriter, r *http.Request, actor
 		var dbErr *pgconn.PgError
 		if errors.As(err, &dbErr) {
 			log.Printf("merchant finance settlement create database error: SQLSTATE=%s constraint=%s message=%s", dbErr.Code, dbErr.ConstraintName, dbErr.Message)
+			if dbErr.Code == "P0001" && strings.Contains(dbErr.Message, "automatic order accounting is incomplete") {
+				err = financeError(409, "ACCOUNTING_INCOMPLETE", "Automatic order accounting must be posted before creating a settlement batch.")
+			}
 		} else {
 			log.Printf("merchant finance settlement create internal error: %T", err)
 		}

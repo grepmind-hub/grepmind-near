@@ -13,6 +13,70 @@ type Payable = FinanceRow & { order_id?: string; reference_code: string; merchan
 type Remittance = FinanceRow & { submission_reference: string; rider_name: string; amount_minor: number; state: string; sandbox_verified?: boolean };
 type Settlement = FinanceRow & { merchant_name: string; simulated_net_minor: number; status: string; funding_mode?: string; simulated_at?: string | null };
 
+type SystemHealth = {
+  accounting_worker_status: string;
+  pending_events: number;
+  failed_events: number;
+  draft_settlements: number;
+  live_gates_enabled: number;
+  live_gates_total: number;
+  required_accounts_ready: boolean;
+  missing_accounts: string[];
+  trial_balance_balanced: boolean;
+  last_failure_order_id?: string;
+  last_failure_code?: string;
+};
+
+function FinancialSystemHealthCard({ refresh }: { refresh: number }) {
+  const [health, setHealth] = useState<SystemHealth | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const request = new AbortController();
+    api.get<{ data: SystemHealth }>('/admin/finance/system-health', { signal: request.signal })
+      .then((res) => { if (!request.signal.aborted) { setHealth(res.data.data); setError(null); } })
+      .catch((err) => { if (!request.signal.aborted) setError(isAxiosError(err) ? err.response?.data?.error?.message ?? 'Unavailable' : 'Unavailable'); });
+    return () => request.abort();
+  }, [refresh]);
+
+  return (
+    <section className="rounded-2xl border border-[#EAECF0] bg-white p-5 shadow-xs space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h3 className="text-base font-semibold text-[#101828]">Financial System Health</h3>
+          <p className="text-xs text-[#475467]">Read-only readiness, worker, trial balance, and live gate status.</p>
+        </div>
+        {health && (
+          <span className={`rounded-full px-3 py-1 text-xs font-medium ${health.accounting_worker_status === 'Healthy' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
+            {health.accounting_worker_status === 'Healthy' ? 'Healthy' : 'Attention required'}
+          </span>
+        )}
+      </div>
+      {error && <p className="text-sm text-rose-700">{error}</p>}
+      {health && (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-xl border border-[#EAECF0] p-3"><div className="text-xs text-[#475467]">Accounting worker</div><div className="mt-1 text-lg font-semibold text-[#101828]">{health.accounting_worker_status}</div></div>
+            <div className="rounded-xl border border-[#EAECF0] p-3"><div className="text-xs text-[#475467]">Failed events</div><div className={`mt-1 text-lg font-semibold ${health.failed_events > 0 ? 'text-rose-700' : 'text-[#101828]'}`}>{health.failed_events}</div></div>
+            <div className="rounded-xl border border-[#EAECF0] p-3"><div className="text-xs text-[#475467]">Draft settlements</div><div className="mt-1 text-lg font-semibold text-[#101828]">{health.draft_settlements}</div></div>
+            <div className="rounded-xl border border-[#EAECF0] p-3"><div className="text-xs text-[#475467]">Live financial gates</div><div className="mt-1 text-lg font-semibold text-emerald-700">{health.live_gates_enabled} / {health.live_gates_total} enabled</div></div>
+          </div>
+          <div className="grid gap-2 text-sm sm:grid-cols-3">
+            <div className="flex items-center justify-between rounded-lg bg-[#F9FAFB] px-3 py-2"><span className="text-[#475467]">Required accounts</span><span className={health.required_accounts_ready ? 'font-medium text-emerald-700' : 'font-medium text-rose-700'}>{health.required_accounts_ready ? 'Present' : `Missing (${health.missing_accounts?.length ?? 0})`}</span></div>
+            <div className="flex items-center justify-between rounded-lg bg-[#F9FAFB] px-3 py-2"><span className="text-[#475467]">Pending events</span><span className="font-medium text-[#101828]">{health.pending_events}</span></div>
+            <div className="flex items-center justify-between rounded-lg bg-[#F9FAFB] px-3 py-2"><span className="text-[#475467]">Trial balance</span><span className={health.trial_balance_balanced ? 'font-medium text-emerald-700' : 'font-medium text-rose-700'}>{health.trial_balance_balanced ? 'Balanced' : 'Mismatch'}</span></div>
+          </div>
+          {health.failed_events > 0 && health.last_failure_order_id && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+              Latest accounting exception: <span className="font-mono">{health.last_failure_order_id}</span> ({health.last_failure_code || 'unknown'})
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 type SectionState<Row> =
   | { kind: 'error'; message: string }
   | { kind: 'ready'; rows: Row[] };
@@ -105,6 +169,7 @@ export function FinanceOverview({ onSelectTab, refundStatus, onRefundStatusChang
         <button type="button" className={buttonClass} onClick={() => setRefresh((value) => value + 1)}>Refresh finance data</button>
       </header>
       <p className="text-sm text-[#475467]">Recent recorded activity by finance workflow. Open an order to review its individual payment attempts, refunds and reconciliation events.</p>
+      <FinancialSystemHealthCard refresh={refresh} />
       <div className="grid gap-4 2xl:grid-cols-2">
         <FinanceSection<Refund>
           title="Refunds" path={`/admin/payments/refunds?status=${refundStatus}&limit=10`}
