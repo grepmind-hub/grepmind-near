@@ -2,6 +2,7 @@
 set -euo pipefail
 
 BACKUP_ROOT="${BACKUP_ROOT:-/opt/abashyaka/backups}"
+STATUS_DIR="${STATUS_DIR:-/opt/abashyaka/backup-status}"
 RETENTION_DAYS="${RETENTION_DAYS:-7}"
 LOCK_FILE="${LOCK_FILE:-/tmp/abashyaka-backup.lock}"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -35,6 +36,15 @@ EOF
 chmod 600 "${TMP_DEST}"/*
 
 mv "${TMP_DEST}" "${DEST}"
+
+TOTAL_BYTES="$(du -sb "${DEST}" | awk '{print $1}')"
+mkdir -p "${STATUS_DIR}"
+chmod 755 "${STATUS_DIR}"
+cat > "${STATUS_DIR}/.status.json.tmp" <<EOF
+{"last_successful_backup":"${TS}","last_attempted_backup":"${TS}","backup_size_bytes":${TOTAL_BYTES},"postgres_status":"ok","minio_status":"ok","checksum_status":"SHA-256 verified","encryption_status":"AES-256-CBC supported","failure_category":"","offsite_status":"Pending destination approval"}
+EOF
+chmod 644 "${STATUS_DIR}/.status.json.tmp"
+mv "${STATUS_DIR}/.status.json.tmp" "${STATUS_DIR}/status.json"
 
 # Prune backups older than RETENTION_DAYS while always keeping at least 1 known-good backup.
 COUNT="$(find "${BACKUP_ROOT}" -mindepth 1 -maxdepth 1 -type d ! -name '.*' | wc -l)"
