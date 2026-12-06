@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
 import 'package:image_picker/image_picker.dart';
@@ -515,6 +514,10 @@ class _MerchantRegistrationScreenState
         final errorData = responseData['error'];
         if (errorData is Map && errorData['message'] is String) {
           apiMessage = errorData['message'] as String;
+          if (errorData['claim_id'] case final String claimID) {
+            apiMessage = '$apiMessage Reference $claimID.';
+            _loadMyClaimRequests();
+          }
         }
       }
       ScaffoldMessenger.of(context).showSnackBar(
@@ -548,7 +551,8 @@ class _MerchantRegistrationScreenState
     super.dispose();
   }
 
-  Future<void> _submitRegistration() async {
+  Future<void> _submitRegistration({String? resubmit}) async {
+    if (_isSubmitting) return;
     if (!_resolveBusinessCoordinates() ||
         _selectedCategorySlug == null ||
         _businessNameController.text.trim().length < 2 ||
@@ -571,19 +575,20 @@ class _MerchantRegistrationScreenState
       return;
     }
     setState(() => _isSubmitting = true);
+    String? retryApplication;
     try {
       final phone = _phoneController.text.trim().isEmpty
           ? ref.read(authProvider).user!.phoneE164
           : _phoneController.text.trim();
-      final contactPhone = phone.startsWith('+91') ? phone : '+91$phone';
       final response = await apiClient.post(
         '/merchant/businesses',
         data: {
           'name': _businessNameController.text.trim(),
           'description': _taglineController.text.trim(),
           'category_slug': _selectedCategorySlug,
-          'phone_e164': contactPhone,
-          'whatsapp_e164': contactPhone,
+          'phone_e164': phone,
+          'whatsapp_e164': phone,
+          'resubmit_business_id': ?resubmit,
           'address_text': _addressController.text.trim(),
           'locality': _localityController.text.trim(),
           'city': _cityController.text.trim(),
@@ -593,8 +598,9 @@ class _MerchantRegistrationScreenState
           'onboarding_source': _onboardingSource,
           if (_onboardingSource == 'field_executive' &&
               _fieldExecutiveCodeController.text.trim().isNotEmpty)
-            'field_executive_code':
-                _fieldExecutiveCodeController.text.trim().toUpperCase(),
+            'field_executive_code': _fieldExecutiveCodeController.text
+                .trim()
+                .toUpperCase(),
           if (_coverPhotoUrl != null) 'cover_photo_url': _coverPhotoUrl,
           'application': {
             'owner_name': _ownerNameController.text.trim(),
@@ -638,15 +644,73 @@ class _MerchantRegistrationScreenState
       setState(() => _isSuccess = true);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Could not submit your business listing. ${_registrationError(error)}',
+      final payload = error is DioException ? error.response?.data : null;
+      final previous = payload is Map ? payload['error'] : null;
+      if (previous is Map &&
+          previous['code'] == 'BUSINESS_REGISTRATION_EXISTS') {
+        final status = previous['status'];
+        final id = previous['business_id'] as String?;
+        if (status == 'approved') {
+          await ref.read(authProvider.notifier).setActiveRole('merchant');
+          if (mounted) {
+            await Navigator.of(context).pushReplacement(
+              MaterialPageRoute(
+                builder: (_) => const MerchantWorkspaceScreen(),
+              ),
+            );
+          }
+        } else {
+          final rejected = status == 'rejected';
+          final reason = previous['rejection_reason'] as String?;
+          final resubmitAllowed =
+              rejected && previous['can_resubmit'] == true && id != null;
+          final retry = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: Text(
+                rejected
+                    ? 'Application rejected'
+                    : 'Application already submitted',
+              ),
+              content: Text(
+                [
+                  if (id != null) 'Reference $id',
+                  if (!rejected)
+                    'Status: ${status == 'pending' ? 'Pending review' : status.toString().replaceAll('_', ' ')}',
+                  if (!rejected)
+                    'Verification: ${previous['verification_status'] ?? 'Pending'}',
+                  if (rejected && reason != null && reason.isNotEmpty) reason,
+                ].join('\n'),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Close'),
+                ),
+                if (resubmitAllowed)
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Resubmit'),
+                  ),
+              ],
+            ),
+          );
+          if (retry == true) retryApplication = id;
+        }
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Could not submit your business listing. ${_registrationError(error)}',
+            ),
           ),
-        ),
-      );
+        );
+      }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
+    }
+    if (mounted && retryApplication != null) {
+      await _submitRegistration(resubmit: retryApplication);
     }
   }
 
@@ -1018,7 +1082,10 @@ class _MerchantRegistrationScreenState
         const SizedBox(height: 4),
         Text(
           'Choose the model that best describes how you conduct business.',
-          style: TextStyle(fontSize: 13, color: context.abashyaka.textSecondary),
+          style: TextStyle(
+            fontSize: 13,
+            color: context.abashyaka.textSecondary,
+          ),
         ),
         const SizedBox(height: 16),
 
@@ -1067,7 +1134,10 @@ class _MerchantRegistrationScreenState
         const SizedBox(height: 4),
         Text(
           'Choose the closest match. This helps customers find your listing.',
-          style: TextStyle(fontSize: 13, color: context.abashyaka.textSecondary),
+          style: TextStyle(
+            fontSize: 13,
+            color: context.abashyaka.textSecondary,
+          ),
         ),
         const SizedBox(height: 12),
         if (categoryState.isLoading && categories.isEmpty)
@@ -1160,7 +1230,9 @@ class _MerchantRegistrationScreenState
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
-                              color: isSelected ? color : context.abashyaka.textPrimary,
+                              color: isSelected
+                                  ? color
+                                  : context.abashyaka.textPrimary,
                             ),
                           ),
                         ),
@@ -1205,7 +1277,10 @@ class _MerchantRegistrationScreenState
           const SizedBox(height: 4),
           Text(
             'Official details displayed to customers and verified on receipts.',
-            style: TextStyle(fontSize: 13, color: context.abashyaka.textSecondary),
+            style: TextStyle(
+              fontSize: 13,
+              color: context.abashyaka.textSecondary,
+            ),
           ),
           const SizedBox(height: 16),
 
@@ -1415,13 +1490,14 @@ class _MerchantRegistrationScreenState
                   const SizedBox(height: 10),
                   if (_fieldExecutives.isNotEmpty) ...[
                     DropdownButtonFormField<String>(
-                      initialValue: _fieldExecutives.any(
-                        (e) =>
-                            e['executive_code']?.toString() ==
-                            _fieldExecutiveCodeController.text
-                                .trim()
-                                .toUpperCase(),
-                      )
+                      initialValue:
+                          _fieldExecutives.any(
+                            (e) =>
+                                e['executive_code']?.toString() ==
+                                _fieldExecutiveCodeController.text
+                                    .trim()
+                                    .toUpperCase(),
+                          )
                           ? _fieldExecutiveCodeController.text
                                 .trim()
                                 .toUpperCase()
@@ -1507,7 +1583,10 @@ class _MerchantRegistrationScreenState
         const SizedBox(height: 4),
         Text(
           'Accurate location ensures nearby customers can find and visit your shop.',
-          style: TextStyle(fontSize: 13, color: context.abashyaka.textSecondary),
+          style: TextStyle(
+            fontSize: 13,
+            color: context.abashyaka.textSecondary,
+          ),
         ),
         const SizedBox(height: 16),
 
@@ -1780,8 +1859,8 @@ class _MerchantRegistrationScreenState
                           ),
                           child: Row(
                             children: [
-                              Icon(Icons.edit, size: 12, color: Colors.white),
-                              SizedBox(width: 4),
+                              const Icon(Icons.edit, size: 12, color: Colors.white),
+                              const SizedBox(width: 4),
                               Text(
                                 'Change',
                                 style: TextStyle(
@@ -1853,7 +1932,10 @@ class _MerchantRegistrationScreenState
         const SizedBox(height: 4),
         Text(
           'Set how you service orders and define your service reach.',
-          style: TextStyle(fontSize: 13, color: context.abashyaka.textSecondary),
+          style: TextStyle(
+            fontSize: 13,
+            color: context.abashyaka.textSecondary,
+          ),
         ),
         const SizedBox(height: 16),
 
@@ -1908,7 +1990,10 @@ class _MerchantRegistrationScreenState
               const SizedBox(height: 4),
               Text(
                 'Customers within this perimeter will see your listing under "Nearby".',
-                style: TextStyle(fontSize: 12, color: context.abashyaka.textSecondary),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: context.abashyaka.textSecondary,
+                ),
               ),
               Slider(
                 value: _serviceRadiusKm,
@@ -1979,12 +2064,12 @@ class _MerchantRegistrationScreenState
             children: [
               Row(
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.fact_check_outlined,
                     size: 18,
                     color: AppTheme.primary,
                   ),
-                  SizedBox(width: 8),
+                  const SizedBox(width: 8),
                   Text(
                     'Application Summary',
                     style: TextStyle(
@@ -2022,7 +2107,10 @@ class _MerchantRegistrationScreenState
         children: [
           Text(
             label,
-            style: TextStyle(fontSize: 12, color: context.abashyaka.textSecondary),
+            style: TextStyle(
+              fontSize: 12,
+              color: context.abashyaka.textSecondary,
+            ),
           ),
           Expanded(
             child: Text(
@@ -2063,7 +2151,9 @@ class _MerchantRegistrationScreenState
               Icon(
                 icon,
                 size: 18,
-                color: isSelected ? Colors.white : context.abashyaka.textSecondary,
+                color: isSelected
+                    ? Colors.white
+                    : context.abashyaka.textSecondary,
               ),
               const SizedBox(height: 4),
               Text(
@@ -2071,7 +2161,9 @@ class _MerchantRegistrationScreenState
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color: isSelected ? Colors.white : context.abashyaka.textPrimary,
+                  color: isSelected
+                      ? Colors.white
+                      : context.abashyaka.textPrimary,
                 ),
                 textAlign: TextAlign.center,
                 maxLines: 1,
@@ -2117,7 +2209,9 @@ class _MerchantRegistrationScreenState
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
-                      color: isSelected ? AppTheme.primary : context.abashyaka.textPrimary,
+                      color: isSelected
+                          ? AppTheme.primary
+                          : context.abashyaka.textPrimary,
                     ),
                   ),
                   Text(
@@ -2382,7 +2476,7 @@ class _MerchantRegistrationScreenState
         else if (_searchClaimController.text.trim().length < 2)
           Center(
             child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 34),
+              padding: const EdgeInsets.symmetric(vertical: 34),
               child: Text(
                 'Enter at least 2 characters to search approved listings.',
                 textAlign: TextAlign.center,
@@ -2456,7 +2550,10 @@ class _MerchantRegistrationScreenState
             '${item['category']} • ${item['locality']}',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: context.abashyaka.textSecondary, fontSize: 13),
+            style: TextStyle(
+              color: context.abashyaka.textSecondary,
+              fontSize: 13,
+            ),
           ),
           const SizedBox(height: 6),
           Text(
@@ -2659,7 +2756,10 @@ class _MerchantRegistrationScreenState
         const SizedBox(width: 10),
         Text(
           label,
-          style: TextStyle(fontSize: 13, color: context.abashyaka.textSecondary),
+          style: TextStyle(
+            fontSize: 13,
+            color: context.abashyaka.textSecondary,
+          ),
         ),
         const Spacer(),
         Expanded(

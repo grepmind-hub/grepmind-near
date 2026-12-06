@@ -188,18 +188,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Screen 8 Header & Metrics
-        expect(find.text("Today's Summary"), findsOneWidget);
-        expect(find.text('Store Open'), findsOneWidget);
-        expect(find.text('Orders'), findsWidgets);
-        expect(find.text('Sales'), findsOneWidget);
-        expect(find.text('Bookings'), findsOneWidget);
-        expect(find.text('Fulfillment'), findsOneWidget);
-        expect(find.text('98%'), findsOneWidget);
-
         // Quick Actions
         expect(find.text('View Requests'), findsOneWidget);
-        expect(find.text('+ Add Item'), findsOneWidget);
+        expect(find.text('Manage Catalog'), findsOneWidget);
         expect(find.text('Hours & Coverage'), findsOneWidget);
         expect(find.text('Earnings & Payouts'), findsOneWidget);
       },

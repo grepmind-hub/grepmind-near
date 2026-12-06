@@ -294,6 +294,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Estimated GST  ₹86.40'), findsOneWidget);
       expect(find.text('Total incl. GST  ₹566.40'), findsOneWidget);
+      await tester.tap(ratePicker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('12%').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Estimated GST  ₹57.60'), findsOneWidget);
+      expect(find.text('Total incl. GST  ₹537.60'), findsOneWidget);
 
       await tester.ensureVisible(find.text('Create Product'));
       await tester.tap(find.text('Create Product'));
@@ -302,7 +308,7 @@ void main() {
       expect(savedProduct?['unit_label'], 'Box');
       expect(savedProduct?['mrp'], 600);
       expect(savedProduct?['price'], 480);
-      expect(savedProduct?['gst_rate_bps'], 1800);
+      expect(savedProduct?['gst_rate_bps'], 1200);
     },
   );
 }

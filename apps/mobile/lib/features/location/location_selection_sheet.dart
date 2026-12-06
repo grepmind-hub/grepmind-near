@@ -381,7 +381,7 @@ class _LocationSelectionSheetState
       height: MediaQuery.of(context).size.height * 0.78,
       decoration: BoxDecoration(
         color: context.abashyaka.card,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -559,7 +559,7 @@ class _LocationSelectionSheetState
                             color: context.abashyaka.textPrimary,
                           ),
                         ),
-                        SizedBox(height: 1),
+                        const SizedBox(height: 1),
                         Text(
                           'High-accuracy GPS location detection',
                           style: TextStyle(
@@ -860,7 +860,7 @@ class _LocationSelectionSheetState
                             size: 14,
                             color: context.abashyaka.warning,
                           ),
-                          SizedBox(width: 4),
+                          const SizedBox(width: 4),
                           Text(
                             'Coverage Boundary',
                             style: TextStyle(

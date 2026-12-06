@@ -652,7 +652,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         color: context.abashyaka.textSecondary,
                       ),
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: 2),
                   ],
                 ),
               ),
@@ -1262,7 +1262,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   color: context.abashyaka.textPrimary,
                                 ),
                               ),
-                              SizedBox(height: 2),
+                              const SizedBox(height: 2),
                               Text(
                                 'Update your personal information',
                                 style: TextStyle(

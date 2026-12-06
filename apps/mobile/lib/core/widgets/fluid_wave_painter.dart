@@ -186,8 +186,7 @@ class FluidWavePainter extends CustomPainter {
 
     // Subtle radial light at center
     final lightPaint = Paint()
-      ..shader = RadialGradient(
-        center: Alignment.center,
+      ..shader = const RadialGradient(
         radius: 0.8,
         colors: [AbashyakaColors.pureWhite, AbashyakaColors.pearlWhite],
       ).createShader(bgRect);

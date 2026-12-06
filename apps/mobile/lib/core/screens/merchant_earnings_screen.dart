@@ -6,6 +6,7 @@ import 'package:grepmind_mobile/core/models/merchant_finance.dart';
 import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/providers/merchant_finance_provider.dart';
 import 'package:grepmind_mobile/core/screens/merchant_billing_documents_screen.dart';
+import 'package:grepmind_mobile/core/screens/merchant_statements_screen.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
 import 'package:grepmind_mobile/core/widgets/abashyaka_wave_header.dart';
 import 'package:grepmind_mobile/core/widgets/fluid_wave_painter.dart';
@@ -76,26 +77,56 @@ class _MerchantEarningsScreenState
       backgroundColor: palette.canvas,
       floatingActionButton: _businessId == null
           ? null
-          : FloatingActionButton.extended(
-              backgroundColor: const Color(0xFF00545B),
-              foregroundColor: Colors.white,
-              icon: const Icon(Icons.receipt_long_outlined),
-              label: const Text('Invoices & Billing'),
-              onPressed: () {
-                final bName = ref
-                        .read(merchantProfileProvider(''))
-                        .profile?['name']
-                        ?.toString() ??
-                    'Merchant Store';
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => MerchantBillingDocumentsScreen(
-                      businessId: _businessId!,
-                      businessName: bName,
-                    ),
-                  ),
-                );
-              },
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                FloatingActionButton.extended(
+                  heroTag: 'merchant_statements_fab',
+                  backgroundColor: Colors.white,
+                  foregroundColor: const Color(0xFF00545B),
+                  icon: const Icon(Icons.summarize_outlined),
+                  label: const Text('Statements'),
+                  onPressed: () {
+                    final bName = ref
+                            .read(merchantProfileProvider(''))
+                            .profile?['name']
+                            ?.toString() ??
+                        'Merchant Store';
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => MerchantStatementsScreen(
+                          businessId: _businessId!,
+                          businessName: bName,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 10),
+                FloatingActionButton.extended(
+                  heroTag: 'merchant_billing_fab',
+                  backgroundColor: const Color(0xFF00545B),
+                  foregroundColor: Colors.white,
+                  icon: const Icon(Icons.receipt_long_outlined),
+                  label: const Text('Invoices & Billing'),
+                  onPressed: () {
+                    final bName = ref
+                            .read(merchantProfileProvider(''))
+                            .profile?['name']
+                            ?.toString() ??
+                        'Merchant Store';
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => MerchantBillingDocumentsScreen(
+                          businessId: _businessId!,
+                          businessName: bName,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
             ),
       body: Column(
         children: [
@@ -304,7 +335,7 @@ class _MerchantFinanceBodyState extends ConsumerState<_MerchantFinanceBody> {
         ),
         if (!overview.realPayoutsEnabled)
           Padding(
-            padding: EdgeInsets.only(top: 10),
+            padding: const EdgeInsets.only(top: 10),
             child: Text(
               'No amount is available for withdrawal. Real payouts are disabled.',
               style: TextStyle(fontSize: 12, color: context.abashyaka.textSecondary),
@@ -751,7 +782,7 @@ class _MerchantBeneficiarySectionState
                     color: context.abashyaka.textPrimary,
                   ),
                 ),
-                SizedBox(height: 2),
+                const SizedBox(height: 2),
                 Text(
                   'Register your bank details for verified settlements.',
                   style: TextStyle(fontSize: 12, color: context.abashyaka.textSecondary),

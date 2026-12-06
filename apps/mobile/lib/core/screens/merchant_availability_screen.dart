@@ -133,7 +133,7 @@ class _MerchantAvailabilityScreenState
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
             decoration: BoxDecoration(
               color: context.abashyaka.card,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -277,7 +277,7 @@ class _MerchantAvailabilityScreenState
                                 );
                               }
                             });
-                            if (succeeded && mounted) {
+                            if (succeeded && sheetContext.mounted) {
                               Navigator.of(sheetContext).pop(true);
                             }
                           },
@@ -326,7 +326,7 @@ class _MerchantAvailabilityScreenState
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
             decoration: BoxDecoration(
               color: context.abashyaka.card,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -427,7 +427,7 @@ class _MerchantAvailabilityScreenState
                                 },
                               );
                             });
-                            if (succeeded && mounted) {
+                            if (succeeded && sheetContext.mounted) {
                               Navigator.of(sheetContext).pop();
                             }
                           },

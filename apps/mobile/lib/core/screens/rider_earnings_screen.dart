@@ -353,12 +353,12 @@ class _RiderEarningsScreenState extends State<RiderEarningsScreen> {
                       size: 34,
                       color: context.abashyaka.textSecondary,
                     ),
-                    SizedBox(height: 8),
-                    Text(
+                    const SizedBox(height: 8),
+                    const Text(
                       'No ledger activity for this period',
                       style: TextStyle(fontWeight: FontWeight.w700),
                     ),
-                    SizedBox(height: 4),
+                    const SizedBox(height: 4),
                     Text(
                       'Eligible completed deliveries will appear here when compensation policy is approved.',
                       textAlign: TextAlign.center,
@@ -926,7 +926,7 @@ class _RiderBeneficiarySectionState extends State<_RiderBeneficiarySection> {
                     color: context.abashyaka.textPrimary,
                   ),
                 ),
-                SizedBox(height: 2),
+                const SizedBox(height: 2),
                 Text(
                   'Register your bank details for verified payouts.',
                   style: TextStyle(fontSize: 12, color: context.abashyaka.textSecondary),

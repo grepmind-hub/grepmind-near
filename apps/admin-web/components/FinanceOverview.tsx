@@ -14,7 +14,13 @@ type Remittance = FinanceRow & { submission_reference: string; rider_name: strin
 type Settlement = FinanceRow & { merchant_name: string; simulated_net_minor: number; status: string; funding_mode?: string; simulated_at?: string | null };
 
 type SystemHealth = {
+  api_status: string;
+  postgres_status: string;
+  minio_status: string;
   accounting_worker_status: string;
+  cpu_load_1m: string;
+  memory_used_percent: number;
+  disk_used_percent: number;
   pending_events: number;
   failed_events: number;
   draft_settlements: number;
@@ -25,6 +31,15 @@ type SystemHealth = {
   trial_balance_balanced: boolean;
   last_failure_order_id?: string;
   last_failure_code?: string;
+  last_backup_at: string;
+  next_scheduled_backup: string;
+  backup_size_bytes: number;
+  backup_integrity: string;
+  backup_encryption_status: string;
+  wal_archive_status: string;
+  offsite_backup_status: string;
+  backup_stale: boolean;
+  alerts: string[];
 };
 
 function FinancialSystemHealthCard({ refresh }: { refresh: number }) {
@@ -62,10 +77,20 @@ function FinancialSystemHealthCard({ refresh }: { refresh: number }) {
             <div className="rounded-xl border border-[#EAECF0] p-3"><div className="text-xs text-[#475467]">Live financial gates</div><div className="mt-1 text-lg font-semibold text-emerald-700">{health.live_gates_enabled} / {health.live_gates_total} enabled</div></div>
           </div>
           <div className="grid gap-2 text-sm sm:grid-cols-3">
+            <div className="flex items-center justify-between rounded-lg bg-[#F9FAFB] px-3 py-2"><span className="text-[#475467]">API / Postgres / MinIO</span><span className="font-medium text-[#101828]">{health.api_status} / {health.postgres_status} / {health.minio_status}</span></div>
+            <div className="flex items-center justify-between rounded-lg bg-[#F9FAFB] px-3 py-2"><span className="text-[#475467]">CPU (1m) / Mem / Disk</span><span className="font-medium text-[#101828]">{health.cpu_load_1m} / {health.memory_used_percent}% / {health.disk_used_percent}%</span></div>
+            <div className="flex items-center justify-between rounded-lg bg-[#F9FAFB] px-3 py-2"><span className="text-[#475467]">Last / Next backup</span><span className="font-medium text-[#101828]">{health.last_backup_at} / {health.next_scheduled_backup}</span></div>
+            <div className="flex items-center justify-between rounded-lg bg-[#F9FAFB] px-3 py-2"><span className="text-[#475467]">Backup size / integrity</span><span className="font-medium text-[#101828]">{(health.backup_size_bytes / (1024 * 1024)).toFixed(1)} MB / {health.backup_integrity}</span></div>
+            <div className="flex items-center justify-between rounded-lg bg-[#F9FAFB] px-3 py-2"><span className="text-[#475467]">Encryption / WAL / Offsite</span><span className="font-medium text-[#101828]">{health.backup_encryption_status} / {health.wal_archive_status} / {health.offsite_backup_status}</span></div>
             <div className="flex items-center justify-between rounded-lg bg-[#F9FAFB] px-3 py-2"><span className="text-[#475467]">Required accounts</span><span className={health.required_accounts_ready ? 'font-medium text-emerald-700' : 'font-medium text-rose-700'}>{health.required_accounts_ready ? 'Present' : `Missing (${health.missing_accounts?.length ?? 0})`}</span></div>
             <div className="flex items-center justify-between rounded-lg bg-[#F9FAFB] px-3 py-2"><span className="text-[#475467]">Pending events</span><span className="font-medium text-[#101828]">{health.pending_events}</span></div>
             <div className="flex items-center justify-between rounded-lg bg-[#F9FAFB] px-3 py-2"><span className="text-[#475467]">Trial balance</span><span className={health.trial_balance_balanced ? 'font-medium text-emerald-700' : 'font-medium text-rose-700'}>{health.trial_balance_balanced ? 'Balanced' : 'Mismatch'}</span></div>
           </div>
+          {health.alerts && health.alerts.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              Alerts: {health.alerts.join(' · ')}
+            </div>
+          )}
           {health.failed_events > 0 && health.last_failure_order_id && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
               Latest accounting exception: <span className="font-mono">{health.last_failure_order_id}</span> ({health.last_failure_code || 'unknown'})

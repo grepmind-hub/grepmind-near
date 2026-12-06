@@ -12,12 +12,15 @@ class AboutAbashyakaLink extends StatelessWidget {
   const AboutAbashyakaLink({super.key});
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    leading: const Icon(Icons.info_outline),
-    title: const Text('About Abashyaka'),
-    trailing: const Icon(Icons.chevron_right),
-    onTap: () => Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const AboutAbashyakaScreen()),
+  Widget build(BuildContext context) => Material(
+    type: MaterialType.transparency,
+    child: ListTile(
+      leading: const Icon(Icons.info_outline),
+      title: const Text('About Abashyaka'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const AboutAbashyakaScreen()),
+      ),
     ),
   );
 }
@@ -26,7 +29,8 @@ class AboutAbashyakaScreen extends ConsumerStatefulWidget {
   const AboutAbashyakaScreen({super.key});
 
   @override
-  ConsumerState<AboutAbashyakaScreen> createState() => _AboutAbashyakaScreenState();
+  ConsumerState<AboutAbashyakaScreen> createState() =>
+      _AboutAbashyakaScreenState();
 }
 
 class _AboutAbashyakaScreenState extends ConsumerState<AboutAbashyakaScreen>
@@ -52,7 +56,8 @@ class _AboutAbashyakaScreenState extends ConsumerState<AboutAbashyakaScreen>
 
   Future<void> _refresh() async {
     try {
-      await ref.refresh(businessProfileProvider.future);
+      ref.invalidate(businessProfileProvider);
+      await ref.read(businessProfileProvider.future);
     } catch (_) {
       // The provider exposes the failure to the retry view.
     }
@@ -90,7 +95,8 @@ class _AboutAbashyakaScreenState extends ConsumerState<AboutAbashyakaScreen>
               padding: const EdgeInsets.all(AbashyakaSpacing.screenHorizontal),
               child: profile.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
-                error: (_, _) => _notice('Could not load the business profile.'),
+                error: (_, _) =>
+                    _notice('Could not load the business profile.'),
                 data: (value) => value == null
                     ? _notice('An approved business profile is unavailable.')
                     : _profileDetails(value),
@@ -118,7 +124,9 @@ class _AboutAbashyakaScreenState extends ConsumerState<AboutAbashyakaScreen>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (profile.synthetic)
-            const Text('TEST DATA · Synthetic business profile and registrations'),
+            const Text(
+              'TEST DATA · Synthetic business profile and registrations',
+            ),
           if (details['brand_name'] case final String brand)
             Text(brand, style: Theme.of(context).textTheme.headlineSmall),
           _value('Trading name', profile.tradeName),
@@ -127,7 +135,10 @@ class _AboutAbashyakaScreenState extends ConsumerState<AboutAbashyakaScreen>
           if (details['corporate_address'] case final String address)
             _value('Corporate office', address),
           for (final item in profile.registrations)
-            _value(PublicBusinessProfile.registrationLabels[item.type]!, item.number),
+            _value(
+              PublicBusinessProfile.registrationLabels[item.type]!,
+              item.number,
+            ),
           for (final entry in const {
             'website': 'Website',
             'support_phone': 'Customer support phone',
@@ -146,10 +157,13 @@ class _AboutAbashyakaScreenState extends ConsumerState<AboutAbashyakaScreen>
     );
   }
 
-  Widget _value(String label, String value) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    title: Text(label),
-    subtitle: SelectableText(value),
+  Widget _value(String label, String value) => Material(
+    type: MaterialType.transparency,
+    child: ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(label),
+      subtitle: SelectableText(value),
+    ),
   );
 
   Widget _link(String key, String label, String value, bool synthetic) {
@@ -164,18 +178,25 @@ class _AboutAbashyakaScreenState extends ConsumerState<AboutAbashyakaScreen>
           : null;
     } else {
       final candidate = Uri.tryParse(value);
-      uri = candidate != null && candidate.scheme == 'https' &&
-          candidate.host.isNotEmpty && candidate.userInfo.isEmpty
-          ? candidate : null;
+      uri =
+          candidate != null &&
+              candidate.scheme == 'https' &&
+              candidate.host.isNotEmpty &&
+              candidate.userInfo.isEmpty
+          ? candidate
+          : null;
     }
-    if (uri == null || synthetic) return _value(label, value);
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(label),
-      subtitle: Text(value),
-      trailing: const Icon(Icons.open_in_new),
-      onTap: () => _open(uri),
+    final target = uri;
+    if (target == null || synthetic) return _value(label, value);
+    return Material(
+      type: MaterialType.transparency,
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(label),
+        subtitle: Text(value),
+        trailing: const Icon(Icons.open_in_new),
+        onTap: () => _open(target),
+      ),
     );
   }
 }
-

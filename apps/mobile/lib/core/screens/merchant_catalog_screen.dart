@@ -16,6 +16,22 @@ import 'package:grepmind_mobile/core/widgets/premium_card.dart';
 import 'package:grepmind_mobile/core/utils/category_sample_image.dart';
 import 'package:grepmind_mobile/core/utils/catalog_pricing.dart';
 
+const _offlineGstRates = [0, 500, 1200, 1800, 4000];
+final _gstOptionsProvider = FutureProvider.autoDispose<List<int>>((ref) async {
+  try {
+    final response = await apiClient.get<Map<String, dynamic>>(
+      '/platform/gst-rate-options',
+    );
+    final data = response.data?['data'];
+    if (data is List && data.isNotEmpty && data.every((rate) => rate is int)) {
+      return data.cast<int>();
+    }
+  } catch (_) {
+    // The rate entry remains usable with older APIs and offline.
+  }
+  return _offlineGstRates;
+});
+
 /// Screen 21: Merchant Catalog Management
 /// Allows merchants and service professionals to manage their product inventory
 /// and service offerings with stock status, pricing, search, and modals.
@@ -58,6 +74,7 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(_gstOptionsProvider);
     final palette = context.abashyaka;
     final catalogState = ref.watch(merchantCatalogProvider);
     ref.watch(merchantProfileProvider(''));
@@ -532,7 +549,7 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
                                 });
                           },
                           child: Padding(
-                            padding: EdgeInsets.symmetric(
+                            padding: const EdgeInsets.symmetric(
                               horizontal: 10,
                               vertical: 8,
                             ),
@@ -1077,7 +1094,8 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
   void _showProductModal(BuildContext context, Product? product) {
     final isEditing = product != null;
     const customUnit = '__custom_unit__';
-    const gstPresets = [0, 500, 1800, 4000];
+    final gstPresets =
+        ref.read(_gstOptionsProvider).valueOrNull ?? _offlineGstRates;
     final profile = ref.read(merchantProfileProvider('')).profile;
     final category = profile?['category_slug'] as String?;
     final units = catalogUnits(category);
@@ -1217,7 +1235,7 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
                         ),
                       ),
                       Padding(
-                        padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                         child: Text(
                           'Select one of our curated high-quality photos for your product category.',
                           style: TextStyle(
@@ -1656,7 +1674,7 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
                     },
                   ),
                   Padding(
-                    padding: EdgeInsets.only(top: 6),
+                    padding: const EdgeInsets.only(top: 6),
                     child: Text(
                       'Use not tracked for made-to-order items. Finite stock is reduced after an order is created.',
                       style: TextStyle(

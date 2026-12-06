@@ -414,7 +414,6 @@ class LocationNotifier extends StateNotifier<AppLocation> {
           localityId: '02200000-0000-4000-8000-000000000201',
           latitude: 20.6120,
           longitude: 86.0465,
-          isSupported: true,
         ),
       );
   Future<void>? _defaultLocationLoad;
@@ -538,7 +537,7 @@ class BusinessesNotifier extends StateNotifier<BusinessesState> {
           'radius_m': radiusM ?? 5000,
           'city': city,
           'locality': ?locality,
-          if (locality != null && categorySlug != null) 'category_slug': categorySlug,
+          if (categorySlug != null) 'category_slug': categorySlug,
           'open_now': openNow,
           'available_now': availableNow,
           'sort': sort,

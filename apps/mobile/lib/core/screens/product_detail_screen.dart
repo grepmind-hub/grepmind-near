@@ -349,7 +349,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                             size: 18,
                             color: context.abashyaka.accent,
                           ),
-                          SizedBox(width: 8),
+                          const SizedBox(width: 8),
                           Flexible(
                             child: Text(
                               'Call Store',
@@ -457,7 +457,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           size: 72,
           color: context.abashyaka.textMuted,
         ),
-        SizedBox(height: 8),
+        const SizedBox(height: 8),
         Text(
           'Cordless Drill Machine 18V',
           style: TextStyle(

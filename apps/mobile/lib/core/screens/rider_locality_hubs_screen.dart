@@ -368,12 +368,12 @@ class _RiderLocalityHubsScreenState extends State<RiderLocalityHubsScreen>
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(
+                                    const Icon(
                                       Icons.radar_rounded,
                                       size: 14,
                                       color: AppTheme.emerald,
                                     ),
-                                    SizedBox(width: 4),
+                                    const SizedBox(width: 4),
                                     Text(
                                       'Hub Distribution Radar',
                                       style: TextStyle(
@@ -538,10 +538,10 @@ class _RiderLocalityHubsScreenState extends State<RiderLocalityHubsScreen>
                               ),
                               onPressed: _saving ? null : _savePreferences,
                               icon: _saving
-                                  ? SizedBox(
+                                  ? const SizedBox(
                                       width: 16,
                                       height: 16,
-                                      child: const CircularProgressIndicator(
+                                      child: CircularProgressIndicator(
                                         strokeWidth: 2,
                                         color: Colors.white,
                                       ),

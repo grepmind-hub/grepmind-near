@@ -44,8 +44,9 @@ class FcmOtpPayload {
   }
 
   static DateTime _parseTime(dynamic value) {
-    if (value == null)
+    if (value == null) {
       return DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    }
     if (value is DateTime) return value;
     try {
       return DateTime.parse(value.toString());
@@ -440,8 +441,8 @@ class NotificationManager {
       await _api.post(
         '/devices/revoke',
         data: {
-          if (installationId != null) 'installation_id': installationId,
-          if (fcmToken != null) 'fcm_token': fcmToken,
+          'installation_id': ?installationId,
+          'fcm_token': ?fcmToken,
         },
         options: Options(headers: {'Authorization': 'Bearer $accessToken'}),
       );

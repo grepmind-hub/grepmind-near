@@ -15,7 +15,6 @@ import 'package:grepmind_mobile/core/screens/checkout_review_screen.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
 import 'package:grepmind_mobile/core/utils/contact_actions.dart';
 import 'package:grepmind_mobile/core/widgets/fluid_wave_background.dart';
-import 'package:grepmind_mobile/core/widgets/fluid_wave_painter.dart';
 import 'package:grepmind_mobile/core/widgets/premium_network_image.dart';
 
 part 'business_detail/business_reviews_widgets.dart';
@@ -352,7 +351,7 @@ class _BusinessDetailScreenState extends ConsumerState<BusinessDetailScreen>
                   fit: StackFit.expand,
                   children: [
                     const FluidWaveBackground(
-                      variant: FluidWaveVariant.discovery,
+                      
                     ),
                     if (biz.coverPhotoUrl != null &&
                         biz.coverPhotoUrl!.isNotEmpty)
@@ -390,7 +389,6 @@ class _BusinessDetailScreenState extends ConsumerState<BusinessDetailScreen>
                             color: AbashyakaColors.pureWhite.withValues(
                               alpha: 0.35,
                             ),
-                            width: 1,
                           ),
                         ),
                         child: Row(
@@ -425,7 +423,7 @@ class _BusinessDetailScreenState extends ConsumerState<BusinessDetailScreen>
               child: Container(
                 decoration: BoxDecoration(
                   color: context.abashyaka.card,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
                 ),
                 transform: Matrix4.translationValues(0, -16, 0),
                 padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
@@ -470,7 +468,7 @@ class _BusinessDetailScreenState extends ConsumerState<BusinessDetailScreen>
                                   size: 14,
                                   color: context.abashyaka.accent,
                                 ),
-                                SizedBox(width: 4),
+                                const SizedBox(width: 4),
                                 Text(
                                   'Verified',
                                   style: TextStyle(
@@ -679,7 +677,7 @@ class _BusinessDetailScreenState extends ConsumerState<BusinessDetailScreen>
                                   size: 14,
                                   color: context.abashyaka.accent,
                                 ),
-                                SizedBox(width: 5),
+                                const SizedBox(width: 5),
                                 Text(
                                   'Hotel services and amenities',
                                   style: TextStyle(
@@ -3054,7 +3052,7 @@ class _BusinessDetailScreenState extends ConsumerState<BusinessDetailScreen>
     if (offers.isEmpty) {
       return Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
+          padding: const EdgeInsets.all(24),
           child: Text(
             'No active offers are available from this business.',
             textAlign: TextAlign.center,
@@ -3217,13 +3215,6 @@ class _BusinessDetailScreenState extends ConsumerState<BusinessDetailScreen>
         DateFormat('HH:mm:ss').tryParse(value) ??
         DateFormat('HH:mm').tryParse(value);
     return parsed == null ? value : DateFormat('h:mm a').format(parsed);
-  }
-
-  Widget _heroPlaceholder(Business biz) {
-    return Image.asset(
-      'assets/backgrounds/premium/role_selection_background.webp',
-      fit: BoxFit.cover,
-    );
   }
 
   void _navigateToServiceRequest(Business biz) {

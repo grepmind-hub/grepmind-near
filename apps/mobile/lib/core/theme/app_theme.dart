@@ -137,12 +137,10 @@ class AppTheme {
       scaffoldBackgroundColor: background,
       colorScheme: const ColorScheme.light(
         primary: primary,
-        onPrimary: AbashyakaColors.inverseText,
         primaryContainer: primaryContainer,
         secondary: secondary,
         onSecondary: onSecondary,
         secondaryContainer: secondaryContainer,
-        surface: surface,
         onSurface: onSurface,
         onSurfaceVariant: AbashyakaColors.secondaryText,
         surfaceContainerHighest: surfaceVariant,
@@ -278,7 +276,6 @@ class AppTheme {
         systemOverlayStyle: SystemUiOverlayStyle.dark,
         iconTheme: const IconThemeData(color: mainText),
         titleTextStyle: AbashyakaTypography.pageTitle(
-          color: mainText,
           fontSize: 18,
         ),
       ),

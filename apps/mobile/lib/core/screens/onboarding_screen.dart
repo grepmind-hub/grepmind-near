@@ -440,7 +440,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                               textAlign: TextAlign.center,
                               style:
                                   AbashyakaTypography.brandWordmark(
-                                    color: AbashyakaColors.deepMetallicTeal,
+                                    
                                   ).copyWith(
                                     fontSize: 24,
                                     letterSpacing: -0.3,
@@ -460,7 +460,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                             textAlign: TextAlign.center,
                             style: AbashyakaTypography.displayHeading(
                               fontSize: 25,
-                              color: AbashyakaColors.inkBlack,
                             ).copyWith(fontWeight: FontWeight.w800),
                           ),
                           const SizedBox(height: 6),
@@ -473,7 +472,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                             textAlign: TextAlign.center,
                             style: AbashyakaTypography.supportingText(
                               fontSize: 13.5,
-                              color: AbashyakaColors.secondaryText,
                             ),
                           ),
                           if (_otpSent) ...[
@@ -523,7 +521,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                                     textAlign: TextAlign.center,
                                     style: AbashyakaTypography.supportingText(
                                       fontSize: 12.5,
-                                      color: AbashyakaColors.secondaryText,
                                     ),
                                   ),
                                 ),
@@ -573,7 +570,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                                 'assets/illustrations/otp_verification.webp',
                                 height: 110,
                                 fit: BoxFit.contain,
-                                errorBuilder: (_, __, ___) =>
+                                errorBuilder: (_, _, _) =>
                                     const SizedBox.shrink(),
                               ),
                             ),
@@ -584,7 +581,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                             textAlign: TextAlign.center,
                             style: AbashyakaTypography.supportingText(
                               fontSize: 12,
-                              color: AbashyakaColors.secondaryText,
                             ),
                           ),
                           const SizedBox(height: 3),
@@ -645,7 +641,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
           width: 32,
           height: 32,
           fit: BoxFit.contain,
-          errorBuilder: (_, __, ___) => const Icon(
+          errorBuilder: (_, _, _) => const Icon(
             Icons.security_rounded,
             size: 24,
             color: AbashyakaColors.metallicTeal,
@@ -961,8 +957,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                       focusNode: _otpFocusNode,
                       controller: _otpController,
                       keyboardType: const TextInputType.numberWithOptions(
-                        signed: false,
-                        decimal: false,
+                        
                       ),
                       textInputAction: TextInputAction.done,
                       autofillHints: const [AutofillHints.oneTimeCode],

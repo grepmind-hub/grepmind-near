@@ -659,7 +659,7 @@ class _MerchantPlatformOrdersScreenState
                           ),
                           const SizedBox(height: 6),
                           Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 24),
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
                             child: Text(
                               'New orders will appear after Abashyaka assigns your business to fulfill the complete basket.',
                               textAlign: TextAlign.center,

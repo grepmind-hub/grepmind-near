@@ -53,6 +53,6 @@ abstract final class AbashyakaShadows {
 
   /// Subtle glow for active controls
   static const List<BoxShadow> aquaGlow = [
-    BoxShadow(color: Color(0x4055D6CD), blurRadius: 16, offset: Offset(0, 0)),
+    BoxShadow(color: Color(0x4055D6CD), blurRadius: 16),
   ];
 }

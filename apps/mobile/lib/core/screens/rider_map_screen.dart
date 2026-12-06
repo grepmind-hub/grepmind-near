@@ -122,8 +122,8 @@ class _RiderDeliveryRouteMapScreenState
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.shield_outlined, size: 14, color: Colors.white),
-                    SizedBox(width: 4),
+                    const Icon(Icons.shield_outlined, size: 14, color: Colors.white),
+                    const SizedBox(width: 4),
                     Text(
                       'Route Preview',
                       style: TextStyle(

@@ -18,10 +18,7 @@ class FixtureBusinessDetailNotifier extends BusinessDetailNotifier {
   Future<void> load(String id) async {
     state = BusinessDetailState(
       detail: fixtureBusiness,
-      isLoading: false,
       products: products,
-      services: const [],
-      offers: const [],
     );
   }
 }

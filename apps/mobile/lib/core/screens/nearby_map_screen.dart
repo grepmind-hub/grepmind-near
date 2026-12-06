@@ -12,7 +12,6 @@ import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/screens/business_detail_screen.dart';
 import 'package:grepmind_mobile/core/screens/service_pro_screen.dart';
 import 'package:grepmind_mobile/core/screens/categories_screen.dart';
-import 'package:grepmind_mobile/core/theme/abashyaka_colors.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
 import 'package:grepmind_mobile/core/widgets/abashyaka_logo_mark.dart';
 import 'package:grepmind_mobile/core/network/api_client.dart';
@@ -1345,7 +1344,6 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
     final reviewCount = biz.reviewCount;
     final distanceText = biz.distanceText;
     final categoryName = biz.categoryName ?? biz.categorySlug;
-    final isService = biz.shouldOpenServiceProfile;
     final palette = context.abashyaka;
 
     return Container(

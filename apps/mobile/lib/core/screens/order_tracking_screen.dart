@@ -986,7 +986,7 @@ class _DeliveryTruthCard extends StatelessWidget {
         ),
         if (order.deliveryAddress?.isNotEmpty == true) ...[
           Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
+            padding: const EdgeInsets.symmetric(vertical: 12),
             child: Divider(height: 1, color: context.abashyaka.border),
           ),
           Row(
@@ -1329,14 +1329,14 @@ class _OrderItemsCard extends StatelessWidget {
             ),
           ),
         Padding(
-          padding: EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(vertical: 8),
           child: Divider(height: 1, color: context.abashyaka.border),
         ),
         _MoneyRow(label: 'Items', value: order.itemTotal),
         _MoneyRow(label: 'Delivery', value: order.deliveryFee),
         _MoneyRow(label: 'Tax', value: order.tax),
         Padding(
-          padding: EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(vertical: 8),
           child: Divider(height: 1, color: context.abashyaka.border),
         ),
         _MoneyRow(

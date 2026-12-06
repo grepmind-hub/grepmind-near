@@ -3,7 +3,9 @@ import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+
 import 'about_abashyaka_screen.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:grepmind_mobile/core/network/api_client.dart';
@@ -225,7 +227,8 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
     final shortId = riderIdRaw.length >= 8
         ? riderIdRaw.substring(0, 8).toUpperCase()
         : 'RID-10234';
-    final rawVehicle = (_profile?['vehicle_type']?.toString() ?? '').toLowerCase();
+    final rawVehicle = (_profile?['vehicle_type']?.toString() ?? '')
+        .toLowerCase();
     final vehicleType = switch (rawVehicle) {
       'two_wheeler' => '2-Wheeler',
       'three_wheeler' => '3-Wheeler',
@@ -255,704 +258,733 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
           Expanded(
             child: RefreshIndicator(
               onRefresh: _load,
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 1. Top Profile Header Banner (Abashyaka Rider Identity)
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF064D3A), AbashyakaColors.success],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x18064D3A),
-                      blurRadius: 12,
-                      offset: Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: AbashyakaColors.pureWhite.withValues(alpha: 0.15),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: AbashyakaColors.pureWhite.withValues(alpha: 0.3),
-                          width: 1.5,
-                        ),
-                      ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.sports_motorsports_rounded,
-                          color: Colors.white,
-                          size: 26,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Hello, $displayName',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'ID: ${_profile?['rider_code']?.toString().isNotEmpty == true ? _profile!['rider_code'] : shortId}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFFA7F3D0),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _online
-                            ? AbashyakaColors.success.withValues(alpha: 0.25)
-                            : AbashyakaColors.pureWhite.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: _online
-                              ? const Color(0xFF86EFAC)
-                              : AbashyakaColors.pureWhite.withValues(alpha: 0.3),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: _online
-                                  ? const Color(0xFF4ADE80)
-                                  : AbashyakaColors.aquaSilverBorder,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            _online ? 'ONLINE' : 'OFFLINE',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: _online
-                                  ? const Color(0xFF86EFAC)
-                                  : Colors.white70,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // 2. Screen 8 & Screen 9: Live Availability Card (Offline / Online)
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: _online
-                      ? (palette.isDark
-                          ? const Color(0xFF0E3A2F)
-                          : AbashyakaColors.successSurface)
-                      : palette.card,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: _online ? AbashyakaColors.success : palette.border,
-                    width: 1.5,
-                  ),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x06000000),
-                      blurRadius: 8,
-                      offset: Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: _online
-                                ? AbashyakaColors.success
-                                    .withValues(alpha: 0.2)
-                                : palette.cardElevated,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            _online
-                                ? Icons.check_circle_rounded
-                                : Icons.pause_circle_outline_rounded,
-                            color: _online
-                                ? AbashyakaColors.success
-                                : palette.textMuted,
-                            size: 24,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _online ? 'You are Online' : 'You are Offline',
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                  color: _online
-                                      ? (palette.isDark
-                                          ? const Color(0xFF6EE7B7)
-                                          : const Color(0xFF064D3A))
-                                      : palette.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                _online
-                                    ? 'Receiving nearby orders...'
-                                    : 'Go online to receive delivery orders',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: _online
-                                      ? (palette.isDark
-                                          ? const Color(0xFFA7F3D0)
-                                          : AbashyakaColors.success)
-                                      : palette.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Switch(
-                          value: _online,
-                          activeThumbColor: AppTheme.emerald,
-                          activeTrackColor: const Color(0xFFB8F2DC),
-                          onChanged: _busy || _profile == null
-                              ? null
-                              : _setOnline,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: _online
-                              ? palette.card
-                              : AppTheme.emerald,
-                          foregroundColor: _online
-                              ? palette.textPrimary
-                              : AbashyakaColors.pureWhite,
-                          side: _online
-                              ? BorderSide(
-                                  color: palette.border,
-                                  width: 1.2,
-                                )
-                              : null,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          elevation: 0,
-                        ),
-                        onPressed: _busy || _profile == null
-                            ? null
-                            : () => _setOnline(!_online),
-                        icon: _busy
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: AppTheme.emerald,
-                                ),
-                              )
-                            : Icon(
-                                _online
-                                    ? Icons.power_settings_new_rounded
-                                    : Icons.flash_on_rounded,
-                                size: 18,
-                              ),
-                        label: Text(
-                          _online ? 'Go Offline' : 'Go Online',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    // Semantic label for test suite compatibility
-                    const Opacity(
-                      opacity: 0.0,
-                      child: SizedBox(
-                        height: 0,
-                        child: Text('Delivery availability'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // 3. Screen 8 & Screen 9: Today's Metrics Row
-              Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 14,
-                      ),
-                      decoration: BoxDecoration(
-                        color: palette.card,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: palette.border),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                'Today',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: palette.textSecondary,
-                                ),
-                              ),
-                              const Icon(
-                                Icons.currency_rupee_rounded,
-                                size: 16,
-                                color: AppTheme.emerald,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '₹0',
-                            style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w900,
-                              color: palette.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 14,
-                      ),
-                      decoration: BoxDecoration(
-                        color: palette.card,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: palette.border),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                'Orders',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: palette.textSecondary,
-                                ),
-                              ),
-                              const Icon(
-                                Icons.moped_rounded,
-                                size: 16,
-                                color: AppTheme.riderAmberDark,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '0',
-                            style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w900,
-                              color: palette.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-
-              // 4. Quick Specs / Details Row
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildQuickMetricTile(
-                      icon: Icons.two_wheeler_rounded,
-                      label: 'Vehicle',
-                      value: vehicleType,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildQuickMetricTile(
-                      icon: Icons.verified_user_rounded,
-                      label: 'Status',
-                      value: _profile != null ? 'Verified' : 'Reviewing',
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const RiderLocalityHubsScreen(),
-                        ),
-                      ),
-                      child: _buildQuickMetricTile(
-                        icon: Icons.hub_rounded,
-                        label: 'Hub',
-                        value: 'Odisha',
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-
-              // 5. Rider Partner Authorization Card
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: palette.card,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: palette.border),
-                ),
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // 1. Top Profile Header Banner (Abashyaka Rider Identity)
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF064D3A), AbashyakaColors.success],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x18064D3A),
+                            blurRadius: 12,
+                            offset: Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: AbashyakaColors.pureWhite.withValues(
+                                alpha: 0.15,
+                              ),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: AbashyakaColors.pureWhite.withValues(
+                                  alpha: 0.3,
+                                ),
+                                width: 1.5,
+                              ),
+                            ),
+                            child: const Center(
+                              child: Icon(
+                                Icons.sports_motorsports_rounded,
+                                color: Colors.white,
+                                size: 26,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Hello, $displayName',
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'ID: ${_profile?['rider_code']?.toString().isNotEmpty == true ? _profile!['rider_code'] : shortId}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFFA7F3D0),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _online
+                                  ? AbashyakaColors.success.withValues(
+                                      alpha: 0.25,
+                                    )
+                                  : AbashyakaColors.pureWhite.withValues(
+                                      alpha: 0.15,
+                                    ),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: _online
+                                    ? const Color(0xFF86EFAC)
+                                    : AbashyakaColors.pureWhite.withValues(
+                                        alpha: 0.3,
+                                      ),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: _online
+                                        ? const Color(0xFF4ADE80)
+                                        : AbashyakaColors.aquaSilverBorder,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  _online ? 'ONLINE' : 'OFFLINE',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: _online
+                                        ? const Color(0xFF86EFAC)
+                                        : Colors.white70,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // 2. Screen 8 & Screen 9: Live Availability Card (Offline / Online)
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: _online
+                            ? (palette.isDark
+                                  ? const Color(0xFF0E3A2F)
+                                  : AbashyakaColors.successSurface)
+                            : palette.card,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: _online
+                              ? AbashyakaColors.success
+                              : palette.border,
+                          width: 1.5,
+                        ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x06000000),
+                            blurRadius: 8,
+                            offset: Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: _online
+                                      ? AbashyakaColors.success.withValues(
+                                          alpha: 0.2,
+                                        )
+                                      : palette.cardElevated,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  _online
+                                      ? Icons.check_circle_rounded
+                                      : Icons.pause_circle_outline_rounded,
+                                  color: _online
+                                      ? AbashyakaColors.success
+                                      : palette.textMuted,
+                                  size: 24,
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _online
+                                          ? 'You are Online'
+                                          : 'You are Offline',
+                                      style: TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w800,
+                                        color: _online
+                                            ? (palette.isDark
+                                                  ? const Color(0xFF6EE7B7)
+                                                  : const Color(0xFF064D3A))
+                                            : palette.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      _online ? 'Receiving nearby orders...' : 'Go online to receive delivery orders',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: _online
+                                            ? (palette.isDark
+                                                  ? const Color(0xFFA7F3D0)
+                                                  : AbashyakaColors.success)
+                                            : palette.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Switch(
+                                value: _online,
+                                activeThumbColor: AppTheme.emerald,
+                                activeTrackColor: const Color(0xFFB8F2DC),
+                                onChanged: _busy || _profile == null
+                                    ? null
+                                    : _setOnline,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: _online
+                                    ? palette.card
+                                    : AppTheme.emerald,
+                                foregroundColor: _online
+                                    ? palette.textPrimary
+                                    : AbashyakaColors.pureWhite,
+                                side: _online
+                                    ? BorderSide(
+                                        color: palette.border,
+                                        width: 1.2,
+                                      )
+                                    : null,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                elevation: 0,
+                              ),
+                              onPressed: _busy || _profile == null
+                                  ? null
+                                  : () => _setOnline(!_online),
+                              icon: _busy
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: AppTheme.emerald,
+                                      ),
+                                    )
+                                  : Icon(
+                                      _online
+                                          ? Icons.power_settings_new_rounded
+                                          : Icons.flash_on_rounded,
+                                      size: 18,
+                                    ),
+                              label: Text(
+                                _online ? 'Go Offline' : 'Go Online',
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          // Semantic label for test suite compatibility
+                          const Opacity(
+                            opacity: 0.0,
+                            child: SizedBox(
+                              height: 0,
+                              child: Text('Delivery availability'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // 3. Screen 8 & Screen 9: Today's Metrics Row
                     Row(
                       children: [
-                        Container(
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 14,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.card,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: palette.border),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Today',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: palette.textSecondary,
+                                      ),
+                                    ),
+                                    const Icon(
+                                      Icons.currency_rupee_rounded,
+                                      size: 16,
+                                      color: AppTheme.emerald,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '₹0',
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w900,
+                                    color: palette.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 14,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.card,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: palette.border),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Orders',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: palette.textSecondary,
+                                      ),
+                                    ),
+                                    const Icon(
+                                      Icons.moped_rounded,
+                                      size: 16,
+                                      color: AppTheme.riderAmberDark,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '0',
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w900,
+                                    color: palette.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // 4. Quick Specs / Details Row
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildQuickMetricTile(
+                            icon: Icons.two_wheeler_rounded,
+                            label: 'Vehicle',
+                            value: vehicleType,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _buildQuickMetricTile(
+                            icon: Icons.verified_user_rounded,
+                            label: 'Status',
+                            value: _profile != null ? 'Verified' : 'Reviewing',
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const RiderLocalityHubsScreen(),
+                              ),
+                            ),
+                            child: _buildQuickMetricTile(
+                              icon: Icons.hub_rounded,
+                              label: 'Hub',
+                              value: 'Odisha',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // 5. Rider Partner Authorization Card
+                    Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: palette.card,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: palette.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: AbashyakaColors.successSurface,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(
+                                  Icons.verified_user_rounded,
+                                  color: AbashyakaColors.success,
+                                  size: 22,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _profile == null
+                                          ? 'Rider access status'
+                                          : 'Rider access approved',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                    ),
+                                    Text(
+                                      'Verified Abashyaka Partner',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: context.abashyaka.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Dispatch availability is controlled by approved service localities. No GPS is collected.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AbashyakaColors.mutedText,
+                            ),
+                          ),
+                          if (_loading)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 14),
+                              child: LinearProgressIndicator(),
+                            ),
+                          if (_error != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: Text(
+                                _error!,
+                                style: const TextStyle(color: Colors.red),
+                              ),
+                            ),
+                          if (_profile != null) ...[
+                            const SizedBox(height: 14),
+                            Text(
+                              _profile!['display_name']?.toString() ?? '',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Vehicle · $vehicleType',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: AbashyakaColors.mutedText,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            const Text(
+                              'Approved service localities',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                            for (final place
+                                in (_profile!['approved_localities']
+                                            as List<dynamic>? ??
+                                        const [])
+                                    .whereType<Map<String, dynamic>>())
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.location_on_rounded,
+                                      size: 16,
+                                      color: AppTheme.emerald,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      '${place['name']}, ${place['district']}',
+                                      style: const TextStyle(fontSize: 13),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: context.abashyaka.card,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: const Color(0xFFD8E3F5)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.riderAmberLight,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Icon(
+                                  Icons.notifications_active_rounded,
+                                  color: AppTheme.riderAmberDark,
+                                  size: 18,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              const Text(
+                                'Incoming offers',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 17,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          if (_offers.isEmpty)
+                            Text(
+                              _online ? 'No delivery offers right now.' : 'Go online to receive offers for your approved localities.',
+                              style: TextStyle(
+                                color: context.abashyaka.textSecondary,
+                              ),
+                            ),
+                          for (final item in _offers)
+                            _OfferCard(
+                              offer: item,
+                              busy: _busy,
+                              onAccept: () =>
+                                  _respond(item['id'].toString(), true),
+                              onDecline: () =>
+                                  _respond(item['id'].toString(), false),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const _PhaseNotice(
+                      title: 'Map & location',
+                      body: 'Live GPS tracking is not enabled. No location is collected in this phase.',
+                    ),
+                    const SizedBox(height: 12),
+                    Material(
+                      color: context.abashyaka.card,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: const BorderSide(color: Color(0xFFD8E3F5)),
+                      ),
+                      child: ListTile(
+                        leading: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: AbashyakaColors.iceAquaWhite,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.hub_rounded,
+                            color: AppTheme.emeraldDark,
+                          ),
+                        ),
+                        title: const Text(
+                          'Service locality hubs & coverage',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: const Text(
+                          'Distribution centers, coverage radar & shift radius settings',
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const RiderLocalityHubsScreen(),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Material(
+                      color: context.abashyaka.card,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: const BorderSide(
+                          color: AppTheme.riderAmberBorder,
+                        ),
+                      ),
+                      child: ListTile(
+                        leading: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: AppTheme.riderAmberLight,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.payments_rounded,
+                            color: AppTheme.riderAmberDark,
+                          ),
+                        ),
+                        title: const Text(
+                          'Cash accountability',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: const Text(
+                          'Synthetic COD collections and remittance status · separate from earnings',
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                const RiderCashAccountabilityScreen(),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Material(
+                      color: context.abashyaka.card,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: const BorderSide(color: Color(0xFFD8E3F5)),
+                      ),
+                      child: ListTile(
+                        leading: Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
                             color: AbashyakaColors.successSurface,
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: const Icon(
-                            Icons.verified_user_rounded,
-                            color: AbashyakaColors.success,
-                            size: 22,
+                            Icons.account_balance_wallet_rounded,
+                            color: AppTheme.forest,
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _profile == null
-                                    ? 'Rider access status'
-                                    : 'Rider access approved',
-                                style: Theme.of(context).textTheme.titleMedium
-                                    ?.copyWith(fontWeight: FontWeight.w800),
-                              ),
-                              Text(
-                                'Verified Abashyaka Partner',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: context.abashyaka.textSecondary,
-                                ),
-                              ),
-                            ],
+                        title: const Text(
+                          'Rider earnings & bank details',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: const Text(
+                          'Ledger activity, recorded compensation & payouts info',
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const RiderEarningsScreen(),
                           ),
                         ),
-                      ],
+                      ),
                     ),
-                    const SizedBox(height: 10),
-                    const Text(
-                      'Dispatch availability is controlled by approved service localities. No GPS is collected.',
-                      style: TextStyle(fontSize: 12, color: AbashyakaColors.mutedText),
+                    const SizedBox(height: 12),
+                    const _PhaseNotice(
+                      title: 'Earnings',
+                      body: 'Rider earnings remain separate from cash collected and no payouts are enabled.',
                     ),
-                    if (_loading)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 14),
-                        child: LinearProgressIndicator(),
-                      ),
-                    if (_error != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Text(
-                          _error!,
-                          style: const TextStyle(color: Colors.red),
-                        ),
-                      ),
-                    if (_profile != null) ...[
-                      const SizedBox(height: 14),
-                      Text(
-                        _profile!['display_name']?.toString() ?? '',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Vehicle · $vehicleType',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AbashyakaColors.mutedText,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'Approved service localities',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                        ),
-                      ),
-                      for (final place
-                          in (_profile!['approved_localities']
-                                      as List<dynamic>? ??
-                                  const [])
-                              .whereType<Map<String, dynamic>>())
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.location_on_rounded,
-                                size: 16,
-                                color: AppTheme.emerald,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                '${place['name']}, ${place['district']}',
-                                style: const TextStyle(fontSize: 13),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
                   ],
                 ),
               ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: context.abashyaka.card,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFFD8E3F5)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: AppTheme.riderAmberLight,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Icon(
-                            Icons.notifications_active_rounded,
-                            color: AppTheme.riderAmberDark,
-                            size: 18,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        const Text(
-                          'Incoming offers',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 17,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    if (_offers.isEmpty)
-                      Text(
-                        _online ? 'No delivery offers right now.' : 'Go online to receive offers for your approved localities.',
-                        style: TextStyle(color: context.abashyaka.textSecondary),
-                      ),
-                    for (final item in _offers)
-                      _OfferCard(
-                        offer: item,
-                        busy: _busy,
-                        onAccept: () => _respond(item['id'].toString(), true),
-                        onDecline: () => _respond(item['id'].toString(), false),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              const _PhaseNotice(
-                title: 'Map & location',
-                body: 'Live GPS tracking is not enabled. No location is collected in this phase.',
-              ),
-              const SizedBox(height: 12),
-              Material(
-                color: context.abashyaka.card,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: Color(0xFFD8E3F5)),
-                ),
-                child: ListTile(
-                  leading: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AbashyakaColors.iceAquaWhite,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.hub_rounded,
-                      color: AppTheme.emeraldDark,
-                    ),
-                  ),
-                  title: const Text(
-                    'Service locality hubs & coverage',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: const Text(
-                    'Distribution centers, coverage radar & shift radius settings',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const RiderLocalityHubsScreen(),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Material(
-                color: context.abashyaka.card,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: AppTheme.riderAmberBorder),
-                ),
-                child: ListTile(
-                  leading: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppTheme.riderAmberLight,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.payments_rounded,
-                      color: AppTheme.riderAmberDark,
-                    ),
-                  ),
-                  title: const Text(
-                    'Cash accountability',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: const Text(
-                    'Synthetic COD collections and remittance status · separate from earnings',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const RiderCashAccountabilityScreen(),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Material(
-                color: context.abashyaka.card,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: Color(0xFFD8E3F5)),
-                ),
-                child: ListTile(
-                  leading: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AbashyakaColors.successSurface,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.account_balance_wallet_rounded,
-                      color: AppTheme.forest,
-                    ),
-                  ),
-                  title: const Text(
-                    'Rider earnings & bank details',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: const Text(
-                    'Ledger activity, recorded compensation & payouts info',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const RiderEarningsScreen(),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              const _PhaseNotice(
-                title: 'Earnings',
-                body: 'Rider earnings remain separate from cash collected and no payouts are enabled.',
-              ),
-            ],
-          ),
-        ),
-      ),
+            ),
           ),
         ],
       ),
@@ -1182,7 +1214,8 @@ class _RiderDeliveriesScreenState extends State<RiderDeliveriesScreen> {
       }
       await _load();
     } catch (error) {
-      const msg = 'Customer verification failed. The order was not marked delivered.';
+      const msg =
+          'Customer verification failed. The order was not marked delivered.';
       if (mounted) {
         setState(() => _error = msg);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1375,109 +1408,113 @@ class _RiderDeliveriesScreenState extends State<RiderDeliveriesScreen> {
           Expanded(
             child: RefreshIndicator(
               onRefresh: _load,
-      color: AppTheme.emerald,
-      child: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          if (_loading) const LinearProgressIndicator(color: AppTheme.emerald),
-          if (_error != null)
-            Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEE2E2),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFFCA5A5)),
-              ),
-              child: Text(
-                _error!,
-                style: const TextStyle(
-                  color: Color(0xFF991B1B),
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          if (_successMessage != null)
-            Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFE8F7EF),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFB8F2DC)),
-              ),
-              child: Text(
-                _successMessage!,
-                style: const TextStyle(
-                  color: Color(0xFF176B43),
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          if (_assignment == null)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
-              decoration: BoxDecoration(
-                color: context.abashyaka.card,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AbashyakaColors.softGrey),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x05000000),
-                    blurRadius: 10,
-                    offset: Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
+              color: AppTheme.emerald,
+              child: ListView(
+                padding: const EdgeInsets.all(20),
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: const BoxDecoration(
-                      color: AbashyakaColors.iceAquaWhite,
-                      shape: BoxShape.circle,
+                  if (_loading)
+                    const LinearProgressIndicator(color: AppTheme.emerald),
+                  if (_error != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEE2E2),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFFCA5A5)),
+                      ),
+                      child: Text(
+                        _error!,
+                        style: const TextStyle(
+                          color: Color(0xFF991B1B),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
-                    child: const Icon(
-                      Icons.moped_rounded,
-                      size: 44,
-                      color: AppTheme.emerald,
+                  if (_successMessage != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8F7EF),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFB8F2DC)),
+                      ),
+                      child: Text(
+                        _successMessage!,
+                        style: const TextStyle(
+                          color: Color(0xFF176B43),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'No active delivery',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: context.abashyaka.textPrimary,
+                  if (_assignment == null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 36,
+                      ),
+                      decoration: BoxDecoration(
+                        color: context.abashyaka.card,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: AbashyakaColors.softGrey),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x05000000),
+                            blurRadius: 10,
+                            offset: Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: const BoxDecoration(
+                              color: AbashyakaColors.iceAquaWhite,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.moped_rounded,
+                              size: 44,
+                              color: AppTheme.emerald,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            'No active delivery',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: context.abashyaka.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Accepted delivery assignments will appear here. Status updates require server confirmation.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AbashyakaColors.mutedText,
+                              height: 1.4,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Accepted delivery assignments will appear here. Status updates require server confirmation.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: AbashyakaColors.mutedText,
-                      height: 1.4,
+                  if (_assignment != null)
+                    _AssignmentCard(
+                      value: _assignment!,
+                      busy: _busy,
+                      onTransition: _transition,
+                      onVerifyPickup: _verifyPickup,
+                      onConfirmDelivery: _confirmDelivery,
+                      onException: _reportException,
+                      onUnableToContinue: _reportUnableToContinue,
                     ),
-                  ),
                 ],
               ),
             ),
-          if (_assignment != null)
-            _AssignmentCard(
-              value: _assignment!,
-              busy: _busy,
-              onTransition: _transition,
-              onVerifyPickup: _verifyPickup,
-              onConfirmDelivery: _confirmDelivery,
-              onException: _reportException,
-              onUnableToContinue: _reportUnableToContinue,
-            ),
-        ],
-      ),
-    ),
           ),
         ],
       ),
@@ -1783,7 +1820,9 @@ class _OfferCard extends StatelessWidget {
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(48),
                   foregroundColor: AbashyakaColors.mutedText,
-                  side: const BorderSide(color: AbashyakaColors.aquaSilverBorder),
+                  side: const BorderSide(
+                    color: AbashyakaColors.aquaSilverBorder,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -1815,7 +1854,10 @@ class _OfferCard extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           'Offer expires ${offer['expires_at'] ?? ''}',
-          style: TextStyle(fontSize: 11, color: context.abashyaka.textSecondary),
+          style: TextStyle(
+            fontSize: 11,
+            color: context.abashyaka.textSecondary,
+          ),
         ),
       ],
     ),
@@ -1889,7 +1931,11 @@ class _AssignmentCard extends StatelessWidget {
                   ),
                   child: Center(
                     child: i < current
-                        ? const Icon(Icons.check, size: 14, color: AbashyakaColors.pureWhite)
+                        ? const Icon(
+                            Icons.check,
+                            size: 14,
+                            color: AbashyakaColors.pureWhite,
+                          )
                         : Text(
                             '${i + 1}',
                             style: const TextStyle(
@@ -2032,7 +2078,9 @@ class _AssignmentCard extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: AbashyakaColors.iceAquaWhite,
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: AbashyakaColors.aquaSilverBorder),
+                          border: Border.all(
+                            color: AbashyakaColors.aquaSilverBorder,
+                          ),
                         ),
                         child: const Row(
                           mainAxisSize: MainAxisSize.min,
@@ -2258,7 +2306,7 @@ class _AssignmentCard extends StatelessWidget {
                       size: 14,
                       color: context.abashyaka.textSecondary,
                     ),
-                    SizedBox(width: 6),
+                    const SizedBox(width: 6),
                     Text(
                       'Order Package Contents',
                       style: TextStyle(
@@ -2481,7 +2529,10 @@ class _AssignmentCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               'This report does not release your assignment or transfer custody. Keep the order secure and wait for operations instructions.',
-              style: TextStyle(color: context.abashyaka.textSecondary, fontSize: 12),
+              style: TextStyle(
+                color: context.abashyaka.textSecondary,
+                fontSize: 12,
+              ),
             ),
             const SizedBox(height: 6),
             TextButton.icon(
@@ -2496,7 +2547,10 @@ class _AssignmentCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             'No GPS tracking or delivery ETA is available.',
-            style: TextStyle(color: context.abashyaka.textSecondary, fontSize: 12),
+            style: TextStyle(
+              color: context.abashyaka.textSecondary,
+              fontSize: 12,
+            ),
           ),
         ],
       ),
@@ -2599,7 +2653,7 @@ class _RiderWorkspaceProfileScreenState
             ),
             decoration: BoxDecoration(
               color: context.abashyaka.card,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
             child: SingleChildScrollView(
@@ -2906,422 +2960,458 @@ class _RiderWorkspaceProfileScreenState
           ),
           Expanded(
             child: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (_error != null)
-                      Text(_error!, style: const TextStyle(color: Colors.red)),
-
-                    // 1. Hero Profile Card with Avatar & Edit Action
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: palette.card,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: palette.border),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x0A000000),
-                            blurRadius: 10,
-                            offset: Offset(0, 4),
-                          ),
-                        ],
-                      ),
+                ? const Center(child: CircularProgressIndicator())
+                : RefreshIndicator(
+                    onRefresh: _load,
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 58,
-                                height: 58,
-                                decoration: BoxDecoration(
-                                  color: context.abashyaka.card,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: AppTheme.riderAmberBorder,
-                                    width: 2,
-                                  ),
+                          if (_error != null)
+                            Text(
+                              _error!,
+                              style: const TextStyle(color: Colors.red),
+                            ),
+
+                          // 1. Hero Profile Card with Avatar & Edit Action
+                          Container(
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              color: palette.card,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: palette.border),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x0A000000),
+                                  blurRadius: 10,
+                                  offset: Offset(0, 4),
                                 ),
-                                child: const Center(
-                                  child: Icon(
-                                    Icons.two_wheeler_rounded,
-                                    color: AppTheme.riderAmberDark,
-                                    size: 32,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                              ],
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
                                   children: [
-                                    Text(
-                                      _profile?['display_name']?.toString() ??
-                                          user?.displayName ??
-                                          'Rider Partner',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleLarge
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w800,
-                                          ),
+                                    Container(
+                                      width: 58,
+                                      height: 58,
+                                      decoration: BoxDecoration(
+                                        color: context.abashyaka.card,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: AppTheme.riderAmberBorder,
+                                          width: 2,
+                                        ),
+                                      ),
+                                      child: const Center(
+                                        child: Icon(
+                                          Icons.two_wheeler_rounded,
+                                          color: AppTheme.riderAmberDark,
+                                          size: 32,
+                                        ),
+                                      ),
                                     ),
-                                    const SizedBox(height: 4),
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 6,
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 3,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color:
-                                                AbashyakaColors.successSurface,
-                                            borderRadius:
-                                                BorderRadius.circular(8),
-                                            border: Border.all(
-                                              color: const Color(0xFF86EFAC),
-                                            ),
-                                          ),
-                                          child: const Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                          Icon(
-                                            Icons.verified_rounded,
-                                            color: AbashyakaColors.success,
-                                            size: 14,
-                                          ),
-                                          SizedBox(width: 4),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
                                           Text(
-                                            'Verified Partner',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w800,
-                                              color: AbashyakaColors.success,
-                                            ),
+                                            _profile?['display_name']
+                                                    ?.toString() ??
+                                                user?.displayName ??
+                                                'Rider Partner',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .titleLarge
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Wrap(
+                                            spacing: 8,
+                                            runSpacing: 6,
+                                            children: [
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 3,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: AbashyakaColors
+                                                      .successSurface,
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                  border: Border.all(
+                                                    color: const Color(
+                                                      0xFF86EFAC,
+                                                    ),
+                                                  ),
+                                                ),
+                                                child: const Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Icon(
+                                                      Icons.verified_rounded,
+                                                      color: AbashyakaColors
+                                                          .success,
+                                                      size: 14,
+                                                    ),
+                                                    SizedBox(width: 4),
+                                                    Text(
+                                                      'Verified Partner',
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        color: AbashyakaColors
+                                                            .success,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              if ((_profile?['rider_code']
+                                                          ?.toString() ??
+                                                      '')
+                                                  .isNotEmpty)
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 3,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        palette.accentSurface,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          8,
+                                                        ),
+                                                    border: Border.all(
+                                                      color: palette.border,
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    'ID: ${_profile!['rider_code']}',
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: palette.accent,
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
                                           ),
                                         ],
                                       ),
                                     ),
-                                        if ((_profile?['rider_code']
-                                                    ?.toString() ??
-                                                '')
-                                            .isNotEmpty)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 3,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: palette.accentSurface,
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                              border: Border.all(
-                                                color: palette.border,
-                                              ),
-                                            ),
-                                            child: Text(
-                                              'ID: ${_profile!['rider_code']}',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w800,
-                                                color: palette.accent,
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
                                   ],
                                 ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppTheme.riderAmberDark,
-                              backgroundColor: palette.card,
-                              side: BorderSide(
-                                color: palette.border,
-                                width: 1.5,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              minimumSize: const Size.fromHeight(44),
-                            ),
-                            onPressed: _showEditRiderDetailsDialog,
-                            icon: const Icon(Icons.edit_rounded, size: 18),
-                            label: const Text(
-                              'Edit Rider Details',
-                              style: TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // 2. Personal & Contact Details Card
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: palette.card,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: palette.border),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Personal & Contact Details',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Identity, mobile, address and vehicle registration',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: context.abashyaka.textSecondary,
-                            ),
-                          ),
-                          const Divider(height: 24),
-                          _buildDetailRow(
-                            icon: Icons.badge_rounded,
-                            label: 'Full Name',
-                            value:
-                                _profile?['display_name']?.toString() ??
-                                user?.displayName ??
-                                'Rider Partner',
-                          ),
-                          _buildDetailRow(
-                            icon: Icons.phone_android_rounded,
-                            label: 'Registered Mobile',
-                            value: user?.phoneE164 ?? '+91 99900 00173',
-                            iconColor: AppTheme.forest,
-                            containerColor: AbashyakaColors.successSurface,
-                            trailing: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AbashyakaColors.successSurface,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: const Text(
-                                'VERIFIED',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: AbashyakaColors.success,
-                                ),
-                              ),
-                            ),
-                          ),
-                          _buildDetailRow(
-                            icon: Icons.alternate_email_rounded,
-                            label: 'Email Address',
-                            value: (_email != null && _email!.trim().isNotEmpty)
-                                ? _email!
-                                : 'Not provided',
-                          ),
-                          _buildDetailRow(
-                            icon: Icons.home_work_rounded,
-                            label: 'Base / Residential Address',
-                            value: (_address != null &&
-                                    _address!.trim().isNotEmpty)
-                                ? _address!
-                                : ((_profile?['residential_address']
-                                            ?.toString()
-                                            .trim()
-                                            .isNotEmpty ??
-                                        false)
-                                    ? _profile!['residential_address']!
-                                        .toString()
-                                    : 'Not provided'),
-                            iconColor: const Color(0xFF4F46E5),
-                            containerColor: const Color(0xFFEEF2FF),
-                          ),
-                          _buildDetailRow(
-                            icon: Icons.numbers_rounded,
-                            label: 'Vehicle Plate / Reg Number',
-                            value: (_vehiclePlate != null &&
-                                    _vehiclePlate!.trim().isNotEmpty)
-                                ? _vehiclePlate!
-                                : ((_profile?['vehicle_details']
-                                            ?.toString()
-                                            .trim()
-                                            .isNotEmpty ??
-                                        false)
-                                    ? _profile!['vehicle_details']!.toString()
-                                    : 'Not provided'),
-                          ),
-                          _buildDetailRow(
-                            icon: Icons.electric_moped_rounded,
-                            label: 'Vehicle Mode',
-                            value:
-                                (_profile?['vehicle_type']?.toString() ??
-                                        'two_wheeler')
-                                    .replaceAll('_', ' ')
-                                    .toUpperCase(),
-                          ),
-                          _buildDetailRow(
-                            icon: Icons.contact_phone_rounded,
-                            label: 'Emergency Contact',
-                            value: (_emergencyPhone != null &&
-                                    _emergencyPhone!.trim().isNotEmpty)
-                                ? _emergencyPhone!
-                                : 'Not provided',
-                            iconColor: const Color(0xFFE11D48),
-                            containerColor: const Color(0xFFFFE4E6),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // 3. Approved Service Localities
-                    if (_profile != null)
-                      Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          color: palette.card,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: palette.border),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(6),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.riderAmberLight,
-                                    borderRadius: BorderRadius.circular(8),
+                                const SizedBox(height: 16),
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppTheme.riderAmberDark,
+                                    backgroundColor: palette.card,
+                                    side: BorderSide(
+                                      color: palette.border,
+                                      width: 1.5,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    minimumSize: const Size.fromHeight(44),
                                   ),
-                                  child: const Icon(
-                                    Icons.map_rounded,
-                                    color: AppTheme.riderAmberDark,
+                                  onPressed: _showEditRiderDetailsDialog,
+                                  icon: const Icon(
+                                    Icons.edit_rounded,
                                     size: 18,
                                   ),
-                                ),
-                                const SizedBox(width: 10),
-                                const Text(
-                                  'Approved service localities',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 16,
+                                  label: const Text(
+                                    'Edit Rider Details',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 10),
-                            for (final place
-                                in (_profile!['approved_localities']
-                                            as List<dynamic>? ??
-                                        const [])
-                                    .whereType<Map<String, dynamic>>())
-                              ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                leading: const Icon(
-                                  Icons.location_on_rounded,
-                                  color: AppTheme.riderAmberDark,
-                                ),
-                                title: Text(
-                                  '${place['name']}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
+                          ),
+
+                          const SizedBox(height: 16),
+
+                          // 2. Personal & Contact Details Card
+                          Container(
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              color: palette.card,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: palette.border),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Personal & Contact Details',
+                                  style: TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
                                   ),
                                 ),
-                                subtitle: Text('${place['district']}, Odisha'),
-                              ),
-                          ],
-                        ),
-                      ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Identity, mobile, address and vehicle registration',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: context.abashyaka.textSecondary,
+                                  ),
+                                ),
+                                const Divider(height: 24),
+                                _buildDetailRow(
+                                  icon: Icons.badge_rounded,
+                                  label: 'Full Name',
+                                  value:
+                                      _profile?['display_name']?.toString() ??
+                                      user?.displayName ??
+                                      'Rider Partner',
+                                ),
+                                _buildDetailRow(
+                                  icon: Icons.phone_android_rounded,
+                                  label: 'Registered Mobile',
+                                  value: user?.phoneE164 ?? '+91 99900 00173',
+                                  iconColor: AppTheme.forest,
+                                  containerColor:
+                                      AbashyakaColors.successSurface,
+                                  trailing: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AbashyakaColors.successSurface,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: const Text(
+                                      'VERIFIED',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: AbashyakaColors.success,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                _buildDetailRow(
+                                  icon: Icons.alternate_email_rounded,
+                                  label: 'Email Address',
+                                  value:
+                                      (_email != null &&
+                                          _email!.trim().isNotEmpty)
+                                      ? _email!
+                                      : 'Not provided',
+                                ),
+                                _buildDetailRow(
+                                  icon: Icons.home_work_rounded,
+                                  label: 'Base / Residential Address',
+                                  value:
+                                      (_address != null &&
+                                          _address!.trim().isNotEmpty)
+                                      ? _address!
+                                      : ((_profile?['residential_address']
+                                                    ?.toString()
+                                                    .trim()
+                                                    .isNotEmpty ??
+                                                false)
+                                            ? _profile!['residential_address']!
+                                                  .toString()
+                                            : 'Not provided'),
+                                  iconColor: const Color(0xFF4F46E5),
+                                  containerColor: const Color(0xFFEEF2FF),
+                                ),
+                                _buildDetailRow(
+                                  icon: Icons.numbers_rounded,
+                                  label: 'Vehicle Plate / Reg Number',
+                                  value:
+                                      (_vehiclePlate != null &&
+                                          _vehiclePlate!.trim().isNotEmpty)
+                                      ? _vehiclePlate!
+                                      : ((_profile?['vehicle_details']
+                                                    ?.toString()
+                                                    .trim()
+                                                    .isNotEmpty ??
+                                                false)
+                                            ? _profile!['vehicle_details']!
+                                                  .toString()
+                                            : 'Not provided'),
+                                ),
+                                _buildDetailRow(
+                                  icon: Icons.electric_moped_rounded,
+                                  label: 'Vehicle Mode',
+                                  value:
+                                      (_profile?['vehicle_type']?.toString() ??
+                                              'two_wheeler')
+                                          .replaceAll('_', ' ')
+                                          .toUpperCase(),
+                                ),
+                                _buildDetailRow(
+                                  icon: Icons.contact_phone_rounded,
+                                  label: 'Emergency Contact',
+                                  value:
+                                      (_emergencyPhone != null &&
+                                          _emergencyPhone!.trim().isNotEmpty)
+                                      ? _emergencyPhone!
+                                      : 'Not provided',
+                                  iconColor: const Color(0xFFE11D48),
+                                  containerColor: const Color(0xFFFFE4E6),
+                                ),
+                              ],
+                            ),
+                          ),
 
-                    const SizedBox(height: 12),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: palette.card,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: palette.border),
-                      ),
-                      child: ListTile(
-                        leading: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: palette.accentSurface,
-                            borderRadius: BorderRadius.circular(12),
+                          const SizedBox(height: 16),
+
+                          // 3. Approved Service Localities
+                          if (_profile != null)
+                            Container(
+                              padding: const EdgeInsets.all(20),
+                              decoration: BoxDecoration(
+                                color: palette.card,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: palette.border),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.all(6),
+                                        decoration: BoxDecoration(
+                                          color: AppTheme.riderAmberLight,
+                                          borderRadius: BorderRadius.circular(
+                                            8,
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                          Icons.map_rounded,
+                                          color: AppTheme.riderAmberDark,
+                                          size: 18,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      const Text(
+                                        'Approved service localities',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 16,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  for (final place
+                                      in (_profile!['approved_localities']
+                                                  as List<dynamic>? ??
+                                              const [])
+                                          .whereType<Map<String, dynamic>>())
+                                    ListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      leading: const Icon(
+                                        Icons.location_on_rounded,
+                                        color: AppTheme.riderAmberDark,
+                                      ),
+                                      title: Text(
+                                        '${place['name']}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      subtitle: Text(
+                                        '${place['district']}, Odisha',
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+
+                          const SizedBox(height: 12),
+                          Container(
+                            decoration: BoxDecoration(
+                              color: palette.card,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: palette.border),
+                            ),
+                            child: Material(
+                              color: Colors.transparent,
+                              child: ListTile(
+                              leading: Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: palette.accentSurface,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Icon(
+                                  Icons.palette_outlined,
+                                  color: palette.accent,
+                                ),
+                              ),
+                              title: Text(
+                                'Appearance',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: palette.textPrimary,
+                                ),
+                              ),
+                              subtitle: Text(
+                                switch (ref.watch(themeModeProvider)) {
+                                  ThemeMode.light => 'Light (Pearl White)',
+                                  ThemeMode.dark => 'Dark (Midnight Slate)',
+                                  ThemeMode.system => 'System default',
+                                },
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: palette.textSecondary,
+                                ),
+                              ),
+                              trailing: Icon(
+                                Icons.chevron_right_rounded,
+                                color: palette.textMuted,
+                              ),
+                              onTap: () => _showAppearanceSheet(context),
+                              ),
+                            ),
                           ),
-                          child: Icon(
-                            Icons.palette_outlined,
-                            color: palette.accent,
+                          const SizedBox(height: 12),
+                          const _PhaseNotice(
+                            title: 'Privacy & Operational Security',
+                            body: 'Your service locality access is controlled by Abashyaka Admin. GPS tracking is not active in this phase and no real customer locations are shared outside assigned delivery scopes.',
                           ),
-                        ),
-                        title: Text(
-                          'Appearance',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: palette.textPrimary,
+                          const SizedBox(height: 16),
+                          const AboutAbashyakaLink(),
+                          OutlinedButton.icon(
+                            key: const ValueKey('rider_logout_button'),
+                            onPressed: () => _confirmLogout(context),
+                            icon: const Icon(Icons.logout),
+                            label: const Text('Log out'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppTheme.error,
+                              side: const BorderSide(color: AppTheme.error),
+                              minimumSize: const Size.fromHeight(48),
+                            ),
                           ),
-                        ),
-                        subtitle: Text(
-                          switch (ref.watch(themeModeProvider)) {
-                            ThemeMode.light => 'Light (Pearl White)',
-                            ThemeMode.dark => 'Dark (Midnight Slate)',
-                            ThemeMode.system => 'System default',
-                          },
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: palette.textSecondary,
-                          ),
-                        ),
-                        trailing: Icon(
-                          Icons.chevron_right_rounded,
-                          color: palette.textMuted,
-                        ),
-                        onTap: () => _showAppearanceSheet(context),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    const _PhaseNotice(
-                      title: 'Privacy & Operational Security',
-                      body: 'Your service locality access is controlled by Abashyaka Admin. GPS tracking is not active in this phase and no real customer locations are shared outside assigned delivery scopes.',
-                    ),
-                    const SizedBox(height: 16),
-                    const AboutAbashyakaLink(),
-                    OutlinedButton.icon(
-                      key: const ValueKey('rider_logout_button'),
-                      onPressed: () => _confirmLogout(context),
-                      icon: const Icon(Icons.logout),
-                      label: const Text('Log out'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTheme.error,
-                        side: const BorderSide(color: AppTheme.error),
-                        minimumSize: const Size.fromHeight(48),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+                  ),
           ),
         ],
       ),
@@ -3354,9 +3444,21 @@ class _RiderWorkspaceProfileScreenState
               ),
             ),
             for (final option in const [
-              (ThemeMode.system, 'System default', Icons.brightness_auto_rounded),
-              (ThemeMode.light, 'Light (Pearl White)', Icons.light_mode_rounded),
-              (ThemeMode.dark, 'Dark (Midnight Slate)', Icons.dark_mode_rounded),
+              (
+                ThemeMode.system,
+                'System default',
+                Icons.brightness_auto_rounded,
+              ),
+              (
+                ThemeMode.light,
+                'Light (Pearl White)',
+                Icons.light_mode_rounded,
+              ),
+              (
+                ThemeMode.dark,
+                'Dark (Midnight Slate)',
+                Icons.dark_mode_rounded,
+              ),
             ])
               ListTile(
                 leading: Icon(
@@ -3682,122 +3784,137 @@ class _RiderCashAccountabilityScreenState
           ),
           Expanded(
             child: _loading
-        ? const Center(child: CircularProgressIndicator())
-        : RefreshIndicator(
-            onRefresh: _load,
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                if (_error != null)
-                  Card(
-                    color: const Color(0xFFFFF1F0),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Text(_error!),
-                    ),
-                  ),
-                if (_summary == null)
-                  const Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(18),
-                      child: Text(
-                        'Synthetic COD is not enabled for this environment.',
-                      ),
-                    ),
-                  ),
-                if (_summary != null) ...[
-                  Card(
-                    color: AppTheme.riderAmberLight,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: const BorderSide(color: AppTheme.riderAmberBorder),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'SYNTHETIC QA BALANCES',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: .6,
-                              color: AppTheme.riderAmberDeep,
+                ? const Center(child: CircularProgressIndicator())
+                : RefreshIndicator(
+                    onRefresh: _load,
+                    child: ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        if (_error != null)
+                          Card(
+                            color: const Color(0xFFFFF1F0),
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Text(_error!),
                             ),
                           ),
-                          const SizedBox(height: 14),
-                          _cashValue(
-                            'COD collected',
-                            _money(_summary!['collected_minor']),
+                        if (_summary == null)
+                          const Card(
+                            child: Padding(
+                              padding: EdgeInsets.all(18),
+                              child: Text(
+                                'Synthetic COD is not enabled for this environment.',
+                              ),
+                            ),
                           ),
-                          _cashValue(
-                            'Verified remittances',
-                            _money(_summary!['verified_remitted_minor']),
+                        if (_summary != null) ...[
+                          Card(
+                            color: AppTheme.riderAmberLight,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              side: const BorderSide(
+                                color: AppTheme.riderAmberBorder,
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(18),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'SYNTHETIC QA BALANCES',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: .6,
+                                      color: AppTheme.riderAmberDeep,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  _cashValue(
+                                    'COD collected',
+                                    _money(_summary!['collected_minor']),
+                                  ),
+                                  _cashValue(
+                                    'Verified remittances',
+                                    _money(
+                                      _summary!['verified_remitted_minor'],
+                                    ),
+                                  ),
+                                  _cashValue(
+                                    'Outstanding cash liability',
+                                    _money(
+                                      _summary!['outstanding_liability_minor'],
+                                    ),
+                                    bold: true,
+                                  ),
+                                  _cashValue(
+                                    'Pending verification',
+                                    _money(
+                                      _summary!['pending_remittance_minor'],
+                                    ),
+                                  ),
+                                  _cashValue(
+                                    'Disputed',
+                                    _money(
+                                      _summary!['disputed_remittance_minor'],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  const Text(
+                                    'This liability is separate from rider earnings. Payouts and real cash operations are disabled.',
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                          _cashValue(
-                            'Outstanding cash liability',
-                            _money(_summary!['outstanding_liability_minor']),
-                            bold: true,
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppTheme.riderAmberDark,
+                              foregroundColor: AbashyakaColors.pureWhite,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed:
+                                _busy ||
+                                    ((_summary!['outstanding_liability_minor']
+                                                    as num?)
+                                                ?.toInt() ??
+                                            0) <=
+                                        0
+                                ? null
+                                : _submitRemittance,
+                            icon: const Icon(Icons.upload_file_outlined),
+                            label: const Text('Submit synthetic remittance'),
                           ),
-                          _cashValue(
-                            'Pending verification',
-                            _money(_summary!['pending_remittance_minor']),
+                          const SizedBox(height: 18),
+                          Text(
+                            'Remittance history',
+                            style: Theme.of(context).textTheme.titleMedium,
                           ),
-                          _cashValue(
-                            'Disputed',
-                            _money(_summary!['disputed_remittance_minor']),
-                          ),
-                          const SizedBox(height: 12),
-                          const Text(
-                            'This liability is separate from rider earnings. Payouts and real cash operations are disabled.',
-                          ),
+                          if (_remittances.isEmpty)
+                            const ListTile(
+                              title: Text('No remittances submitted'),
+                            ),
+                          for (final item in _remittances)
+                            Card(
+                              child: ListTile(
+                                leading: const Icon(
+                                  Icons.receipt_long_outlined,
+                                ),
+                                title: Text(_money(item['amount_minor'])),
+                                subtitle: Text(
+                                  '${item['submission_reference']} · ${item['submitted_at']}',
+                                ),
+                                trailing: Text(
+                                  item['state'].toString().replaceAll('_', ' '),
+                                ),
+                              ),
+                            ),
                         ],
-                      ),
+                      ],
                     ),
                   ),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppTheme.riderAmberDark,
-                      foregroundColor: AbashyakaColors.pureWhite,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed:
-                        _busy ||
-                            ((_summary!['outstanding_liability_minor'] as num?)
-                                        ?.toInt() ??
-                                    0) <=
-                                0
-                        ? null
-                        : _submitRemittance,
-                    icon: const Icon(Icons.upload_file_outlined),
-                    label: const Text('Submit synthetic remittance'),
-                  ),
-                  const SizedBox(height: 18),
-                  Text(
-                    'Remittance history',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  if (_remittances.isEmpty)
-                    const ListTile(title: Text('No remittances submitted')),
-                  for (final item in _remittances)
-                    Card(
-                      child: ListTile(
-                        leading: const Icon(Icons.receipt_long_outlined),
-                        title: Text(_money(item['amount_minor'])),
-                        subtitle: Text(
-                          '${item['submission_reference']} · ${item['submitted_at']}',
-                        ),
-                        trailing: Text(
-                          item['state'].toString().replaceAll('_', ' '),
-                        ),
-                      ),
-                    ),
-                ],
-              ],
-            ),
-          ),
           ),
         ],
       ),

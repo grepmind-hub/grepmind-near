@@ -34,7 +34,7 @@ void main() {
   test(
     'OTP payload must match the active challenge and phone and be unexpired',
     () {
-      final now = DateTime.utc(2026, 1, 1);
+      final now = DateTime.utc(2026);
       final data = <String, dynamic>{
         'otp_code': '123456',
         'challenge_id': 'challenge',

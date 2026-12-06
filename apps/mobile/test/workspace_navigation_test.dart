@@ -220,7 +220,7 @@ void main() {
       find.descendant(of: navigation, matching: find.text('Profile')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Rider profile'), findsOneWidget);
+    expect(find.text('Rider Profile'), findsOneWidget);
     final riderLogout = find.byKey(const ValueKey('rider_logout_button'));
     await tester.ensureVisible(riderLogout);
     expect(riderLogout, findsOneWidget);

@@ -139,7 +139,6 @@ class AbashyakaPremiumHeader extends StatelessWidget {
                   shape: BoxShape.circle,
                   border: Border.all(
                     color: palette.border.withValues(alpha: 0.9),
-                    width: 1.0,
                   ),
                   boxShadow: const [
                     BoxShadow(
@@ -207,8 +206,7 @@ class AbashyakaPremiumHeader extends StatelessWidget {
             ),
             onPressed: onBackTap ?? () => Navigator.of(context).maybePop(),
           )
-        else if (leading != null)
-          leading!,
+        else ?leading,
 
         if (title != null) ...[
           const SizedBox(width: 4),
@@ -223,7 +221,7 @@ class AbashyakaPremiumHeader extends StatelessWidget {
         ] else
           const Spacer(),
 
-        if (trailing != null) trailing!,
+        ?trailing,
       ],
     );
   }

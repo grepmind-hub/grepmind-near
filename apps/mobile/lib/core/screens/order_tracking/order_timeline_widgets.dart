@@ -333,7 +333,7 @@ class _UnifiedOrderTimeline extends StatelessWidget {
             ),
           if (timelineEntries.isEmpty && error == null)
             Padding(
-              padding: EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.only(top: 10),
               child: Text(
                 'Order updates will appear here as the partner and rider progress.',
                 style: TextStyle(

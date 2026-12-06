@@ -357,7 +357,6 @@ class BusinessCard extends StatelessWidget {
                           child: Text(
                             'Call',
                             style: AbashyakaTypography.buttonText(
-                              color: AbashyakaColors.pureWhite,
                               fontSize: 12,
                             ),
                           ),

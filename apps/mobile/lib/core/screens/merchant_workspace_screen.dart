@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -406,12 +405,12 @@ class _MerchantWorkspaceScreenState
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.inbox_outlined,
                     size: 48,
                     color: AppTheme.hintText,
                   ),
-                  SizedBox(height: 16),
+                  const SizedBox(height: 16),
                   Text(
                     'No service requests yet',
                     style: TextStyle(
@@ -420,7 +419,7 @@ class _MerchantWorkspaceScreenState
                       color: context.abashyaka.textPrimary,
                     ),
                   ),
-                  SizedBox(height: 8),
+                  const SizedBox(height: 8),
                   Text(
                     'Customers will send service requests here',
                     style: TextStyle(
@@ -455,12 +454,12 @@ class _MerchantWorkspaceScreenState
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.inbox_outlined,
                     size: 64,
                     color: AppTheme.hintText,
                   ),
-                  SizedBox(height: 16),
+                  const SizedBox(height: 16),
                   Text(
                     'No service requests',
                     style: TextStyle(
@@ -469,7 +468,7 @@ class _MerchantWorkspaceScreenState
                       color: context.abashyaka.textPrimary,
                     ),
                   ),
-                  SizedBox(height: 8),
+                  const SizedBox(height: 8),
                   Text(
                     'Customers will send service requests here',
                     style: TextStyle(color: context.abashyaka.textSecondary),
@@ -614,7 +613,7 @@ class _MerchantWorkspaceScreenState
             )
           else
             Padding(
-              padding: EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.only(bottom: 12),
               child: Text(
                 'Only the business owner can edit this profile.',
                 style: TextStyle(color: context.abashyaka.textSecondary),

@@ -998,7 +998,7 @@ class _ReceiptModalSheet extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: context.abashyaka.card,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: EdgeInsets.fromLTRB(
         20,

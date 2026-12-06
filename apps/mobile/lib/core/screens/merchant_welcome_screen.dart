@@ -4,7 +4,6 @@ import 'package:grepmind_mobile/core/screens/onboarding_screen.dart';
 import 'package:grepmind_mobile/core/screens/merchant_registration_screen.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
 import 'package:grepmind_mobile/core/widgets/abashyaka_logo_mark.dart';
-import 'package:grepmind_mobile/features/branding/abashyaka_theme.dart';
 
 /// Screen 2 of the Abashyaka Merchant App Collection:
 /// "Grow Your Business with Abashyaka"
@@ -26,12 +25,12 @@ class MerchantWelcomeScreen extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Top Brand Lockup
-              Row(
+              const Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const AbashyakaLogoMark(size: 48),
-                  const SizedBox(width: 10),
-                  const Column(
+                  AbashyakaLogoMark(size: 48),
+                  SizedBox(width: 10),
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(

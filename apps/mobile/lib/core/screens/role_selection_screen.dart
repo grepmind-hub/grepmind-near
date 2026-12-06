@@ -491,7 +491,6 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen>
             padding: const EdgeInsets.fromLTRB(10, 16, 10, 14),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 // 3D Role Character Illustration
                 Image.asset(imageAsset, height: 85, fit: BoxFit.contain),

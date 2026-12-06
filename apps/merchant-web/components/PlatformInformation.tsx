@@ -7,6 +7,9 @@ type PublicBusinessProfile = {
   legal_name: string;
   trade_name: string;
   registered_address: string;
+  synthetic?: boolean;
+  public_details?: Record<string, string>;
+  registrations?: { type: string; number: string }[];
 };
 
 export function PlatformInformation() {
@@ -48,9 +51,17 @@ export function PlatformInformation() {
       {status === 'unavailable' && <p>An approved business profile is unavailable.</p>}
       {status === 'error' && <p role="alert">Could not load the business profile. Refresh to retry.</p>}
       {status === 'ready' && profile && <dl className="mt-3 space-y-1">
+        {profile.synthetic && <><dt className="font-medium">TEST DATA</dt><dd>Synthetic business profile</dd></>}
         <dt className="font-medium">Legal entity</dt><dd>{profile.legal_name}</dd>
         <dt className="font-medium">Trade name</dt><dd>{profile.trade_name}</dd>
         <dt className="font-medium">Registered address</dt><dd>{profile.registered_address}</dd>
+        {Object.entries(profile.public_details ?? {}).map(([key, value]) => <div key={key}>
+          <dt className="font-medium capitalize">{key.replaceAll('_', ' ')}</dt><dd>{value}</dd>
+        </div>)}
+        {profile.registrations?.map(({type, number}) => <div key={type + number}>
+          <dt className="font-medium uppercase">{type.replaceAll('_', ' ')}</dt><dd>{number}</dd>
+        </div>)}
+        <dt className="font-medium">Approved version</dt><dd>{profile.version}</dd>
       </dl>}
     </section>
   );

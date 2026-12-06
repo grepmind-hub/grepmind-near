@@ -236,8 +236,8 @@ class _OrderShoppingHubScreenState
           : null,
       body: SafeArea(
         child: CustomScrollView(
-          key: const ValueKey('orders_shopping_hub_scroll'),
           cacheExtent: 3500,
+          key: const ValueKey('orders_shopping_hub_scroll'),
           slivers: [
             // Top Forest Green Header Container
             SliverToBoxAdapter(
@@ -255,7 +255,6 @@ class _OrderShoppingHubScreenState
                     // Location selection & Cart button
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         Expanded(
                           child: InkWell(
@@ -879,7 +878,6 @@ class _SectionHeader extends StatelessWidget {
     final palette = context.abashyaka;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Text(
           title,
@@ -1291,7 +1289,6 @@ class _FoodGridCard extends ConsumerWidget {
                                 Text(
                                   '$currentQty',
                                   style: AbashyakaTypography.buttonText(
-                                    color: AbashyakaColors.pureWhite,
                                     fontSize: 12,
                                   ),
                                 ),
@@ -1541,7 +1538,6 @@ class _GroceryGridCard extends ConsumerWidget {
                             Text(
                               '$currentQty',
                               style: AbashyakaTypography.buttonText(
-                                color: AbashyakaColors.pureWhite,
                                 fontSize: 11,
                               ),
                             ),

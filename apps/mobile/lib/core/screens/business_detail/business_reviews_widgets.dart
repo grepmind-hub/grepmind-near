@@ -25,7 +25,7 @@ extension _BusinessReviewsSection on _BusinessDetailScreenState {
               ),
               decoration: BoxDecoration(
                 color: palette.card,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
               ),
               child: SingleChildScrollView(
                 child: Column(

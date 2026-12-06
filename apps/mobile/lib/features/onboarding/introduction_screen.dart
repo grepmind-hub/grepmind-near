@@ -113,7 +113,6 @@ class _IntroductionScreenState extends ConsumerState<IntroductionScreen> {
                             vertical: 12,
                           ),
                           child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
                               // Top Bar with Skip button aligned right
                               Align(
@@ -146,7 +145,7 @@ class _IntroductionScreenState extends ConsumerState<IntroductionScreen> {
                                       'Skip',
                                       style:
                                           AbashyakaTypography.categoryLabel(
-                                            color: AbashyakaColors.inkBlack,
+                                            
                                           ).copyWith(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w700,
@@ -167,7 +166,7 @@ class _IntroductionScreenState extends ConsumerState<IntroductionScreen> {
                                   ),
                                   width: double.infinity,
                                   fit: BoxFit.contain,
-                                  errorBuilder: (_, __, ___) => Image.asset(
+                                  errorBuilder: (_, _, _) => Image.asset(
                                     'assets/abashyaka/onboarding_3d_phone.png',
                                     height: (constraints.maxHeight * 0.38)
                                         .clamp(160.0, 310.0),
@@ -186,7 +185,6 @@ class _IntroductionScreenState extends ConsumerState<IntroductionScreen> {
                                   style:
                                       AbashyakaTypography.displayHeading(
                                         fontSize: 27,
-                                        color: AbashyakaColors.inkBlack,
                                       ).copyWith(
                                         height: 1.25,
                                         letterSpacing: -0.5,
@@ -206,7 +204,6 @@ class _IntroductionScreenState extends ConsumerState<IntroductionScreen> {
                                   textAlign: TextAlign.center,
                                   style: AbashyakaTypography.supportingText(
                                     fontSize: 14.5,
-                                    color: AbashyakaColors.secondaryText,
                                   ).copyWith(height: 1.45),
                                 ),
                               ),

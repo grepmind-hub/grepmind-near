@@ -40,8 +40,8 @@ void main() {
           );
           expect(
             biz.shopActionLabel,
-            'Book Service',
-            reason: '$trade should display Book Service',
+            trade == 'salon' ? 'Book Slot' : 'Book Service',
+            reason: '$trade should display expected booking label',
           );
         }
       },
@@ -64,7 +64,7 @@ void main() {
         );
         expect(groceryDelivery.isServiceProvider, isFalse);
         expect(groceryDelivery.shouldOpenServiceProfile, isFalse);
-        expect(groceryDelivery.shopActionLabel, 'Shop Now');
+        expect(groceryDelivery.shopActionLabel, 'Shop Grocery');
 
         // 2. Hardware walk-in store
         const hardwareShop = Business(
@@ -94,7 +94,7 @@ void main() {
         );
         expect(pharmacy.isServiceProvider, isFalse);
         expect(pharmacy.shouldOpenServiceProfile, isFalse);
-        expect(pharmacy.shopActionLabel, 'Shop Now');
+        expect(pharmacy.shopActionLabel, 'Order Medicines');
 
         // 4. Restaurant with delivery
         const restaurantDelivery = Business(

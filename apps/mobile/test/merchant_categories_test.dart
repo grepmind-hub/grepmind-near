@@ -14,10 +14,12 @@ void main() {
       apiClient.dio.interceptors.add(
         InterceptorsWrapper(
           onRequest: (request, handler) {
-            if (request.method == 'POST')
+            if (request.method == 'POST') {
               items.add({'id': 'category-1', 'name': request.data['name']});
-            if (request.method == 'PATCH')
+            }
+            if (request.method == 'PATCH') {
               items.single['name'] = request.data['name'];
+            }
             if (request.method == 'DELETE') items.clear();
             handler.resolve(
               Response(

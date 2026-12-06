@@ -47,9 +47,9 @@ class PremiumBanner extends StatelessWidget {
         child: Stack(
           children: [
             // Decorative background fluid wave
-            Positioned.fill(
+            const Positioned.fill(
               child: CustomPaint(
-                painter: const FluidWavePainter(
+                painter: FluidWavePainter(
                   variant: FluidWaveVariant.promotional,
                 ),
               ),

@@ -93,7 +93,6 @@ class NotificationNotifier extends StateNotifier<NotificationState> {
         isInitialized: true,
         fcmToken: token,
         installationId: installationId,
-        error: null,
       );
     } catch (e) {
       state = state.copyWith(isInitialized: true, error: e.toString());
@@ -104,7 +103,7 @@ class NotificationNotifier extends StateNotifier<NotificationState> {
   Future<void> refreshAfterAuth() async {
     await _manager.registerAfterAuth();
     final token = await _manager.getFcmToken();
-    state = state.copyWith(fcmToken: token, error: null);
+    state = state.copyWith(fcmToken: token);
   }
 
   /// Clear notification state on logout.

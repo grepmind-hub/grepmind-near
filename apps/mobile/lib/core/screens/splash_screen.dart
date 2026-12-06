@@ -148,7 +148,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(24, 24, 24, 235),
-                child: Column(
+                child: Center(
+                  child: SingleChildScrollView(
+                    child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     AbashyakaLogoMark(
@@ -240,6 +242,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                           : AbashyakaColors.deepMetallicTeal,
                     ),
                   ],
+                ),
+                  ),
                 ),
               ),
             ),

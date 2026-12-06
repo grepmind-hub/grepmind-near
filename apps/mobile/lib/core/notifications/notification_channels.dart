@@ -15,8 +15,6 @@ class NotificationChannels {
         description: 'One-time passwords and account security codes',
         importance: Importance.high,
         enableLights: true,
-        enableVibration: true,
-        showBadge: true,
       );
 
   static const AndroidNotificationChannel orders = AndroidNotificationChannel(
@@ -26,8 +24,6 @@ class NotificationChannels {
         'Order confirmation, preparation, pickup, and delivery updates',
     importance: Importance.high,
     enableLights: true,
-    enableVibration: true,
-    showBadge: true,
   );
 
   static const AndroidNotificationChannel deliveries =
@@ -38,8 +34,6 @@ class NotificationChannels {
             'Rider assignment, delivery progress, and completion alerts',
         importance: Importance.high,
         enableLights: true,
-        enableVibration: true,
-        showBadge: true,
       );
 
   static const AndroidNotificationChannel merchantOperations =
@@ -49,8 +43,6 @@ class NotificationChannels {
         description: 'New orders, acceptance, and merchant workflow alerts',
         importance: Importance.high,
         enableLights: true,
-        enableVibration: true,
-        showBadge: true,
       );
 
   static const AndroidNotificationChannel riderAssignments =
@@ -61,8 +53,6 @@ class NotificationChannels {
             'Delivery offers, assignments, and pickup/delivery verification',
         importance: Importance.high,
         enableLights: true,
-        enableVibration: true,
-        showBadge: true,
       );
 
   static const AndroidNotificationChannel accountSecurity =
@@ -72,8 +62,6 @@ class NotificationChannels {
         description: 'Login alerts, role changes, and security notifications',
         importance: Importance.high,
         enableLights: true,
-        enableVibration: true,
-        showBadge: true,
       );
 
   static const AndroidNotificationChannel promotions =
@@ -82,7 +70,6 @@ class NotificationChannels {
         'Promotions',
         description: 'Offers, discounts, and promotional announcements',
         importance: Importance.low,
-        enableLights: false,
         enableVibration: false,
         showBadge: false,
       );

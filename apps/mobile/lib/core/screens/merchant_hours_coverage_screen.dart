@@ -241,8 +241,8 @@ class _MerchantHoursCoverageScreenState
             ),
             child: Row(
               children: [
-                Icon(Icons.info_outline, color: AppTheme.primary, size: 22),
-                SizedBox(width: 12),
+                const Icon(Icons.info_outline, color: AppTheme.primary, size: 22),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     'Set weekly store & booking hours. Customers see real-time "Open Now" or "Closed" statuses.',
@@ -575,7 +575,7 @@ class _MerchantHoursCoverageScreenState
                     ),
                   ),
                   Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Text(
                       'to',
                       style: TextStyle(

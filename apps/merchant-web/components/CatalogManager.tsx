@@ -1,7 +1,7 @@
 'use strict';
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CatalogPack, ProductItem, ProductWrite, ServiceItem } from '../lib/types';
 import { Plus, Search, Check, X, Package, Wrench, UploadCloud, Image as ImageIcon, Loader2, Pencil } from 'lucide-react';
 import { uploadMerchantImage } from '../lib/api';
@@ -38,6 +38,14 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
   onDeleteService,
 }) => {
   const [activeTab, setActiveTab] = useState<'products' | 'services'>('products');
+  const [gstOptions, setGstOptions] = useState<number[]>([]);
+  useEffect(() => {
+    const abort = new AbortController();
+    fetch('/api/v1/platform/gst-rate-options', { signal: abort.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((body) => { if (body) setGstOptions(body.data); }).catch(() => {});
+    return () => abort.abort();
+  }, []);
   const [searchQuery, setSearchQuery] = useState('');
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
   const [isAddServiceOpen, setIsAddServiceOpen] = useState(false);
@@ -368,7 +376,10 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
               <div className="grid gap-3 sm:grid-cols-2 [&_label]:text-xs [&_input:not([type=checkbox])]:block [&_input:not([type=checkbox])]:w-full [&_input:not([type=checkbox])]:rounded-lg [&_input:not([type=checkbox])]:border [&_input:not([type=checkbox])]:p-2">
                 <label>Unit<input name="unit" defaultValue={editingProduct?.unitLabel} maxLength={40} /></label>
                 <label>MRP (₹)<input name="mrp" type="number" min={0} step="0.01" defaultValue={editingProduct?.mrp} /></label>
-                <label>GST rate (basis points)<input name="gst" type="number" min={0} max={10000} defaultValue={editingProduct?.gstRateBps} /></label>
+                <label>GST rate (basis points)<input name="gst" list="merchant-gst-rates" type="number" min={0} max={10000} defaultValue={editingProduct?.gstRateBps} /></label>
+                <datalist id="merchant-gst-rates">
+                  {gstOptions.map((rate) => <option key={rate} value={rate} label={`${rate / 100}%`} />)}
+                </datalist>
                 <label>Barcode<input name="barcode" defaultValue={editingProduct?.barcode} /></label>
                 <label>Grocery category<input name="grocery_category" defaultValue={editingProduct?.groceryCategory} /></label>
                 {allowDietary && <label>Dietary type <select name="dietary_type" defaultValue={editingProduct?.dietaryType ?? ''}>

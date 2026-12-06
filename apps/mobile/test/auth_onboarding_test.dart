@@ -33,7 +33,7 @@ void main() {
   ) async {
     await tester.pumpWidget(const MaterialApp(home: SplashScreen()));
 
-    expect(find.byType(Image), findsNWidgets(2));
+    expect(find.byType(Image), findsOneWidget);
     expect(find.text('ସବୁ ଆବଶ୍ୟକତା,\nଆପଣଙ୍କ ପାଖରେ।'), findsOneWidget);
     final images = tester.widgetList<Image>(find.byType(Image));
     expect(
@@ -44,10 +44,7 @@ void main() {
             : provider;
         return (asset as AssetImage).assetName;
       }),
-      containsAll([
-        'assets/abashyaka/splash_emblem.png',
-        'assets/abashyaka/splash_landscape.png',
-      ]),
+      contains('assets/abashyaka/splash_landscape.png'),
     );
     expect(find.text('Everything You Need, Locally.'), findsOneWidget);
   });

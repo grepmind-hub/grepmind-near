@@ -20,7 +20,7 @@ class Category3DIcon extends StatelessWidget {
         width: size,
         height: size,
         fit: BoxFit.contain,
-        errorBuilder: (_, __, ___) => _buildFallbackIcon(categoryId),
+        errorBuilder: (_, _, _) => _buildFallbackIcon(categoryId),
       );
     }
     return _buildFallbackIcon(categoryId);

@@ -19,7 +19,6 @@ import 'package:grepmind_mobile/core/widgets/category_outline_icon.dart';
 import 'package:grepmind_mobile/core/widgets/discovery_controls.dart';
 import 'package:grepmind_mobile/core/widgets/home_campaign_carousel.dart';
 import 'package:grepmind_mobile/core/widgets/fluid_wave_background.dart';
-import 'package:grepmind_mobile/core/widgets/fluid_wave_painter.dart';
 import 'package:grepmind_mobile/core/widgets/premium_network_image.dart';
 import 'package:grepmind_mobile/features/location/location_selection_sheet.dart';
 
@@ -497,7 +496,7 @@ class _HeaderCardState extends State<_HeaderCard> {
               left: 0,
               right: 0,
               height: 240,
-              child: FluidWaveBackground(variant: FluidWaveVariant.discovery),
+              child: FluidWaveBackground(),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
@@ -556,7 +555,6 @@ class _HeaderCardState extends State<_HeaderCard> {
                                     style: AbashyakaTypography.odiaScript(
                                       fontSize: 13,
                                       color: AbashyakaColors.metallicGold,
-                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                 ],
@@ -846,7 +844,7 @@ class _HealthcareNearYouSection extends StatelessWidget {
                             color: context.abashyaka.textPrimary,
                           ),
                         ),
-                        SizedBox(height: 2),
+                        const SizedBox(height: 2),
                         Text(
                           'Find registered clinics and healthcare centres',
                           style: TextStyle(

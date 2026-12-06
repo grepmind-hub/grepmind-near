@@ -31,12 +31,12 @@ class AndroidNotificationPermissionGateway
 
   @override
   Future<bool?> isEnabled() =>
-      _supported ? _android!.areNotificationsEnabled() : Future.value(null);
+      _supported ? _android!.areNotificationsEnabled() : Future.value();
 
   @override
   Future<bool?> request() => _supported
       ? _android!.requestNotificationsPermission()
-      : Future.value(null);
+      : Future.value();
 
   @override
   Future<bool> wasRequested() async =>
