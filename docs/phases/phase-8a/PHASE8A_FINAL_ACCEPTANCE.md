@@ -4,7 +4,7 @@
 **Branch:** `abashyaka-dev-9-healthcare` (branched from `abashyaka-dev-8-payment` at `4e2639a`)  
 **Migration:** `092_healthcare_foundation.sql` (applied to isolated QA `abashyaka-postgres` with `abashyaka_api` least-privilege DML grants)  
 **Live Financial Gates:** `f|f|f|f|f|f|f` (`0 / 7` enabled — Phase 7C PhonePe/UPI remains **ON HOLD**)  
-**Installed APK SHA-256:** `C2EA348602F9B8CAADB23A586A8CD1BDDC234F239DA5B209088D1158E4C209F3`  
+**Installed APK SHA-256:** `36295CE936F63B0FA31D39FA72BD3BB28D9DF55600C1B93DA9AED7F57EB6C068`  
 **Decision:** **CONDITIONAL GO (QA / Staging Accepted with Open Polish Items — NO-GO for Public Production Until P0/P1 Auth & Flutter Test Items Are Closed)**
 
 ---
