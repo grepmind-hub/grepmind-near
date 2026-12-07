@@ -312,24 +312,36 @@ class _MerchantHealthcareScreenState
                                       children: [
                                         if (st == 'requested')
                                           ElevatedButton(
+                                            style: ElevatedButton.styleFrom(
+                                              minimumSize: const Size(0, 40),
+                                            ),
                                             onPressed: () =>
                                                 _updateStatus(id, 'accepted'),
                                             child: const Text('Confirm'),
                                           ),
                                         if (st == 'accepted')
                                           ElevatedButton(
+                                            style: ElevatedButton.styleFrom(
+                                              minimumSize: const Size(0, 40),
+                                            ),
                                             onPressed: () =>
                                                 _updateStatus(id, 'checked_in'),
                                             child: const Text('Check In'),
                                           ),
                                         if (st == 'checked_in')
                                           ElevatedButton(
+                                            style: ElevatedButton.styleFrom(
+                                              minimumSize: const Size(0, 40),
+                                            ),
                                             onPressed: () =>
                                                 _updateStatus(id, 'in_progress'),
                                             child: const Text('Start'),
                                           ),
                                         if (st == 'in_progress')
                                           ElevatedButton(
+                                            style: ElevatedButton.styleFrom(
+                                              minimumSize: const Size(0, 40),
+                                            ),
                                             onPressed: () =>
                                                 _updateStatus(id, 'completed'),
                                             child: const Text('Complete'),

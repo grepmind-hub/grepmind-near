@@ -8,6 +8,7 @@ import 'package:grepmind_mobile/core/network/api_client.dart';
 import 'package:grepmind_mobile/core/screens/appointment_history_screen.dart';
 import 'package:grepmind_mobile/core/screens/doctor_booking_screen.dart';
 import 'package:grepmind_mobile/core/screens/doctor_directory_screen.dart';
+import 'package:grepmind_mobile/core/theme/app_theme.dart';
 import 'package:grepmind_mobile/core/widgets/visiting_doctors_section.dart';
 
 void main() {
@@ -111,8 +112,13 @@ void main() {
     );
 
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(home: AppointmentHistoryScreen()),
+      ProviderScope(
+        child: Builder(
+          builder: (context) => MaterialApp(
+            theme: AppTheme.lightTheme(context),
+            home: const AppointmentHistoryScreen(),
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();

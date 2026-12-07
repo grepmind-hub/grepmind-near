@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grepmind_mobile/core/network/api_client.dart';
 import 'package:grepmind_mobile/core/models/business.dart';
+import 'package:grepmind_mobile/core/models/healthcare_models.dart';
 import 'package:grepmind_mobile/core/notifications/notification_provider.dart';
 import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/providers/home_feed_provider.dart';
 import 'package:grepmind_mobile/core/screens/business_detail_screen.dart';
 import 'package:grepmind_mobile/core/screens/explore_screen.dart';
 import 'package:grepmind_mobile/core/screens/doctor_directory_screen.dart';
+import 'package:grepmind_mobile/core/screens/doctor_profile_screen.dart';
 import 'package:grepmind_mobile/core/screens/search_results_screen.dart';
 import 'package:grepmind_mobile/core/screens/local_listing_search_screen.dart';
 import 'package:grepmind_mobile/core/screens/home_new_near_you_screen.dart';
@@ -776,94 +778,249 @@ class _HomeCategoryRail extends StatelessWidget {
   }
 }
 
-class _HealthcareNearYouSection extends StatelessWidget {
+class _HealthcareNearYouSection extends ConsumerStatefulWidget {
   final VoidCallback onTap;
   const _HealthcareNearYouSection({required this.onTap});
 
   @override
+  ConsumerState<_HealthcareNearYouSection> createState() =>
+      _HealthcareNearYouSectionState();
+}
+
+class _HealthcareNearYouSectionState
+    extends ConsumerState<_HealthcareNearYouSection> {
+  List<DoctorSummary> _doctors = const [];
+  String _lastLocationKey = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDoctors();
+  }
+
+  Future<void> _loadDoctors() async {
+    final location = ref.read(appLocationProvider);
+    final key = '${location.cityName}|${location.localityName}';
+    _lastLocationKey = key;
+    try {
+      final res = await apiClient.get(
+        '/healthcare/doctors',
+        queryParameters: {
+          if (location.cityName.isNotEmpty) 'city': location.cityName,
+          if (location.localityName.isNotEmpty)
+            'locality': location.localityName,
+          'limit': 5,
+        },
+      );
+      final data = res.data;
+      final raw = (data is Map ? data['data'] : null) as List<dynamic>? ??
+          const [];
+      final parsed = raw
+          .whereType<Map>()
+          .map((e) => DoctorSummary.fromJson(Map<String, dynamic>.from(e)))
+          .toList(growable: false);
+      if (!mounted) return;
+      setState(() => _doctors = parsed);
+    } catch (_) {
+      // Keep fallback card visible if healthcare feed is unavailable.
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final location = ref.watch(appLocationProvider);
+    final locationKey = '${location.cityName}|${location.localityName}';
+    if (locationKey != _lastLocationKey) {
+      Future.microtask(_loadDoctors);
+    }
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Doctors near you',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              color: context.abashyaka.textPrimary,
-              letterSpacing: -0.2,
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Doctors near you',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: context.abashyaka.textPrimary,
+                  letterSpacing: -0.2,
+                ),
+              ),
+              InkWell(
+                onTap: widget.onTap,
+                child: Text(
+                  'See all →',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: context.abashyaka.accent,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
-          InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(18),
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: context.abashyaka.card,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: context.abashyaka.border),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.03),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: context.abashyaka.accentSurface,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Center(
-                      child: Icon(
-                        Icons.health_and_safety_rounded,
-                        color: context.abashyaka.accent,
-                        size: 24,
+          if (_doctors.isNotEmpty)
+            SizedBox(
+              height: 122,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: _doctors.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                itemBuilder: (context, idx) {
+                  final doc = _doctors[idx];
+                  return InkWell(
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => DoctorProfileScreen(doctorId: doc.id),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Clinics & health facilities',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: context.abashyaka.textPrimary,
+                    borderRadius: BorderRadius.circular(18),
+                    child: Container(
+                      width: 245,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: context.abashyaka.card,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: context.abashyaka.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 18,
+                                backgroundColor:
+                                    context.abashyaka.accentSurface,
+                                child: Icon(
+                                  Icons.medical_services_outlined,
+                                  size: 18,
+                                  color: context.abashyaka.accent,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      doc.fullName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: context.abashyaka.textPrimary,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${doc.specializationNameEn} · ${doc.qualifications}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: context.abashyaka.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Find registered clinics and healthcare centres',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: context.abashyaka.textMuted,
+                          Text(
+                            doc.nextSlotLabel != null
+                                ? 'Next: ${doc.nextSlotLabel}'
+                                : '${doc.locationCount} consultation location${doc.locationCount == 1 ? '' : 's'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: context.abashyaka.accent,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: context.abashyaka.textMuted,
-                    size: 22,
-                  ),
-                ],
+                  );
+                },
+              ),
+            )
+          else
+            InkWell(
+              onTap: widget.onTap,
+              borderRadius: BorderRadius.circular(18),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: context.abashyaka.card,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: context.abashyaka.border),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.03),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: context.abashyaka.accentSurface,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Center(
+                        child: Icon(
+                          Icons.health_and_safety_rounded,
+                          color: context.abashyaka.accent,
+                          size: 24,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Clinics & health facilities',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: context.abashyaka.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Find registered clinics and healthcare centres',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: context.abashyaka.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: context.abashyaka.textMuted,
+                      size: 22,
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
