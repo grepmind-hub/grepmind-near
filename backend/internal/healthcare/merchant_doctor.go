@@ -33,15 +33,17 @@ func (s *Service) ListMerchantVisitingDoctors(w http.ResponseWriter, r *http.Req
 		SELECT
 			dl.id AS location_id, dl.doctor_id, dl.location_type, dl.association_status,
 			dl.consultation_fee_minor, dl.display_notes, dl.is_active,
-			dp.full_name, dp.qualifications, dp.registration_number, dp.registration_authority,
-			dp.verification_status, dp.operational_status,
+			dp.full_name, COALESCE(dp.profile_photo_url, ''), dp.qualifications,
+			dp.primary_specialization_id, dp.registration_number, dp.registration_authority,
+			dp.verification_status, dp.operational_status, COALESCE(dp.experience_years, 0),
+			dp.languages_spoken, COALESCE(dp.bio, ''), (dp.created_by = $2) AS created_by_me,
 			sp.name_en AS specialization_name_en
 		FROM doctor_locations dl
 		JOIN doctor_profiles dp ON dp.id = dl.doctor_id
 		JOIN specializations sp ON sp.id = dp.primary_specialization_id
 		WHERE dl.business_id = $1
 		ORDER BY dl.association_status = 'approved' DESC, dp.full_name ASC
-	`, businessID)
+	`, businessID, userID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to load visiting doctors.")
 		return
@@ -50,29 +52,36 @@ func (s *Service) ListMerchantVisitingDoctors(w http.ResponseWriter, r *http.Req
 
 	out := make([]map[string]any, 0)
 	for rows.Next() {
-		var locID, docID, locType, assocStatus, notes, docName, qual, regNum, regAuth, verStatus, opStatus, specEn string
-		var feeMinor int
-		var isActive bool
+		var locID, docID, locType, assocStatus, notes, docName, photo, qual, specID, regNum, regAuth, verStatus, opStatus, bio, specEn string
+		var feeMinor, expYears int
+		var isActive, createdByMe bool
+		var langsRaw []byte
 		if err := rows.Scan(&locID, &docID, &locType, &assocStatus, &feeMinor, &notes, &isActive,
-			&docName, &qual, &regNum, &regAuth, &verStatus, &opStatus, &specEn); err != nil {
+			&docName, &photo, &qual, &specID, &regNum, &regAuth, &verStatus, &opStatus, &expYears, &langsRaw, &bio, &createdByMe, &specEn); err != nil {
 			continue
 		}
 		out = append(out, map[string]any{
-			"location_id":            locID,
-			"doctor_id":              docID,
-			"location_type":          locType,
-			"association_status":     assocStatus,
-			"consultation_fee_minor": feeMinor,
-			"display_notes":          notes,
-			"is_active":              isActive,
-			"doctor_name":            docName,
-			"qualifications":         qual,
-			"registration_number":    regNum,
-			"registration_authority": regAuth,
-			"verification_status":    verStatus,
-			"operational_status":     opStatus,
-			"specialization_name_en": specEn,
-			"schedules":              s.loadLocationScheduleSummaries(r, locID),
+			"location_id":               locID,
+			"doctor_id":                 docID,
+			"location_type":             locType,
+			"association_status":        assocStatus,
+			"consultation_fee_minor":    feeMinor,
+			"display_notes":             notes,
+			"is_active":                 isActive,
+			"doctor_name":               docName,
+			"profile_photo_url":         photo,
+			"qualifications":            qual,
+			"primary_specialization_id": specID,
+			"registration_number":       regNum,
+			"registration_authority":    regAuth,
+			"verification_status":       verStatus,
+			"operational_status":        opStatus,
+			"experience_years":          expYears,
+			"languages_spoken":          parsePgTextArray(string(langsRaw)),
+			"bio":                       bio,
+			"created_by_me":             createdByMe,
+			"specialization_name_en":    specEn,
+			"schedules":                 s.loadLocationScheduleSummaries(r, locID),
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -502,13 +511,15 @@ func (s *Service) CreateDoctorScheduleException(w http.ResponseWriter, r *http.R
 
 // GetMyDoctorProfile returns the authenticated doctor's own profile & credentials summary.
 func (s *Service) GetMyDoctorProfile(w http.ResponseWriter, r *http.Request, userID string) {
-	var id, fullName, qual, regNum, regAuth, verStatus, opStatus string
+	var id, fullName, photo, qual, regNum, regAuth, verStatus, opStatus, bio string
 	var isPublic bool
+	var expYears sql.NullInt64
+	var langsRaw []byte
 	err := s.db.QueryRowxContext(r.Context(), `
-		SELECT id, full_name, qualifications, registration_number, registration_authority,
-		       verification_status, operational_status, is_public_approved
+		SELECT id, full_name, COALESCE(profile_photo_url, ''), qualifications, registration_number, registration_authority,
+		       verification_status, operational_status, is_public_approved, experience_years, languages_spoken, COALESCE(bio, '')
 		FROM doctor_profiles WHERE user_id = $1
-	`, userID).Scan(&id, &fullName, &qual, &regNum, &regAuth, &verStatus, &opStatus, &isPublic)
+	`, userID).Scan(&id, &fullName, &photo, &qual, &regNum, &regAuth, &verStatus, &opStatus, &isPublic, &expYears, &langsRaw, &bio)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			writeError(w, http.StatusNotFound, "NOT_FOUND", "Doctor profile not found for this account.")
@@ -517,18 +528,361 @@ func (s *Service) GetMyDoctorProfile(w http.ResponseWriter, r *http.Request, use
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to load doctor profile.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	data := map[string]any{
+		"id":                     id,
+		"full_name":              fullName,
+		"profile_photo_url":      photo,
+		"qualifications":         qual,
+		"registration_number":    regNum,
+		"registration_authority": regAuth,
+		"verification_status":    verStatus,
+		"operational_status":     opStatus,
+		"is_public_approved":     isPublic,
+		"languages_spoken":       parsePgTextArray(string(langsRaw)),
+		"bio":                    bio,
+	}
+	if expYears.Valid {
+		data["experience_years"] = expYears.Int64
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": data})
+}
+
+// UpdateMyDoctorProfile updates safe self-service fields while keeping verified credentials locked to Admin.
+func (s *Service) UpdateMyDoctorProfile(w http.ResponseWriter, r *http.Request, userID string) {
+	var req struct {
+		Bio               *string  `json:"bio"`
+		LanguagesSpoken   []string `json:"languages_spoken"`
+		ExperienceYears   *int     `json:"experience_years"`
+		OperationalStatus *string  `json:"operational_status"`
+		ProfilePhotoURL   *string  `json:"profile_photo_url"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid profile update payload.")
+		return
+	}
+	if req.OperationalStatus != nil {
+		switch strings.TrimSpace(*req.OperationalStatus) {
+		case "active", "unavailable":
+		default:
+			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "operational_status must be active or unavailable.")
+			return
+		}
+	}
+	var doctorID, curBio, curOpStatus, curPhoto string
+	var curExp sql.NullInt64
+	var curLangsRaw []byte
+	err := s.db.QueryRowxContext(r.Context(), `
+		SELECT id, COALESCE(bio, ''), operational_status, COALESCE(profile_photo_url, ''), experience_years, languages_spoken
+		FROM doctor_profiles WHERE user_id = $1
+	`, userID).Scan(&doctorID, &curBio, &curOpStatus, &curPhoto, &curExp, &curLangsRaw)
+	if err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Doctor profile not found for this account.")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to load doctor profile.")
+		return
+	}
+	if req.Bio != nil {
+		curBio = strings.TrimSpace(*req.Bio)
+	}
+	if req.OperationalStatus != nil {
+		curOpStatus = strings.TrimSpace(*req.OperationalStatus)
+	}
+	if req.ProfilePhotoURL != nil {
+		curPhoto = strings.TrimSpace(*req.ProfilePhotoURL)
+	}
+	if req.ExperienceYears != nil && *req.ExperienceYears >= 0 {
+		curExp = sql.NullInt64{Int64: int64(*req.ExperienceYears), Valid: true}
+	}
+	langs := parsePgTextArray(string(curLangsRaw))
+	if req.LanguagesSpoken != nil && len(req.LanguagesSpoken) > 0 {
+		langs = req.LanguagesSpoken
+	}
+	if _, err := s.db.ExecContext(r.Context(), `
+		UPDATE doctor_profiles
+		SET bio = $2,
+		    languages_spoken = $3,
+		    experience_years = $4,
+		    operational_status = $5,
+		    profile_photo_url = NULLIF($6, ''),
+		    updated_at = now()
+		WHERE id = $1
+	`, doctorID, curBio, pq.Array(langs), curExp, curOpStatus, curPhoto); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to update doctor profile.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"id": doctorID, "updated": true}})
+}
+
+// MerchantCreateDoctor lets an approved pharmacy/clinic submit a new doctor profile (pending Admin verification).
+func (s *Service) MerchantCreateDoctor(w http.ResponseWriter, r *http.Request, userID string) {
+	businessID := r.PathValue("id")
+	if _, ok := s.AuthorizeBusiness(r.Context(), userID, businessID, "manage"); !ok {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "Only owner or manager can add doctors to this business.")
+		return
+	}
+	var bizApproved bool
+	_ = s.db.QueryRowxContext(r.Context(), `SELECT status = 'approved' FROM businesses WHERE id = $1`, businessID).Scan(&bizApproved)
+	if !bizApproved {
+		writeError(w, http.StatusConflict, "BUSINESS_NOT_APPROVED", "Your business must be approved before adding doctors.")
+		return
+	}
+	var req struct {
+		FullName                string   `json:"full_name"`
+		Qualifications          string   `json:"qualifications"`
+		PrimarySpecializationID string   `json:"primary_specialization_id"`
+		RegistrationNumber      string   `json:"registration_number"`
+		RegistrationAuthority   string   `json:"registration_authority"`
+		ExperienceYears         *int     `json:"experience_years"`
+		LanguagesSpoken         []string `json:"languages_spoken"`
+		Bio                     string   `json:"bio"`
+		LocationType            string   `json:"location_type"`
+		ConsultationFeeMinor    int      `json:"consultation_fee_minor"`
+		DisplayNotes            string   `json:"display_notes"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid doctor payload.")
+		return
+	}
+	if strings.TrimSpace(req.FullName) == "" || strings.TrimSpace(req.PrimarySpecializationID) == "" ||
+		strings.TrimSpace(req.RegistrationNumber) == "" || strings.TrimSpace(req.RegistrationAuthority) == "" ||
+		req.ConsultationFeeMinor < 0 {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "full_name, primary_specialization_id, registration_number, registration_authority, and valid consultation_fee_minor are required.")
+		return
+	}
+	locType := strings.TrimSpace(req.LocationType)
+	if locType == "" {
+		locType = "pharmacy"
+	}
+	if len(req.LanguagesSpoken) == 0 {
+		req.LanguagesSpoken = []string{"English", "Odia"}
+	}
+
+	tx, err := s.db.BeginTxx(r.Context(), nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to start transaction.")
+		return
+	}
+	defer tx.Rollback()
+
+	docID := uuid.NewString()
+	_, err = tx.ExecContext(r.Context(), `
+		INSERT INTO doctor_profiles (
+			id, full_name, qualifications, primary_specialization_id,
+			registration_number, registration_authority, experience_years,
+			languages_spoken, bio, verification_status, is_public_approved, created_by
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending_verification', false, $10)
+	`, docID, strings.TrimSpace(req.FullName), strings.TrimSpace(req.Qualifications),
+		strings.TrimSpace(req.PrimarySpecializationID), strings.TrimSpace(req.RegistrationNumber),
+		strings.TrimSpace(req.RegistrationAuthority), req.ExperienceYears,
+		pq.Array(req.LanguagesSpoken), strings.TrimSpace(req.Bio), userID)
+	if err != nil {
+		if isUniqueViolation(err) {
+			writeError(w, http.StatusConflict, "DUPLICATE_DOCTOR_REGISTRATION", "A doctor with this registration authority and registration number already exists.")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to submit doctor profile.")
+		return
+	}
+
+	locID := uuid.NewString()
+	if _, err := tx.ExecContext(r.Context(), `
+		INSERT INTO doctor_locations (
+			id, doctor_id, business_id, location_type, association_status,
+			initiated_by_user_id, location_authorized_at, consultation_fee_minor, display_notes
+		) VALUES ($1, $2, $3, $4, 'pending_admin_approval', $5, now(), $6, $7)
+	`, locID, docID, businessID, locType, userID, req.ConsultationFeeMinor, strings.TrimSpace(req.DisplayNotes)); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to link doctor to business.")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to commit doctor submission.")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
 		"data": map[string]any{
-			"id":                     id,
-			"full_name":              fullName,
-			"qualifications":         qual,
-			"registration_number":    regNum,
-			"registration_authority": regAuth,
-			"verification_status":    verStatus,
-			"operational_status":     opStatus,
-			"is_public_approved":     isPublic,
+			"doctor_id":           docID,
+			"location_id":         locID,
+			"verification_status": "pending_verification",
+			"association_status":  "pending_admin_approval",
 		},
 	})
+}
+
+// MerchantUpdateDoctor updates a doctor profile created by this merchant (verified credentials stay locked after Admin approval).
+func (s *Service) MerchantUpdateDoctor(w http.ResponseWriter, r *http.Request, userID string) {
+	businessID := r.PathValue("id")
+	doctorID := r.PathValue("doctorId")
+	if _, ok := s.AuthorizeBusiness(r.Context(), userID, businessID, "manage"); !ok {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "Only owner or manager can update doctors for this business.")
+		return
+	}
+	var req struct {
+		FullName                *string  `json:"full_name"`
+		Qualifications          *string  `json:"qualifications"`
+		PrimarySpecializationID *string  `json:"primary_specialization_id"`
+		RegistrationNumber      *string  `json:"registration_number"`
+		RegistrationAuthority   *string  `json:"registration_authority"`
+		ExperienceYears         *int     `json:"experience_years"`
+		LanguagesSpoken         []string `json:"languages_spoken"`
+		Bio                     *string  `json:"bio"`
+		ProfilePhotoURL         *string  `json:"profile_photo_url"`
+		ConsultationFeeMinor    *int     `json:"consultation_fee_minor"`
+		DisplayNotes            *string  `json:"display_notes"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid doctor update payload.")
+		return
+	}
+
+	var locID, verStatus, curName, curQual, curSpecID, curRegNum, curRegAuth, curBio, curPhoto string
+	var createdBy sql.NullString
+	var curExp sql.NullInt64
+	var curLangsRaw []byte
+	err := s.db.QueryRowxContext(r.Context(), `
+		SELECT dl.id, dp.verification_status, dp.created_by::text,
+		       dp.full_name, dp.qualifications, dp.primary_specialization_id,
+		       dp.registration_number, dp.registration_authority,
+		       dp.experience_years, dp.languages_spoken, COALESCE(dp.bio, ''), COALESCE(dp.profile_photo_url, '')
+		FROM doctor_profiles dp
+		JOIN doctor_locations dl ON dl.doctor_id = dp.id
+		WHERE dp.id = $1 AND dl.business_id = $2
+	`, doctorID, businessID).Scan(&locID, &verStatus, &createdBy, &curName, &curQual, &curSpecID, &curRegNum, &curRegAuth, &curExp, &curLangsRaw, &curBio, &curPhoto)
+	if err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Doctor is not associated with this business.")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to load doctor.")
+		return
+	}
+	if !createdBy.Valid || createdBy.String != userID {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "Only the merchant who added this doctor can edit their profile.")
+		return
+	}
+	if verStatus == "verified" && (req.FullName != nil || req.Qualifications != nil || req.PrimarySpecializationID != nil || req.RegistrationNumber != nil || req.RegistrationAuthority != nil) {
+		writeError(w, http.StatusForbidden, "VERIFIED_CREDENTIALS_LOCKED", "Verified doctor credentials can only be modified by Admin.")
+		return
+	}
+
+	if req.FullName != nil && strings.TrimSpace(*req.FullName) != "" {
+		curName = strings.TrimSpace(*req.FullName)
+	}
+	if req.Qualifications != nil {
+		curQual = strings.TrimSpace(*req.Qualifications)
+	}
+	if req.PrimarySpecializationID != nil && strings.TrimSpace(*req.PrimarySpecializationID) != "" {
+		curSpecID = strings.TrimSpace(*req.PrimarySpecializationID)
+	}
+	if req.RegistrationNumber != nil && strings.TrimSpace(*req.RegistrationNumber) != "" {
+		curRegNum = strings.TrimSpace(*req.RegistrationNumber)
+	}
+	if req.RegistrationAuthority != nil && strings.TrimSpace(*req.RegistrationAuthority) != "" {
+		curRegAuth = strings.TrimSpace(*req.RegistrationAuthority)
+	}
+	if req.ExperienceYears != nil && *req.ExperienceYears >= 0 {
+		curExp = sql.NullInt64{Int64: int64(*req.ExperienceYears), Valid: true}
+	}
+	langs := parsePgTextArray(string(curLangsRaw))
+	if req.LanguagesSpoken != nil && len(req.LanguagesSpoken) > 0 {
+		langs = req.LanguagesSpoken
+	}
+	if req.Bio != nil {
+		curBio = strings.TrimSpace(*req.Bio)
+	}
+	if req.ProfilePhotoURL != nil {
+		curPhoto = strings.TrimSpace(*req.ProfilePhotoURL)
+	}
+
+	if _, err := s.db.ExecContext(r.Context(), `
+		UPDATE doctor_profiles
+		SET full_name = $2,
+		    qualifications = $3,
+		    primary_specialization_id = $4,
+		    registration_number = $5,
+		    registration_authority = $6,
+		    experience_years = $7,
+		    languages_spoken = $8,
+		    bio = $9,
+		    profile_photo_url = NULLIF($10, ''),
+		    updated_at = now()
+		WHERE id = $1
+	`, doctorID, curName, curQual, curSpecID, curRegNum, curRegAuth, curExp, pq.Array(langs), curBio, curPhoto); err != nil {
+		if isUniqueViolation(err) {
+			writeError(w, http.StatusConflict, "DUPLICATE_DOCTOR_REGISTRATION", "A doctor with this registration authority and registration number already exists.")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to update doctor profile.")
+		return
+	}
+	if req.ConsultationFeeMinor != nil && *req.ConsultationFeeMinor >= 0 {
+		_, _ = s.db.ExecContext(r.Context(), `UPDATE doctor_locations SET consultation_fee_minor = $2, updated_at = now() WHERE id = $1`, locID, *req.ConsultationFeeMinor)
+	}
+	if req.DisplayNotes != nil {
+		_, _ = s.db.ExecContext(r.Context(), `UPDATE doctor_locations SET display_notes = $2, updated_at = now() WHERE id = $1`, locID, strings.TrimSpace(*req.DisplayNotes))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"doctor_id": doctorID, "updated": true}})
+}
+
+// MerchantDeleteDoctor removes a doctor from this business (and deletes unverified profiles created by this merchant).
+func (s *Service) MerchantDeleteDoctor(w http.ResponseWriter, r *http.Request, userID string) {
+	businessID := r.PathValue("id")
+	doctorID := r.PathValue("doctorId")
+	if _, ok := s.AuthorizeBusiness(r.Context(), userID, businessID, "manage"); !ok {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "Only owner or manager can remove doctors from this business.")
+		return
+	}
+	var locID, verStatus string
+	var createdBy sql.NullString
+	err := s.db.QueryRowxContext(r.Context(), `
+		SELECT dl.id, dp.verification_status, dp.created_by::text
+		FROM doctor_locations dl
+		JOIN doctor_profiles dp ON dp.id = dl.doctor_id
+		WHERE dl.business_id = $1 AND dl.doctor_id = $2
+	`, businessID, doctorID).Scan(&locID, &verStatus, &createdBy)
+	if err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Doctor is not associated with this business.")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to inspect doctor association.")
+		return
+	}
+
+	var apptCount int
+	_ = s.db.QueryRowxContext(r.Context(), `SELECT COUNT(*) FROM service_requests WHERE doctor_location_id = $1`, locID).Scan(&apptCount)
+	if apptCount > 0 {
+		writeError(w, http.StatusConflict, "APPOINTMENTS_EXIST", "Cannot remove a doctor who has appointments at this location.")
+		return
+	}
+
+	tx, err := s.db.BeginTxx(r.Context(), nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to start transaction.")
+		return
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(r.Context(), `DELETE FROM doctor_locations WHERE id = $1`, locID); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to remove doctor association.")
+		return
+	}
+	profileDeleted := false
+	if createdBy.Valid && createdBy.String == userID && verStatus != "verified" {
+		var remainingLocs, totalAppts int
+		_ = tx.QueryRowxContext(r.Context(), `SELECT COUNT(*) FROM doctor_locations WHERE doctor_id = $1`, doctorID).Scan(&remainingLocs)
+		_ = tx.QueryRowxContext(r.Context(), `SELECT COUNT(*) FROM service_requests WHERE doctor_id = $1`, doctorID).Scan(&totalAppts)
+		if remainingLocs == 0 && totalAppts == 0 {
+			_, _ = tx.ExecContext(r.Context(), `DELETE FROM doctor_profiles WHERE id = $1`, doctorID)
+			profileDeleted = true
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to complete removal.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"doctor_id": doctorID, "removed": true, "profile_deleted": profileDeleted}})
 }
 
 // ListMyDoctorLocations lists all pharmacy/clinic/hospital associations for the authenticated doctor.

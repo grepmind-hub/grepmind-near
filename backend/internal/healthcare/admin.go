@@ -141,9 +141,11 @@ func (s *Service) AdminUpdateSpecialization(w http.ResponseWriter, r *http.Reque
 func (s *Service) AdminListDoctors(w http.ResponseWriter, r *http.Request, _ string) {
 	verStatus := strings.TrimSpace(r.URL.Query().Get("verification_status"))
 	rows, err := s.db.QueryxContext(r.Context(), `
-		SELECT dp.id, dp.full_name, dp.qualifications, dp.registration_number, dp.registration_authority,
+		SELECT dp.id, dp.full_name, COALESCE(dp.profile_photo_url, ''), dp.qualifications,
+		       dp.primary_specialization_id, dp.registration_number, dp.registration_authority,
 		       dp.verification_status, dp.operational_status, dp.is_public_approved,
-		       COALESCE(dp.experience_years, 0), sp.name_en AS specialization_name_en, dp.created_at
+		       COALESCE(dp.experience_years, 0), dp.languages_spoken, COALESCE(dp.bio, ''),
+		       sp.name_en AS specialization_name_en, dp.created_at
 		FROM doctor_profiles dp
 		JOIN specializations sp ON sp.id = dp.primary_specialization_id
 		WHERE ($1 = '' OR dp.verification_status = $1)
@@ -157,25 +159,30 @@ func (s *Service) AdminListDoctors(w http.ResponseWriter, r *http.Request, _ str
 	defer rows.Close()
 	out := make([]map[string]any, 0)
 	for rows.Next() {
-		var id, name, qual, regNum, regAuth, vStatus, oStatus, spec string
+		var id, name, photo, qual, specID, regNum, regAuth, vStatus, oStatus, bio, spec string
 		var isPub bool
 		var exp int
+		var langsRaw []byte
 		var createdAt time.Time
-		if err := rows.Scan(&id, &name, &qual, &regNum, &regAuth, &vStatus, &oStatus, &isPub, &exp, &spec, &createdAt); err != nil {
+		if err := rows.Scan(&id, &name, &photo, &qual, &specID, &regNum, &regAuth, &vStatus, &oStatus, &isPub, &exp, &langsRaw, &bio, &spec, &createdAt); err != nil {
 			continue
 		}
 		out = append(out, map[string]any{
-			"id":                     id,
-			"full_name":              name,
-			"qualifications":         qual,
-			"registration_number":    regNum,
-			"registration_authority": regAuth,
-			"verification_status":    vStatus,
-			"operational_status":     oStatus,
-			"is_public_approved":     isPub,
-			"experience_years":       exp,
-			"specialization_name_en": spec,
-			"created_at":             createdAt.UTC(),
+			"id":                        id,
+			"full_name":                 name,
+			"profile_photo_url":         photo,
+			"qualifications":            qual,
+			"primary_specialization_id": specID,
+			"registration_number":       regNum,
+			"registration_authority":    regAuth,
+			"verification_status":       vStatus,
+			"operational_status":        oStatus,
+			"is_public_approved":        isPub,
+			"experience_years":          exp,
+			"languages_spoken":          parsePgTextArray(string(langsRaw)),
+			"bio":                       bio,
+			"specialization_name_en":    spec,
+			"created_at":                createdAt.UTC(),
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": out})
@@ -282,6 +289,136 @@ func (s *Service) AdminVerifyDoctor(w http.ResponseWriter, r *http.Request, admi
 	}
 	s.recordAdminAudit(r, adminID, "healthcare.doctor."+verStatus, "doctor_profile", doctorID)
 	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"id": doctorID, "verification_status": verStatus, "is_public_approved": isPublic}})
+}
+
+// AdminUpdateDoctor updates a doctor profile's details, photo URL, or operational status.
+func (s *Service) AdminUpdateDoctor(w http.ResponseWriter, r *http.Request, adminID string) {
+	doctorID := r.PathValue("id")
+	var req struct {
+		FullName                *string  `json:"full_name"`
+		Qualifications          *string  `json:"qualifications"`
+		PrimarySpecializationID *string  `json:"primary_specialization_id"`
+		RegistrationNumber      *string  `json:"registration_number"`
+		RegistrationAuthority   *string  `json:"registration_authority"`
+		ExperienceYears         *int     `json:"experience_years"`
+		LanguagesSpoken         []string `json:"languages_spoken"`
+		Bio                     *string  `json:"bio"`
+		OperationalStatus       *string  `json:"operational_status"`
+		ProfilePhotoURL         *string  `json:"profile_photo_url"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid doctor update payload.")
+		return
+	}
+	if req.OperationalStatus != nil {
+		switch strings.TrimSpace(*req.OperationalStatus) {
+		case "active", "unavailable", "suspended":
+		default:
+			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "operational_status must be active, unavailable, or suspended.")
+			return
+		}
+	}
+
+	var curName, curQual, curSpecID, curRegNum, curRegAuth, curBio, curOpStatus, curPhoto string
+	var curExp sql.NullInt64
+	var curLangsRaw []byte
+	err := s.db.QueryRowxContext(r.Context(), `
+		SELECT full_name, qualifications, primary_specialization_id, registration_number, registration_authority,
+		       experience_years, languages_spoken, COALESCE(bio, ''), operational_status, COALESCE(profile_photo_url, '')
+		FROM doctor_profiles WHERE id = $1
+	`, doctorID).Scan(&curName, &curQual, &curSpecID, &curRegNum, &curRegAuth, &curExp, &curLangsRaw, &curBio, &curOpStatus, &curPhoto)
+	if err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Doctor profile not found.")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to load doctor profile.")
+		return
+	}
+
+	if req.FullName != nil && strings.TrimSpace(*req.FullName) != "" {
+		curName = strings.TrimSpace(*req.FullName)
+	}
+	if req.Qualifications != nil {
+		curQual = strings.TrimSpace(*req.Qualifications)
+	}
+	if req.PrimarySpecializationID != nil && strings.TrimSpace(*req.PrimarySpecializationID) != "" {
+		curSpecID = strings.TrimSpace(*req.PrimarySpecializationID)
+	}
+	if req.RegistrationNumber != nil && strings.TrimSpace(*req.RegistrationNumber) != "" {
+		curRegNum = strings.TrimSpace(*req.RegistrationNumber)
+	}
+	if req.RegistrationAuthority != nil && strings.TrimSpace(*req.RegistrationAuthority) != "" {
+		curRegAuth = strings.TrimSpace(*req.RegistrationAuthority)
+	}
+	if req.ExperienceYears != nil && *req.ExperienceYears >= 0 {
+		curExp = sql.NullInt64{Int64: int64(*req.ExperienceYears), Valid: true}
+	}
+	langs := parsePgTextArray(string(curLangsRaw))
+	if req.LanguagesSpoken != nil && len(req.LanguagesSpoken) > 0 {
+		langs = req.LanguagesSpoken
+	}
+	if req.Bio != nil {
+		curBio = strings.TrimSpace(*req.Bio)
+	}
+	if req.OperationalStatus != nil {
+		curOpStatus = strings.TrimSpace(*req.OperationalStatus)
+	}
+	if req.ProfilePhotoURL != nil {
+		curPhoto = strings.TrimSpace(*req.ProfilePhotoURL)
+	}
+
+	_, err = s.db.ExecContext(r.Context(), `
+		UPDATE doctor_profiles
+		SET full_name = $2,
+		    qualifications = $3,
+		    primary_specialization_id = $4,
+		    registration_number = $5,
+		    registration_authority = $6,
+		    experience_years = $7,
+		    languages_spoken = $8,
+		    bio = $9,
+		    operational_status = $10,
+		    profile_photo_url = NULLIF($11, ''),
+		    updated_at = now()
+		WHERE id = $1
+	`, doctorID, curName, curQual, curSpecID, curRegNum, curRegAuth, curExp, pq.Array(langs), curBio, curOpStatus, curPhoto)
+	if err != nil {
+		if isUniqueViolation(err) {
+			writeError(w, http.StatusConflict, "DUPLICATE_DOCTOR_REGISTRATION", "A doctor with this registration authority and registration number already exists.")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to update doctor profile.")
+		return
+	}
+	s.recordAdminAudit(r, adminID, "healthcare.doctor.updated", "doctor_profile", doctorID)
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"id": doctorID, "updated": true}})
+}
+
+// AdminDeleteDoctor removes a doctor profile when no appointment history references it.
+func (s *Service) AdminDeleteDoctor(w http.ResponseWriter, r *http.Request, adminID string) {
+	doctorID := r.PathValue("id")
+	var apptCount int
+	if err := s.db.QueryRowxContext(r.Context(), `SELECT COUNT(*) FROM service_requests WHERE doctor_id = $1`, doctorID).Scan(&apptCount); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to inspect doctor appointment history.")
+		return
+	}
+	if apptCount > 0 {
+		writeError(w, http.StatusConflict, "APPOINTMENTS_EXIST", "Cannot delete a doctor who has appointment history; suspend the profile instead.")
+		return
+	}
+	res, err := s.db.ExecContext(r.Context(), `DELETE FROM doctor_profiles WHERE id = $1`, doctorID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to delete doctor profile.")
+		return
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Doctor profile not found.")
+		return
+	}
+	s.recordAdminAudit(r, adminID, "healthcare.doctor.deleted", "doctor_profile", doctorID)
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"id": doctorID, "deleted": true}})
 }
 
 // AdminListAssociations lists doctor-location associations for moderation.

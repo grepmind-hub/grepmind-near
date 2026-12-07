@@ -24,6 +24,18 @@ export default function HealthcareAdminView() {
   const [docRegNum, setDocRegNum] = useState('');
   const [docRegAuth, setDocRegAuth] = useState('Odisha Council of Medical Registration');
 
+  // Edit doctor modal state
+  const [editingDoc, setEditingDoc] = useState<any | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editQual, setEditQual] = useState('');
+  const [editSpecId, setEditSpecId] = useState('');
+  const [editRegNum, setEditRegNum] = useState('');
+  const [editRegAuth, setEditRegAuth] = useState('');
+  const [editExpYears, setEditExpYears] = useState('');
+  const [editBio, setEditBio] = useState('');
+  const [editOpStatus, setEditOpStatus] = useState('active');
+  const [uploadingPhotoId, setUploadingPhotoId] = useState<string | null>(null);
+
   const [specSlug, setSpecSlug] = useState('');
   const [specEn, setSpecEn] = useState('');
   const [specOr, setSpecOr] = useState('');
@@ -99,6 +111,75 @@ export default function HealthcareAdminView() {
       await loadAll();
     } catch (e: any) {
       setError(e?.response?.data?.error?.message ?? 'Verification action failed.');
+    }
+  }
+
+  function openEditDoctor(d: any) {
+    setEditingDoc(d);
+    setEditName(d.full_name ?? '');
+    setEditQual(d.qualifications ?? '');
+    setEditSpecId(d.primary_specialization_id ?? (specs[0]?.id ?? ''));
+    setEditRegNum(d.registration_number ?? '');
+    setEditRegAuth(d.registration_authority ?? '');
+    setEditExpYears(d.experience_years ? String(d.experience_years) : '');
+    setEditBio(d.bio ?? '');
+    setEditOpStatus(d.operational_status ?? 'active');
+  }
+
+  async function handleSaveEditDoctor(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingDoc) return;
+    setMessage(null);
+    setError(null);
+    try {
+      await api.patch(`/admin/healthcare/doctors/${editingDoc.id}`, {
+        full_name: editName,
+        qualifications: editQual,
+        primary_specialization_id: editSpecId,
+        registration_number: editRegNum,
+        registration_authority: editRegAuth,
+        experience_years: editExpYears ? Number(editExpYears) : undefined,
+        bio: editBio,
+        operational_status: editOpStatus,
+      });
+      setEditingDoc(null);
+      setMessage('Doctor profile updated.');
+      await loadAll();
+    } catch (e: any) {
+      setError(e?.response?.data?.error?.message ?? 'Failed to update doctor.');
+    }
+  }
+
+  async function handleDeleteDoctor(id: string, name: string) {
+    if (!window.confirm(`Delete doctor profile "${name}"?`)) return;
+    setMessage(null);
+    setError(null);
+    try {
+      await api.delete(`/admin/healthcare/doctors/${id}`);
+      setMessage('Doctor profile deleted.');
+      await loadAll();
+    } catch (e: any) {
+      setError(e?.response?.data?.error?.message ?? 'Failed to delete doctor.');
+    }
+  }
+
+  async function handleUploadDoctorPhoto(doctorId: string, file: File | null) {
+    if (!file) return;
+    setUploadingPhotoId(doctorId);
+    setMessage(null);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      await api.post(`/admin/healthcare/doctors/${doctorId}/photo`, form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      setMessage('Doctor photo uploaded.');
+      await loadAll();
+    } catch (e: any) {
+      setError(e?.response?.data?.error?.message ?? 'Failed to upload doctor photo.');
+    } finally {
+      setUploadingPhotoId(null);
     }
   }
 
@@ -255,7 +336,21 @@ export default function HealthcareAdminView() {
               <tbody className="divide-y divide-slate-100">
                 {doctors.map((d) => (
                   <tr key={d.id}>
-                    <td className="px-4 py-3 font-medium text-slate-900">{d.full_name} <span className="block text-xs text-slate-500">{d.qualifications}</span></td>
+                    <td className="px-4 py-3 font-medium text-slate-900">
+                      <div className="flex items-center gap-3">
+                        {d.profile_photo_url ? (
+                          <img src={d.profile_photo_url} alt={d.full_name} className="h-10 w-10 rounded-full object-cover border border-slate-200" />
+                        ) : (
+                          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-teal-50 text-xs font-bold text-teal-800">
+                            {(d.full_name ?? 'D').slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div>
+                          <span>{d.full_name}</span>
+                          <span className="block text-xs text-slate-500">{d.qualifications}</span>
+                        </div>
+                      </div>
+                    </td>
                     <td className="px-4 py-3 text-slate-700">{d.specialization_name_en}</td>
                     <td className="px-4 py-3 text-slate-700">{d.registration_number}<span className="block text-xs text-slate-500">{d.registration_authority}</span></td>
                     <td className="px-4 py-3">
@@ -263,19 +358,62 @@ export default function HealthcareAdminView() {
                         {d.verification_status}
                       </span>
                     </td>
-                    <td className="px-4 py-3 space-x-2">
-                      {d.verification_status !== 'verified' && (
-                        <button onClick={() => void handleVerifyDoctor(d.id, 'approve')} className="rounded-lg bg-teal-700 px-3 py-1 text-xs font-semibold text-white">Verify</button>
-                      )}
-                      {d.verification_status !== 'suspended' && (
-                        <button onClick={() => void handleVerifyDoctor(d.id, 'suspend')} className="rounded-lg border border-rose-200 px-3 py-1 text-xs font-semibold text-rose-700">Suspend</button>
-                      )}
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {d.verification_status !== 'verified' && (
+                          <button onClick={() => void handleVerifyDoctor(d.id, 'approve')} className="rounded-lg bg-teal-700 px-2.5 py-1 text-xs font-semibold text-white">Verify</button>
+                        )}
+                        {d.verification_status !== 'suspended' && (
+                          <button onClick={() => void handleVerifyDoctor(d.id, 'suspend')} className="rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-700">Suspend</button>
+                        )}
+                        <button onClick={() => openEditDoctor(d)} className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Edit</button>
+                        <label className="cursor-pointer rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100">
+                          {uploadingPhotoId === d.id ? 'Uploading…' : 'Photo'}
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            className="hidden"
+                            onChange={(e) => void handleUploadDoctorPhoto(d.id, e.target.files?.[0] ?? null)}
+                          />
+                        </label>
+                        <button onClick={() => void handleDeleteDoctor(d.id, d.full_name)} className="rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50">Delete</button>
+                      </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+
+          {editingDoc && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+              <form onSubmit={handleSaveEditDoctor} className="w-full max-w-lg space-y-3 rounded-2xl bg-white p-6 shadow-xl">
+                <h3 className="text-lg font-bold text-slate-900">Edit Doctor Profile</h3>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <input required placeholder="Full Name" value={editName} onChange={(e) => setEditName(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                  <input required placeholder="Qualifications" value={editQual} onChange={(e) => setEditQual(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                  <select value={editSpecId} onChange={(e) => setEditSpecId(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm">
+                    {specs.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name_en}</option>
+                    ))}
+                  </select>
+                  <select value={editOpStatus} onChange={(e) => setEditOpStatus(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm">
+                    <option value="active">Active</option>
+                    <option value="unavailable">Unavailable</option>
+                    <option value="suspended">Suspended</option>
+                  </select>
+                  <input required placeholder="Registration Number" value={editRegNum} onChange={(e) => setEditRegNum(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                  <input required placeholder="Registration Authority" value={editRegAuth} onChange={(e) => setEditRegAuth(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                  <input type="number" min="0" placeholder="Experience (years)" value={editExpYears} onChange={(e) => setEditExpYears(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm sm:col-span-2" />
+                  <textarea rows={3} placeholder="Bio / notes" value={editBio} onChange={(e) => setEditBio(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm sm:col-span-2" />
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setEditingDoc(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button>
+                  <button type="submit" className="rounded-xl bg-teal-800 px-4 py-2 text-sm font-semibold text-white">Save Changes</button>
+                </div>
+              </form>
+            </div>
+          )}
         </div>
       )}
 
@@ -332,6 +470,36 @@ export default function HealthcareAdminView() {
               </div>
             ))}
           </div>
+
+          {editingDoc && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+              <form onSubmit={handleSaveEditDoctor} className="w-full max-w-lg space-y-3 rounded-2xl bg-white p-6 shadow-xl">
+                <h3 className="text-lg font-bold text-slate-900">Edit Doctor Profile</h3>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <input required placeholder="Full Name" value={editName} onChange={(e) => setEditName(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                  <input required placeholder="Qualifications" value={editQual} onChange={(e) => setEditQual(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                  <select value={editSpecId} onChange={(e) => setEditSpecId(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm">
+                    {specs.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name_en}</option>
+                    ))}
+                  </select>
+                  <select value={editOpStatus} onChange={(e) => setEditOpStatus(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm">
+                    <option value="active">Active</option>
+                    <option value="unavailable">Unavailable</option>
+                    <option value="suspended">Suspended</option>
+                  </select>
+                  <input required placeholder="Registration Number" value={editRegNum} onChange={(e) => setEditRegNum(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                  <input required placeholder="Registration Authority" value={editRegAuth} onChange={(e) => setEditRegAuth(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                  <input type="number" min="0" placeholder="Experience (years)" value={editExpYears} onChange={(e) => setEditExpYears(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm sm:col-span-2" />
+                  <textarea rows={3} placeholder="Bio / notes" value={editBio} onChange={(e) => setEditBio(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm sm:col-span-2" />
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setEditingDoc(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button>
+                  <button type="submit" className="rounded-xl bg-teal-800 px-4 py-2 text-sm font-semibold text-white">Save Changes</button>
+                </div>
+              </form>
+            </div>
+          )}
         </div>
       )}
 
@@ -381,6 +549,36 @@ export default function HealthcareAdminView() {
               </div>
             ))}
           </div>
+
+          {editingDoc && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+              <form onSubmit={handleSaveEditDoctor} className="w-full max-w-lg space-y-3 rounded-2xl bg-white p-6 shadow-xl">
+                <h3 className="text-lg font-bold text-slate-900">Edit Doctor Profile</h3>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <input required placeholder="Full Name" value={editName} onChange={(e) => setEditName(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                  <input required placeholder="Qualifications" value={editQual} onChange={(e) => setEditQual(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                  <select value={editSpecId} onChange={(e) => setEditSpecId(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm">
+                    {specs.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name_en}</option>
+                    ))}
+                  </select>
+                  <select value={editOpStatus} onChange={(e) => setEditOpStatus(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm">
+                    <option value="active">Active</option>
+                    <option value="unavailable">Unavailable</option>
+                    <option value="suspended">Suspended</option>
+                  </select>
+                  <input required placeholder="Registration Number" value={editRegNum} onChange={(e) => setEditRegNum(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                  <input required placeholder="Registration Authority" value={editRegAuth} onChange={(e) => setEditRegAuth(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                  <input type="number" min="0" placeholder="Experience (years)" value={editExpYears} onChange={(e) => setEditExpYears(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm sm:col-span-2" />
+                  <textarea rows={3} placeholder="Bio / notes" value={editBio} onChange={(e) => setEditBio(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm sm:col-span-2" />
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setEditingDoc(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button>
+                  <button type="submit" className="rounded-xl bg-teal-800 px-4 py-2 text-sm font-semibold text-white">Save Changes</button>
+                </div>
+              </form>
+            </div>
+          )}
         </div>
       )}
     </div>

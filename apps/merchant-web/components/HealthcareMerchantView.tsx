@@ -37,6 +37,22 @@ export default function HealthcareMerchantView({ businessId, businessName, edita
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [feeInr, setFeeInr] = useState('300');
+  const [specs, setSpecs] = useState<any[]>([]);
+  const [newDocName, setNewDocName] = useState('');
+  const [newDocQual, setNewDocQual] = useState('MBBS, MD');
+  const [newDocSpecId, setNewDocSpecId] = useState('');
+  const [newDocRegNum, setNewDocRegNum] = useState('');
+  const [newDocRegAuth, setNewDocRegAuth] = useState('Odisha Council of Medical Registration');
+  const [newDocBio, setNewDocBio] = useState('');
+  const [newDocPhoto, setNewDocPhoto] = useState<File | null>(null);
+  const [editingDoc, setEditingDoc] = useState<any | null>(null);
+  const [editDocName, setEditDocName] = useState('');
+  const [editDocQual, setEditDocQual] = useState('');
+  const [editDocRegNum, setEditDocRegNum] = useState('');
+  const [editDocRegAuth, setEditDocRegAuth] = useState('');
+  const [editDocBio, setEditDocBio] = useState('');
+  const [editDocFeeInr, setEditDocFeeInr] = useState('300');
+  const [uploadingDoctorId, setUploadingDoctorId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,11 +73,15 @@ export default function HealthcareMerchantView({ businessId, businessName, edita
   async function loadAll() {
     setError(null);
     try {
-      const [vd, sc, ap] = await Promise.all([
+      const [vd, sc, ap, sp] = await Promise.all([
         merchantFetch(`/merchant/businesses/${businessId}/visiting-doctors`),
         merchantFetch(`/merchant/businesses/${businessId}/doctor-schedules`),
         merchantFetch(`/merchant/businesses/${businessId}/appointments`),
+        merchantFetch(`/healthcare/specializations`),
       ]);
+      const specList = sp.data ?? [];
+      setSpecs(specList);
+      if (!newDocSpecId && specList.length > 0) setNewDocSpecId(specList[0].id);
       const docList = vd.data ?? [];
       setDoctors(docList);
       const approved = docList.filter((d: any) => d.association_status === 'approved');
@@ -102,6 +122,121 @@ export default function HealthcareMerchantView({ businessId, businessName, edita
         body: JSON.stringify({ doctor_id: doctorId, location_type: 'pharmacy', consultation_fee_minor: feeMinor }),
       });
       setMessage('Association request sent for doctor authorization.');
+      await loadAll();
+    } catch (e: any) {
+      setError(e.message);
+    }
+  }
+
+  async function uploadMerchantDoctorPhoto(doctorId: string, file: File) {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('grepmind_merchant_token') : null;
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(`/api/v1/merchant/businesses/${businessId}/doctors/${doctorId}/photo`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body?.error?.message ?? 'Photo upload failed');
+  }
+
+  async function handleAddNewDoctor(e: React.FormEvent) {
+    e.preventDefault();
+    setMessage(null);
+    setError(null);
+    try {
+      const feeMinor = Math.max(0, Math.round(Number(feeInr || '0') * 100));
+      const res = await merchantFetch(`/merchant/businesses/${businessId}/doctors`, {
+        method: 'POST',
+        body: JSON.stringify({
+          full_name: newDocName,
+          qualifications: newDocQual,
+          primary_specialization_id: newDocSpecId,
+          registration_number: newDocRegNum,
+          registration_authority: newDocRegAuth,
+          bio: newDocBio,
+          location_type: 'pharmacy',
+          consultation_fee_minor: feeMinor,
+        }),
+      });
+      const createdDocId = res?.data?.doctor_id;
+      if (createdDocId && newDocPhoto) {
+        await uploadMerchantDoctorPhoto(createdDocId, newDocPhoto);
+      }
+      setNewDocName('');
+      setNewDocRegNum('');
+      setNewDocBio('');
+      setNewDocPhoto(null);
+      setMessage('Doctor submitted for Admin verification & location approval.');
+      await loadAll();
+    } catch (e: any) {
+      setError(e.message);
+    }
+  }
+
+  function openEditMerchantDoctor(d: any) {
+    setEditingDoc(d);
+    setEditDocName(d.doctor_name ?? '');
+    setEditDocQual(d.qualifications ?? '');
+    setEditDocRegNum(d.registration_number ?? '');
+    setEditDocRegAuth(d.registration_authority ?? '');
+    setEditDocBio(d.bio ?? '');
+    setEditDocFeeInr(String(Math.round((d.consultation_fee_minor ?? 0) / 100)));
+  }
+
+  async function handleSaveMerchantDoctor(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingDoc) return;
+    setMessage(null);
+    setError(null);
+    try {
+      const isVerified = editingDoc.verification_status === 'verified';
+      const payload: Record<string, any> = {
+        bio: editDocBio,
+        consultation_fee_minor: Math.max(0, Math.round(Number(editDocFeeInr || '0') * 100)),
+      };
+      if (!isVerified) {
+        payload.full_name = editDocName;
+        payload.qualifications = editDocQual;
+        payload.registration_number = editDocRegNum;
+        payload.registration_authority = editDocRegAuth;
+      }
+      await merchantFetch(`/merchant/businesses/${businessId}/doctors/${editingDoc.doctor_id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+      setEditingDoc(null);
+      setMessage('Doctor profile updated.');
+      await loadAll();
+    } catch (e: any) {
+      setError(e.message);
+    }
+  }
+
+  async function handleMerchantPhotoChange(doctorId: string, file: File | null) {
+    if (!file) return;
+    setUploadingDoctorId(doctorId);
+    setMessage(null);
+    setError(null);
+    try {
+      await uploadMerchantDoctorPhoto(doctorId, file);
+      setMessage('Doctor photo uploaded.');
+      await loadAll();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setUploadingDoctorId(null);
+    }
+  }
+
+  async function handleDeleteMerchantDoctor(doctorId: string, name: string) {
+    if (!window.confirm(`Remove "${name}" from ${businessName}?`)) return;
+    setMessage(null);
+    setError(null);
+    try {
+      await merchantFetch(`/merchant/businesses/${businessId}/doctors/${doctorId}`, { method: 'DELETE' });
+      setMessage('Doctor removed from business.');
       await loadAll();
     } catch (e: any) {
       setError(e.message);
@@ -242,22 +377,87 @@ export default function HealthcareMerchantView({ businessId, businessName, edita
             </div>
           )}
 
+          {editable && (
+            <form onSubmit={handleAddNewDoctor} className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+              <p className="text-sm font-semibold text-slate-900">Add New Doctor Profile (Pending Admin Verification)</p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                <input required placeholder="Doctor Full Name" value={newDocName} onChange={(e) => setNewDocName(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                <input required placeholder="Qualifications (e.g. MBBS, MD)" value={newDocQual} onChange={(e) => setNewDocQual(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                <select value={newDocSpecId} onChange={(e) => setNewDocSpecId(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm">
+                  {specs.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name_en}</option>
+                  ))}
+                </select>
+                <input required placeholder="Registration Number" value={newDocRegNum} onChange={(e) => setNewDocRegNum(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                <input required placeholder="Registration Authority" value={newDocRegAuth} onChange={(e) => setNewDocRegAuth(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                <input placeholder="Fee (₹)" value={feeInr} onChange={(e) => setFeeInr(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                <input placeholder="Short Bio / Notes" value={newDocBio} onChange={(e) => setNewDocBio(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm sm:col-span-2" />
+                <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => setNewDocPhoto(e.target.files?.[0] ?? null)} className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs" />
+              </div>
+              <button type="submit" className="rounded-xl bg-[#00545B] px-4 py-2 text-sm font-semibold text-white">Add Doctor</button>
+            </form>
+          )}
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {doctors.map((d) => (
-              <div key={d.location_id} className="rounded-2xl border border-slate-200 bg-white p-4">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <p className="font-semibold text-slate-900">{d.doctor_name}</p>
-                    <p className="text-xs text-slate-600">{d.specialization_name_en} · {d.qualifications}</p>
+              <div key={d.location_id} className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    {d.profile_photo_url ? (
+                      <img src={d.profile_photo_url} alt={d.doctor_name} className="h-10 w-10 rounded-full object-cover border border-slate-200" />
+                    ) : (
+                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-teal-50 text-xs font-bold text-[#00545B]">
+                        {(d.doctor_name ?? 'D').slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    <div>
+                      <p className="font-semibold text-slate-900">{d.doctor_name}</p>
+                      <p className="text-xs text-slate-600">{d.specialization_name_en} · {d.qualifications}</p>
+                    </div>
                   </div>
                   <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${d.association_status === 'approved' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
                     {d.association_status}
                   </span>
                 </div>
-                <p className="mt-2 text-sm font-semibold text-[#00545B]">₹{Math.round((d.consultation_fee_minor ?? 0) / 100)} · Pay at location</p>
+                <p className="text-sm font-semibold text-[#00545B]">₹{Math.round((d.consultation_fee_minor ?? 0) / 100)} · Pay at location</p>
+                {editable && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {d.created_by_me && (
+                      <>
+                        <button onClick={() => openEditMerchantDoctor(d)} className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700">Edit</button>
+                        <label className="cursor-pointer rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-[#00545B]">
+                          {uploadingDoctorId === d.doctor_id ? 'Uploading…' : 'Photo'}
+                          <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => void handleMerchantPhotoChange(d.doctor_id, e.target.files?.[0] ?? null)} />
+                        </label>
+                      </>
+                    )}
+                    <button onClick={() => void handleDeleteMerchantDoctor(d.doctor_id, d.doctor_name)} className="rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-700">Remove</button>
+                  </div>
+                )}
               </div>
             ))}
           </div>
+
+          {editingDoc && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+              <form onSubmit={handleSaveMerchantDoctor} className="w-full max-w-md space-y-3 rounded-2xl bg-white p-6 shadow-xl">
+                <h3 className="text-lg font-bold text-slate-900">Edit Doctor Profile</h3>
+                {editingDoc.verification_status === 'verified' && (
+                  <p className="text-xs text-amber-700">Verified credentials are locked by Admin; you can update bio and consultation fee.</p>
+                )}
+                <input disabled={editingDoc.verification_status === 'verified'} required placeholder="Full Name" value={editDocName} onChange={(e) => setEditDocName(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-100" />
+                <input disabled={editingDoc.verification_status === 'verified'} required placeholder="Qualifications" value={editDocQual} onChange={(e) => setEditDocQual(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-100" />
+                <input disabled={editingDoc.verification_status === 'verified'} required placeholder="Registration Number" value={editDocRegNum} onChange={(e) => setEditDocRegNum(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-100" />
+                <input disabled={editingDoc.verification_status === 'verified'} required placeholder="Registration Authority" value={editDocRegAuth} onChange={(e) => setEditDocRegAuth(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-100" />
+                <input type="number" min="0" placeholder="Fee (₹)" value={editDocFeeInr} onChange={(e) => setEditDocFeeInr(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                <textarea rows={2} placeholder="Bio / notes" value={editDocBio} onChange={(e) => setEditDocBio(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                <div className="flex justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setEditingDoc(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button>
+                  <button type="submit" className="rounded-xl bg-[#00545B] px-4 py-2 text-sm font-semibold text-white">Save</button>
+                </div>
+              </form>
+            </div>
+          )}
         </div>
       )}
 

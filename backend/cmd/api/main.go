@@ -815,6 +815,18 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 		mux.HandleFunc("GET /api/v1/media", requireAuth(authSvc, func(authSvc *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
 			mediaSvc.ListMedia(w, r, userID)
 		}))
+		mux.HandleFunc("GET /api/v1/healthcare/doctor-photos/{id}/{filename}", mediaSvc.PublicDoctorPhoto)
+		mux.HandleFunc("POST /api/v1/admin/healthcare/doctors/{id}/photo", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
+			mediaSvc.UploadAdminDoctorPhoto(w, r, userID)
+		}))
+		mux.HandleFunc("POST /api/v1/doctor/me/photo", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
+			mediaSvc.UploadMyDoctorPhoto(w, r, userID)
+		}))
+		mux.HandleFunc("POST /api/v1/merchant/businesses/{id}/doctors/{doctorId}/photo", requireAuth(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
+			if _, ok := authorizeMerchantBusiness(w, r, db, userID, r.PathValue("id"), "manage"); ok {
+				mediaSvc.UploadMerchantDoctorPhoto(w, r, userID)
+			}
+		}))
 	}
 
 	mux.HandleFunc("POST /api/v1/auth/otp/request", authSvc.RequestOTP)
@@ -1624,6 +1636,15 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("GET /api/v1/merchant/businesses/{id}/doctors/search", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		healthcareSvc.SearchVerifiableDoctorsForMerchant(w, r, uid)
 	}))
+	mux.HandleFunc("POST /api/v1/merchant/businesses/{id}/doctors", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.MerchantCreateDoctor(w, r, uid)
+	}))
+	mux.HandleFunc("PATCH /api/v1/merchant/businesses/{id}/doctors/{doctorId}", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.MerchantUpdateDoctor(w, r, uid)
+	}))
+	mux.HandleFunc("DELETE /api/v1/merchant/businesses/{id}/doctors/{doctorId}", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.MerchantDeleteDoctor(w, r, uid)
+	}))
 	mux.HandleFunc("POST /api/v1/merchant/businesses/{id}/doctor-associations", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		healthcareSvc.RequestDoctorAssociation(w, r, uid)
 	}))
@@ -1655,6 +1676,9 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("GET /api/v1/doctor/me/profile", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		healthcareSvc.GetMyDoctorProfile(w, r, uid)
 	}))
+	mux.HandleFunc("PATCH /api/v1/doctor/me/profile", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.UpdateMyDoctorProfile(w, r, uid)
+	}))
 	mux.HandleFunc("GET /api/v1/doctor/me/locations", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		healthcareSvc.ListMyDoctorLocations(w, r, uid)
 	}))
@@ -1679,6 +1703,12 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	}))
 	mux.HandleFunc("POST /api/v1/admin/healthcare/doctors", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		healthcareSvc.AdminCreateDoctor(w, r, uid)
+	}))
+	mux.HandleFunc("PATCH /api/v1/admin/healthcare/doctors/{id}", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.AdminUpdateDoctor(w, r, uid)
+	}))
+	mux.HandleFunc("DELETE /api/v1/admin/healthcare/doctors/{id}", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.AdminDeleteDoctor(w, r, uid)
 	}))
 	mux.HandleFunc("POST /api/v1/admin/healthcare/doctors/{id}/verify", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		healthcareSvc.AdminVerifyDoctor(w, r, uid)
