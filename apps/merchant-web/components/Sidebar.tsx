@@ -34,6 +34,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badge: pendingRequestsCount > 0 ? pendingRequestsCount : undefined,
     },
     {
+      id: 'healthcare',
+      label: 'Visiting Doctors',
+      icon: ShieldCheck,
+    },
+    {
       id: 'platformOrders',
       label: 'Platform Orders',
       icon: PackageCheck,

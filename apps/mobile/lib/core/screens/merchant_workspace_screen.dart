@@ -6,6 +6,7 @@ import 'package:grepmind_mobile/core/network/api_client.dart';
 import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/screens/merchant_catalog_screen.dart';
 import 'package:grepmind_mobile/core/screens/merchant_earnings_screen.dart';
+import 'package:grepmind_mobile/core/screens/merchant_healthcare_screen.dart';
 import 'package:grepmind_mobile/core/screens/merchant_hours_coverage_screen.dart';
 import 'package:grepmind_mobile/core/screens/merchant_registration_screen.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
@@ -414,6 +415,26 @@ class _MerchantWorkspaceScreenState
                   ),
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _actionButton(
+                  Icons.medical_services_outlined,
+                  'Visiting Doctors',
+                  AbashyakaColors.signatureTeal,
+                  () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const MerchantHealthcareScreen(),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Spacer(),
             ],
           ),
           const SizedBox(height: 12),

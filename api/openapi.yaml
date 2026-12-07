@@ -6049,6 +6049,201 @@ paths:
                         disclosure: {type: string}
         '404': {description: Caller is not an active member of this business}
 
+  # ---------------------------------------------------------------
+  # Phase 8A: Doctors & Healthcare (Zero-Payment Consultation Booking)
+  # ---------------------------------------------------------------
+  /api/v1/healthcare/specializations:
+    get:
+      summary: List active admin-managed doctor specializations
+      responses:
+        '200': {description: Active specializations with English and Odia labels}
+  /api/v1/healthcare/doctors:
+    get:
+      summary: Search verified doctors by specialization, locality, availability, or language
+      responses:
+        '200': {description: Verified doctor directory results}
+  /api/v1/healthcare/doctors/{doctorId}:
+    get:
+      summary: Get verified doctor profile and approved consultation locations
+      parameters:
+        - {name: doctorId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Doctor profile and consultation locations}
+        '404': {description: Doctor not found}
+  /api/v1/healthcare/doctors/{doctorId}/locations/{locationId}/slots:
+    get:
+      summary: Get Asia/Kolkata appointment slots for a doctor at an approved location
+      parameters:
+        - {name: doctorId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: locationId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Available slots and pay-at-location fee metadata}
+  /api/v1/businesses/{id}/visiting-doctors:
+    get:
+      summary: List approved visiting doctors for a pharmacy, clinic, or hospital
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Visiting doctors and schedules}
+  /api/v1/healthcare/camps:
+    get:
+      summary: List approved community health camps
+      responses:
+        '200': {description: Approved health camps}
+  /api/v1/healthcare/appointments:
+    post:
+      summary: Request a doctor consultation slot (zero online payment)
+      security: [{bearerAuth: []}]
+      responses:
+        '201': {description: Appointment requested}
+        '409': {description: Slot full or duplicate booking}
+  /api/v1/customer/appointments:
+    get:
+      summary: List authenticated customer healthcare appointments
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Customer appointment history}
+  /api/v1/customer/appointments/{id}/cancel:
+    post:
+      summary: Cancel customer appointment and release slot capacity
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Appointment cancelled}
+  /api/v1/customer/appointments/{id}/confirm-reschedule:
+    post:
+      summary: Confirm merchant/doctor-proposed reschedule
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Reschedule confirmed}
+  /api/v1/merchant/businesses/{id}/visiting-doctors:
+    get:
+      summary: List visiting doctor associations for a merchant business
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Visiting doctors list}
+  /api/v1/merchant/businesses/{id}/doctor-associations:
+    post:
+      summary: Request association with a verified doctor
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '201': {description: Association requested}
+  /api/v1/merchant/businesses/{id}/doctor-schedules:
+    get:
+      summary: List multi-location doctor schedule rules for a business
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Schedule rules}
+    post:
+      summary: Create recurring/date schedule rule with cross-location conflict guard
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '201': {description: Schedule created and slots materialized}
+        '409': {description: Overlapping schedule across doctor locations}
+  /api/v1/merchant/businesses/{id}/appointments:
+    get:
+      summary: List healthcare appointments for a business
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Business appointments}
+  /api/v1/merchant/businesses/{id}/appointments/walk-in:
+    post:
+      summary: Register walk-in patient token
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '201': {description: Walk-in token assigned}
+  /api/v1/merchant/businesses/{id}/appointments/{reqId}/status:
+    patch:
+      summary: Advance appointment status (accept, check-in, in_progress, completed, no_show, etc.)
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: reqId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Status updated}
+  /api/v1/admin/healthcare/overview:
+    get:
+      summary: Admin healthcare KPI overview
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Healthcare KPIs}
+  /api/v1/admin/healthcare/specializations:
+    get:
+      summary: List all specializations for Admin
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Specializations}
+    post:
+      summary: Create specialization
+      security: [{bearerAuth: []}]
+      responses:
+        '201': {description: Specialization created}
+  /api/v1/admin/healthcare/doctors:
+    get:
+      summary: List doctors for Admin registry and verification
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Doctor registry}
+    post:
+      summary: Register doctor profile
+      security: [{bearerAuth: []}]
+      responses:
+        '201': {description: Doctor created}
+  /api/v1/admin/healthcare/doctors/{id}/verify:
+    post:
+      summary: Verify, reject, or suspend a doctor profile (maker-checker)
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Verification updated}
+  /api/v1/admin/healthcare/associations:
+    get:
+      summary: List doctor-location associations
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Associations}
+  /api/v1/admin/healthcare/associations/{locId}/decision:
+    post:
+      summary: Approve, reject, or suspend a doctor-location association
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: locId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Decision recorded}
+  /api/v1/admin/healthcare/appointments:
+    get:
+      summary: Admin appointment oversight list
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Appointments}
+  /api/v1/admin/healthcare/camps:
+    get:
+      summary: Admin health camps list
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Health camps}
+    post:
+      summary: Create and approve health camp
+      security: [{bearerAuth: []}]
+      responses:
+        '201': {description: Health camp created}
+
 # ---------------------------------------------------------------
 # Components
 # ---------------------------------------------------------------

@@ -25,8 +25,17 @@ void main() {
         apiClient.dio.interceptors.add(
           InterceptorsWrapper(
             onRequest: (request, handler) {
-              if (request.path == '/businesses' &&
-                  request.queryParameters['category_slug'] == 'doctors') {
+              if (request.path == '/healthcare/specializations') {
+                handler.resolve(
+                  Response(
+                    requestOptions: request,
+                    statusCode: 200,
+                    data: {'data': <dynamic>[]},
+                  ),
+                );
+                return;
+              }
+              if (request.path == '/healthcare/doctors') {
                 handler.resolve(
                   Response(
                     requestOptions: request,
@@ -48,35 +57,37 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Verified truthful heading & empty state
-        expect(find.text('Clinics & Medical Facilities'), findsOneWidget);
+        // Verified Phase 8A heading & truthful empty state
+        expect(find.text('Doctors Near You'), findsOneWidget);
         expect(
-          find.text('No clinics or medical facilities listed yet'),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining(
-            'Doctor consultation schedules are not available in this area yet',
-          ),
+          find.text('No verified doctors found for this filter.'),
           findsOneWidget,
         );
 
-        // Verifies zero fictional doctor profiles or booking actions
+        // Verifies zero fictional doctor profiles
         expect(find.text('Dr. Visiting Consultant'), findsNothing);
         expect(find.textContaining('Qualification · Specialty'), findsNothing);
-        expect(find.text('Booking'), findsNothing);
         expect(find.text('Concept'), findsNothing);
       },
     );
 
     testWidgets(
-      'DoctorDirectoryScreen displays genuine facility data and separates facility verification from doctor claims',
+      'DoctorDirectoryScreen displays genuine verified doctor data and separates unverified claims',
       (tester) async {
         apiClient.dio.interceptors.add(
           InterceptorsWrapper(
             onRequest: (request, handler) {
-              if (request.path == '/businesses' &&
-                  request.queryParameters['category_slug'] == 'doctors') {
+              if (request.path == '/healthcare/specializations') {
+                handler.resolve(
+                  Response(
+                    requestOptions: request,
+                    statusCode: 200,
+                    data: {'data': <dynamic>[]},
+                  ),
+                );
+                return;
+              }
+              if (request.path == '/healthcare/doctors') {
                 handler.resolve(
                   Response(
                     requestOptions: request,
@@ -85,31 +96,12 @@ void main() {
                       'data': [
                         {
                           'id': '11111111-1111-1111-1111-111111111111',
-                          'name': 'Kuanpal Health Centre',
-                          'category_slug': 'doctors',
-                          'category_name': 'Health Clinic',
-                          'address_text': 'Main Road, Kuanpal',
-                          'locality': 'Kuanpal',
-                          'city': 'Cuttack',
-                          'status': 'approved',
-                          'verification_status': 'verified',
-                          'phone_e164': '+916710000001',
-                          'is_open_now': true,
-                          'is_synthetic': false,
-                        },
-                        {
-                          'id': '22222222-2222-2222-2222-222222222222',
-                          'name': 'Rural Ayurvedic Dispensary',
-                          'category_slug': 'doctors',
-                          'category_name': 'Dispensary',
-                          'address_text': 'Chhatia Bazaar',
-                          'locality': 'Chhatia',
-                          'city': 'Jajpur',
-                          'status': 'approved',
-                          'verification_status': 'pending',
-                          'phone_e164': null,
-                          'is_open_now': false,
-                          'is_synthetic': false,
+                          'full_name': 'Dr. A. Mohanty',
+                          'qualifications': 'MBBS, MD',
+                          'specialization_name_en': 'General Physician',
+                          'specialization_name_or': 'ସାଧାରଣ ଚିକିତ୍ସକ',
+                          'location_count': 2,
+                          'next_slot_local_label': 'Mon 7 Dec, 5:00 PM',
                         },
                       ],
                     },
@@ -129,24 +121,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Facility 1: Verified facility with phone
-        expect(find.text('Kuanpal Health Centre'), findsOneWidget);
-        expect(find.text('Facility Verified'), findsOneWidget);
-        expect(find.text('Facility open now'), findsOneWidget);
-        expect(find.text('Call Clinic'), findsOneWidget);
-
-        // Facility 2: Unverified facility without phone
-        expect(find.text('Rural Ayurvedic Dispensary'), findsOneWidget);
+        expect(find.text('Dr. A. Mohanty'), findsOneWidget);
         expect(
-          find.text('Facility closed · Check regular hours'),
+          find.text('General Physician · MBBS, MD'),
           findsOneWidget,
         );
-        expect(find.text('Contact phone not listed'), findsOneWidget);
-
-        // Safeguard 3: ZERO doctor verification, fictional doctor cards, or booking actions
-        expect(find.text('Doctor Verified'), findsNothing);
+        expect(find.text('Next: Mon 7 Dec, 5:00 PM'), findsOneWidget);
         expect(find.text('Dr. Visiting Consultant'), findsNothing);
-        expect(find.text('Booking'), findsNothing);
       },
     );
   });

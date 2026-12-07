@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:grepmind_mobile/core/models/business.dart';
+import 'package:grepmind_mobile/core/l10n/healthcare_strings.dart';
+import 'package:grepmind_mobile/core/models/healthcare_models.dart';
 import 'package:grepmind_mobile/core/network/api_client.dart';
 import 'package:grepmind_mobile/core/providers/app_provider.dart';
-import 'package:grepmind_mobile/core/screens/business_detail_screen.dart';
-import 'package:grepmind_mobile/core/theme/app_theme.dart';
+import 'package:grepmind_mobile/core/screens/appointment_history_screen.dart';
+import 'package:grepmind_mobile/core/screens/doctor_profile_screen.dart';
+import 'package:grepmind_mobile/core/theme/abashyaka_colors.dart';
 
 class DoctorDirectoryScreen extends ConsumerStatefulWidget {
   const DoctorDirectoryScreen({super.key});
@@ -18,499 +19,534 @@ class DoctorDirectoryScreen extends ConsumerStatefulWidget {
 class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
   bool _loading = true;
   String? _error;
-  List<Business> _facilities = const [];
+  List<HealthcareSpecialization> _specializations = const [];
+  List<DoctorSummary> _doctors = const [];
+  List<Map<String, dynamic>> _camps = const [];
+  String _selectedSpecSlug = '';
+  String _availability = '';
+  bool _showCamps = false;
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _loadClinics();
+    _loadInitial();
   }
 
-  Future<void> _loadClinics() async {
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadInitial() async {
     setState(() {
       _loading = true;
       _error = null;
     });
+    try {
+      final specRes = await apiClient.get('/healthcare/specializations');
+      final specList = ((specRes.data as Map<String, dynamic>)['data']
+                  as List<dynamic>? ??
+              const [])
+          .map((e) => HealthcareSpecialization.fromJson(e as Map<String, dynamic>))
+          .toList();
+      if (mounted) {
+        setState(() => _specializations = specList);
+      }
+    } catch (_) {
+      // Keep directory usable even if specialization list is temporarily unreachable
+    }
+    await _loadDoctors();
+  }
 
+  Future<void> _loadDoctors() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     final location = ref.read(appLocationProvider);
     try {
-      final response = await apiClient.get(
-        '/businesses',
+      if (_showCamps) {
+        final campRes = await apiClient.get(
+          '/healthcare/camps',
+          queryParameters: {
+            if (location.cityName.isNotEmpty) 'city': location.cityName,
+            if (location.localityName.isNotEmpty)
+              'locality': location.localityName,
+          },
+        );
+        final rows = ((campRes.data as Map<String, dynamic>)['data']
+                    as List<dynamic>? ??
+                const [])
+            .cast<Map<String, dynamic>>();
+        if (!mounted) return;
+        setState(() {
+          _camps = rows;
+          _loading = false;
+        });
+        return;
+      }
+
+      final res = await apiClient.get(
+        '/healthcare/doctors',
         queryParameters: {
-          'category_slug': 'doctors',
-          'city': location.cityName,
-          'locality': location.localityName,
-          'limit': 20,
+          if (_selectedSpecSlug.isNotEmpty) 'specialization': _selectedSpecSlug,
+          if (_availability.isNotEmpty) 'availability': _availability,
+          if (_searchController.text.trim().isNotEmpty)
+            'q': _searchController.text.trim(),
+          if (location.cityName.isNotEmpty) 'city': location.cityName,
+          if (location.localityName.isNotEmpty)
+            'locality': location.localityName,
         },
       );
-      final body = response.data as Map<String, dynamic>;
-      final rows = (body['data'] as List<dynamic>? ?? const [])
-          .map((row) => Business.fromJson(row as Map<String, dynamic>))
-          .toList(growable: false);
-
+      final rows = ((res.data as Map<String, dynamic>)['data']
+                  as List<dynamic>? ??
+              const [])
+          .map((e) => DoctorSummary.fromJson(e as Map<String, dynamic>))
+          .toList();
       if (!mounted) return;
       setState(() {
-        _facilities = rows;
+        _doctors = rows;
         _loading = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = 'Could not load clinics and medical facilities. Check connection and retry.';
+        _error = 'Unable to load verified doctors. Pull to retry.';
         _loading = false;
       });
     }
   }
 
-  Future<void> _makeCall(String? phone) async {
-    if (phone == null || phone.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Contact number unavailable for this facility.'),
-        ),
-      );
-      return;
-    }
-    final uri = Uri.parse('tel:$phone');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri);
-    } else {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not open phone dialer for $phone')),
-        );
-      }
+  IconData _iconForKey(String key) {
+    switch (key) {
+      case 'stethoscope':
+        return Icons.medical_services_outlined;
+      case 'child_care':
+        return Icons.child_care_outlined;
+      case 'pregnant_woman':
+        return Icons.favorite_border;
+      case 'orthopedics':
+        return Icons.accessibility_new_outlined;
+      case 'face':
+        return Icons.face_retouching_natural_outlined;
+      case 'visibility':
+        return Icons.visibility_outlined;
+      case 'dentistry':
+        return Icons.mood_outlined;
+      case 'hearing':
+        return Icons.hearing_outlined;
+      case 'favorite':
+        return Icons.monitor_heart_outlined;
+      case 'psychology':
+        return Icons.psychology_outlined;
+      default:
+        return Icons.local_hospital_outlined;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final location = ref.watch(appLocationProvider);
-    final locality = location.localityName.isNotEmpty
-        ? location.localityName
-        : (location.cityName == 'Cuttack' ? 'Kuanpal' : 'Chhatia');
+    final locale = ref.watch(healthcareLocaleProvider);
 
     return Scaffold(
-      backgroundColor: context.abashyaka.canvas,
-      appBar: AppBar(
-        title: const Text('Clinics & Medical Facilities'),
-        backgroundColor: context.abashyaka.card,
-        foregroundColor: context.abashyaka.textPrimary,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
+      backgroundColor: AbashyakaColors.pearlWhite,
       body: Column(
         children: [
-          // Subheader context
           Container(
-            color: context.abashyaka.card,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Row(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  AbashyakaColors.darkOceanTeal,
+                  AbashyakaColors.signatureTeal,
+                ],
+              ),
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+            ),
+            padding: EdgeInsets.only(
+              top: MediaQuery.of(context).padding.top + 8,
+              left: 12,
+              right: 12,
+              bottom: 16,
+            ),
+            child: Column(
               children: [
-                const Icon(
-                  Icons.location_on_outlined,
-                  size: 16,
-                  color: AppTheme.emerald,
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    'Clinics & Facilities near $locality, ${location.cityName}',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF4B5563),
+                Row(
+                  children: [
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(
+                        Icons.arrow_back,
+                        color: AbashyakaColors.pureWhite,
+                      ),
                     ),
-                    overflow: TextOverflow.ellipsis,
+                    Expanded(
+                      child: Text(
+                        HealthcareStrings.t(locale, 'doctors_near_you'),
+                        style: const TextStyle(
+                          color: AbashyakaColors.pureWhite,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          ref.read(healthcareLocaleProvider.notifier).state =
+                              locale == 'en' ? 'or' : 'en',
+                      child: Text(
+                        locale == 'en' ? 'ଓଡ଼ିଆ' : 'EN',
+                        style: const TextStyle(
+                          color: Color(0xFFB8EFEB),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: HealthcareStrings.t(locale, 'my_appointments'),
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AppointmentHistoryScreen(),
+                          ),
+                        );
+                      },
+                      icon: const Icon(
+                        Icons.calendar_month_outlined,
+                        color: AbashyakaColors.pureWhite,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _searchController,
+                  onSubmitted: (_) => _loadDoctors(),
+                  decoration: InputDecoration(
+                    hintText: HealthcareStrings.t(locale, 'search_doctors'),
+                    prefixIcon: const Icon(
+                      Icons.search,
+                      color: AbashyakaColors.metallicTeal,
+                    ),
+                    filled: true,
+                    fillColor: AbashyakaColors.pureWhite,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-          const Divider(height: 1, color: Color(0xFFE5E7EB)),
-
-          // Information / Verification Notice Card
-          Container(
-            margin: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF0FDF4),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFDCFCE7)),
-            ),
-            child: const Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.info_outline_rounded,
-                  color: AppTheme.emerald,
-                  size: 18,
-                ),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Doctor consultation schedules are not available in this area yet. Contact registered clinics directly for specialist visiting hours.',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: Color(0xFF166534),
-                      height: 1.35,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Main Listing Content
           Expanded(
-            child: _loading
-                ? const Center(
-                    child: CircularProgressIndicator(color: AppTheme.emerald),
-                  )
-                : _error != null
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.wifi_off_rounded,
-                            size: 48,
-                            color: Color(0xFF9CA3AF),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            _error!,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: Color(0xFF4B5563)),
-                          ),
-                          const SizedBox(height: 16),
-                          FilledButton(
-                            onPressed: _loadClinics,
-                            style: FilledButton.styleFrom(
-                              backgroundColor: AppTheme.emerald,
-                            ),
-                            child: const Text('Retry'),
-                          ),
-                        ],
+            child: RefreshIndicator(
+              onRefresh: _loadDoctors,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        _filterChip(
+                          HealthcareStrings.t(locale, 'all'),
+                          !_showCamps && _availability == '',
+                          () {
+                            setState(() {
+                              _showCamps = false;
+                              _availability = '';
+                            });
+                            _loadDoctors();
+                          },
+                        ),
+                        _filterChip(
+                          HealthcareStrings.t(locale, 'today'),
+                          !_showCamps && _availability == 'today',
+                          () {
+                            setState(() {
+                              _showCamps = false;
+                              _availability = 'today';
+                            });
+                            _loadDoctors();
+                          },
+                        ),
+                        _filterChip(
+                          HealthcareStrings.t(locale, 'tomorrow'),
+                          !_showCamps && _availability == 'tomorrow',
+                          () {
+                            setState(() {
+                              _showCamps = false;
+                              _availability = 'tomorrow';
+                            });
+                            _loadDoctors();
+                          },
+                        ),
+                        _filterChip(
+                          HealthcareStrings.t(locale, 'this_week'),
+                          !_showCamps && _availability == 'this_week',
+                          () {
+                            setState(() {
+                              _showCamps = false;
+                              _availability = 'this_week';
+                            });
+                            _loadDoctors();
+                          },
+                        ),
+                        _filterChip(
+                          HealthcareStrings.t(locale, 'health_camps'),
+                          _showCamps,
+                          () {
+                            setState(() => _showCamps = true);
+                            _loadDoctors();
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_specializations.isNotEmpty && !_showCamps) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      HealthcareStrings.t(locale, 'specializations'),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF102A33),
                       ),
                     ),
-                  )
-                : _facilities.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(20),
-                            decoration: const BoxDecoration(
-                              color: Color(0xFFF0F9FF),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.medical_services_outlined,
-                              size: 48,
-                              color: Color(0xFF0284C7),
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          const Text(
-                            'No clinics or medical facilities listed yet',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF1F2937),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Registered clinics and healthcare centres near $locality will appear here as they join.',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: Color(0xFF6B7280),
-                            ),
-                          ),
-                        ],
+                    const SizedBox(height: 10),
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: _specializations.length,
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        mainAxisSpacing: 8,
+                        crossAxisSpacing: 8,
+                        childAspectRatio: 1.25,
                       ),
+                      itemBuilder: (_, idx) {
+                        final sp = _specializations[idx];
+                        final selected = _selectedSpecSlug == sp.slug;
+                        return InkWell(
+                          onTap: () {
+                            setState(() {
+                              _selectedSpecSlug = selected ? '' : sp.slug;
+                            });
+                            _loadDoctors();
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? AbashyakaColors.signatureTeal
+                                  : AbashyakaColors.pureWhite,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: selected
+                                    ? AbashyakaColors.signatureTeal
+                                    : const Color(0xFFDCE8E8),
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  _iconForKey(sp.iconKey),
+                                  size: 22,
+                                  color: selected
+                                      ? AbashyakaColors.pureWhite
+                                      : AbashyakaColors.metallicTeal,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  sp.localizedName(locale),
+                                  maxLines: 2,
+                                  textAlign: TextAlign.center,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: selected
+                                        ? AbashyakaColors.pureWhite
+                                        : const Color(0xFF102A33),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
                     ),
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                    itemCount: _facilities.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 14),
-                    itemBuilder: (context, index) {
-                      final biz = _facilities[index];
-                      return _MedicalFacilityCard(
-                        business: biz,
-                        onCall:
-                            biz.phoneE164 != null && biz.phoneE164!.isNotEmpty
-                            ? () => _makeCall(biz.phoneE164)
-                            : null,
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                BusinessDetailScreen(businessId: biz.id),
+                  ],
+                  const SizedBox(height: 16),
+                  if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Center(
+                        child: CircularProgressIndicator(
+                          color: AbashyakaColors.signatureTeal,
+                        ),
+                      ),
+                    )
+                  else if (_error != null)
+                    Center(child: Text(_error!))
+                  else if (_showCamps)
+                    ..._camps.map(
+                      (c) => Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: AbashyakaColors.pureWhite,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: const Color(0xFFDCE8E8)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              (c['title'] ?? '').toString(),
+                              style: const TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${c['address_text'] ?? ''} · ${c['locality'] ?? ''}',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: Color(0xFF607680),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              (c['local_date_label'] ?? '').toString(),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AbashyakaColors.metallicTeal,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else if (_doctors.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Center(
+                        child: Text(
+                          HealthcareStrings.t(locale, 'no_doctors_found'),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    )
+                  else
+                    ..._doctors.map(
+                      (doc) => InkWell(
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  DoctorProfileScreen(doctorId: doc.id),
+                            ),
+                          );
+                        },
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: AbashyakaColors.pureWhite,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFDCE8E8)),
+                          ),
+                          child: Row(
+                            children: [
+                              const CircleAvatar(
+                                radius: 26,
+                                backgroundColor: Color(0xFFEAF7F7),
+                                child: Icon(
+                                  Icons.medical_services_outlined,
+                                  color: AbashyakaColors.signatureTeal,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      doc.fullName,
+                                      style: const TextStyle(
+                                        fontSize: 15.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF102A33),
+                                      ),
+                                    ),
+                                    Text(
+                                      '${doc.specializationNameEn} · ${doc.qualifications}',
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: Color(0xFF607680),
+                                      ),
+                                    ),
+                                    if (doc.nextSlotLabel != null)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Text(
+                                          'Next: ${doc.nextSlotLabel}',
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: AbashyakaColors.metallicTeal,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(
+                                Icons.chevron_right,
+                                color: AbashyakaColors.metallicTeal,
+                              ),
+                            ],
                           ),
                         ),
-                      );
-                    },
-                  ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ],
       ),
     );
   }
-}
 
-class _MedicalFacilityCard extends StatelessWidget {
-  const _MedicalFacilityCard({
-    required this.business,
-    required this.onCall,
-    required this.onTap,
-  });
-
-  final Business business;
-  final VoidCallback? onCall;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final hasPhone = onCall != null;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: context.abashyaka.card,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: context.abashyaka.border),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0A000000),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(18),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Top row: Facility icon and name
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE8F5E9),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFC8E6C9)),
-                      ),
-                      child: const Icon(
-                        Icons.local_hospital_outlined,
-                        color: Color(0xFF0B6B4A),
-                        size: 26,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            business.name,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: context.abashyaka.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            business.categoryName ??
-                                'Medical Facility & Clinic',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: context.abashyaka.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (business.verificationStatus == 'verified')
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE8F5E9),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Text(
-                          'Facility Verified',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.emeraldDark,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-
-                // Location & operating status
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: context.abashyaka.canvas,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: context.abashyaka.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.location_on_outlined,
-                            size: 15,
-                            color: context.abashyaka.textSecondary,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              business.addressText.isNotEmpty
-                                  ? business.addressText
-                                  : '${business.locality ?? ""}, ${business.city ?? ""}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: context.abashyaka.textPrimary,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.access_time_rounded,
-                            size: 15,
-                            color: Color(0xFF6B7280),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              business.isOpenNow
-                                  ? 'Facility open now'
-                                  : 'Facility closed · Check regular hours',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
-                                color: business.isOpenNow
-                                    ? const Color(0xFF059669)
-                                    : const Color(0xFF4B5563),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // Actions: Call facility or details
-                Row(
-                  children: [
-                    if (hasPhone)
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: onCall,
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: context.abashyaka.textPrimary,
-                            side: BorderSide(color: context.abashyaka.border),
-                            backgroundColor: context.abashyaka.card,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            minimumSize: const Size.fromHeight(42),
-                          ),
-                          icon: const Icon(Icons.call_outlined, size: 16),
-                          label: const Text(
-                            'Call Clinic',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      )
-                    else
-                      const Expanded(
-                        child: Text(
-                          'Contact phone not listed',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF9CA3AF),
-                            fontStyle: FontStyle.italic,
-                          ),
-                        ),
-                      ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: onTap,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: context.abashyaka.isDark
-                              ? AbashyakaColors.signatureTeal
-                              : const Color(0xFF111827),
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          minimumSize: const Size.fromHeight(42),
-                        ),
-                        icon: const Icon(Icons.storefront_outlined, size: 15),
-                        label: const Text(
-                          'View Details',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+  Widget _filterChip(String label, bool selected, VoidCallback onTap) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        label: Text(label),
+        selected: selected,
+        selectedColor: AbashyakaColors.signatureTeal,
+        backgroundColor: AbashyakaColors.pureWhite,
+        labelStyle: TextStyle(
+          color: selected
+              ? AbashyakaColors.pureWhite
+              : AbashyakaColors.metallicTeal,
+          fontWeight: FontWeight.w600,
         ),
+        side: const BorderSide(color: Color(0xFFDCE8E8)),
+        onSelected: (_) => onTap(),
       ),
     );
   }

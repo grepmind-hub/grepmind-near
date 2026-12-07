@@ -11,6 +11,7 @@ import { CustomerHubView } from '@/components/CustomerHubView';
 import { AdminSidebar, AdminTab } from '@/components/AdminSidebar';
 import { GraphicalMetricsView } from '@/components/GraphicalMetricsView';
 import { VerificationQueueView } from '@/components/VerificationQueueView';
+import HealthcareAdminView from '@/components/HealthcareAdminView';
 import { BusinessesRegistryView } from '@/components/BusinessesRegistryView';
 import { MerchantApplicationDrawer } from '@/components/MerchantApplicationDrawer';
 import type { BusinessApplication } from '@/lib/api';
@@ -421,6 +422,7 @@ export function AdminPortalClient({ initialTab = 'overview', initialPaymentOrder
               onViewDetails={setApplicationId}
             />
           )}
+          {currentTab === 'healthcare' && <HealthcareAdminView />}
 
           {currentTab === 'businesses' && (
             <BusinessesRegistryView

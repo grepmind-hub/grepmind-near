@@ -57,7 +57,8 @@ export type AdminTab =
   | 'compliance-merchant-tax'
   | 'compliance-merchant-licences'
   | 'compliance-verification'
-  | 'compliance-monitoring';
+  | 'compliance-monitoring'
+  | 'healthcare';
 
 interface AdminSidebarProps {
   hideOnNarrow?: boolean;
@@ -91,6 +92,13 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       icon: FileCheck2,
       badge: pendingCount > 0 ? pendingCount : null,
       badgeColor: 'bg-amber-100 text-amber-800 border-amber-300',
+    },
+    {
+      id: 'healthcare' as AdminTab,
+      label: 'Doctors & Healthcare',
+      description: 'Doctors, pharmacies & appointments',
+      icon: UserRoundCheck,
+      badge: null,
     },
     {
       id: 'customer-hub' as AdminTab,

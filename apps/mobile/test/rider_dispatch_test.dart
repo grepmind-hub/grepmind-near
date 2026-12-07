@@ -133,6 +133,9 @@ void main() {
   testWidgets('assigned rider verifies partner handover before delivery', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
     var executionState = 'at_pickup';
     final transitions = <String>[];
     apiClient.dio.interceptors.add(
@@ -212,6 +215,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Pickup · QA Market Road'), findsOneWidget);
     expect(find.text('Verify partner handover'), findsOneWidget);
+    await tester.ensureVisible(find.text('Verify partner handover'));
     await tester.tap(find.text('Verify partner handover'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '12345678');
@@ -226,6 +230,9 @@ void main() {
   testWidgets(
     'recovery report is idempotent and does not release the assignment',
     (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
       var activeAssignmentReads = 0;
       String? recoveryKey;
       apiClient.dio.interceptors.add(
@@ -278,6 +285,7 @@ void main() {
       );
       await tester.pumpWidget(const MaterialApp(home: RiderDeliveriesScreen()));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Unable to continue'));
       await tester.tap(find.text('Unable to continue'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Vehicle issue'));
@@ -300,6 +308,9 @@ void main() {
   testWidgets(
     'authoritative return state replaces the stale recovery report banner',
     (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
       var executionState = 'assigned';
       apiClient.dio.interceptors.add(
         InterceptorsWrapper(
@@ -351,6 +362,7 @@ void main() {
 
       await tester.pumpWidget(const MaterialApp(home: RiderDeliveriesScreen()));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Unable to continue'));
       await tester.tap(find.text('Unable to continue'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Vehicle issue'));

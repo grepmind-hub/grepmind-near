@@ -16,6 +16,7 @@ import 'package:grepmind_mobile/core/theme/app_theme.dart';
 import 'package:grepmind_mobile/core/utils/contact_actions.dart';
 import 'package:grepmind_mobile/core/widgets/fluid_wave_background.dart';
 import 'package:grepmind_mobile/core/widgets/premium_network_image.dart';
+import 'package:grepmind_mobile/core/widgets/visiting_doctors_section.dart';
 
 part 'business_detail/business_reviews_widgets.dart';
 
@@ -1478,6 +1479,10 @@ class _BusinessDetailScreenState extends ConsumerState<BusinessDetailScreen>
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 110),
       children: [
+        VisitingDoctorsSection(
+          businessId: biz.id,
+          categorySlug: biz.categorySlug,
+        ),
         // About Section
         Text(
           'About the Business',

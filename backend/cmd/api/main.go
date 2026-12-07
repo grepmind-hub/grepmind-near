@@ -28,6 +28,7 @@ import (
 	"grepmind-near/backend/internal/financecompliance"
 	"grepmind-near/backend/internal/financialaccess"
 	"grepmind-near/backend/internal/financialledger"
+	"grepmind-near/backend/internal/healthcare"
 	"grepmind-near/backend/internal/media"
 	"grepmind-near/backend/internal/merchantanalytics"
 	"grepmind-near/backend/internal/merchantfinance"
@@ -1593,6 +1594,109 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	}))
 	mux.HandleFunc("DELETE /api/v1/admin/admins/{userId}", requirePrimarySuperadmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		modSvc.RevokeAdmin(w, r, uid)
+	}))
+
+	// Phase 8A: Doctors & Healthcare (additive, zero-payment)
+	healthcareSvc := healthcare.NewService(authSvc.DB(), notifHub, config.Load())
+	mux.HandleFunc("GET /api/v1/healthcare/specializations", healthcareSvc.ListSpecializations)
+	mux.HandleFunc("GET /api/v1/healthcare/doctors", healthcareSvc.SearchDoctors)
+	mux.HandleFunc("GET /api/v1/healthcare/doctors/{doctorId}", healthcareSvc.GetDoctorProfile)
+	mux.HandleFunc("GET /api/v1/healthcare/doctors/{doctorId}/locations/{locationId}/slots", healthcareSvc.GetDoctorLocationSlots)
+	mux.HandleFunc("GET /api/v1/businesses/{id}/visiting-doctors", healthcareSvc.ListBusinessVisitingDoctors)
+	mux.HandleFunc("GET /api/v1/healthcare/camps", healthcareSvc.ListHealthCamps)
+
+	mux.HandleFunc("POST /api/v1/healthcare/appointments", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.CreateAppointment(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/customer/appointments", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.ListCustomerAppointments(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/customer/appointments/{id}/cancel", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.CancelCustomerAppointment(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/customer/appointments/{id}/confirm-reschedule", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.ConfirmAppointmentReschedule(w, r, uid)
+	}))
+
+	mux.HandleFunc("GET /api/v1/merchant/businesses/{id}/visiting-doctors", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.ListMerchantVisitingDoctors(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/merchant/businesses/{id}/doctors/search", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.SearchVerifiableDoctorsForMerchant(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/merchant/businesses/{id}/doctor-associations", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.RequestDoctorAssociation(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/merchant/businesses/{id}/doctor-associations/{locId}/respond", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.RespondDoctorAssociation(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/merchant/businesses/{id}/doctor-schedules", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.ListDoctorSchedules(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/merchant/businesses/{id}/doctor-schedules", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.CreateDoctorScheduleRule(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/merchant/businesses/{id}/doctor-exceptions", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.CreateDoctorScheduleException(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/merchant/businesses/{id}/appointments", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.ListMerchantAppointments(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/merchant/businesses/{id}/appointments/walk-in", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.CreateWalkInAppointment(w, r, uid)
+	}))
+	mux.HandleFunc("PATCH /api/v1/merchant/businesses/{id}/appointments/{reqId}/status", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.UpdateAppointmentStatus(w, r, uid)
+	}))
+	mux.HandleFunc("PATCH /api/v1/merchant/businesses/{id}/appointments/{reqId}/reschedule", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.RescheduleAppointment(w, r, uid)
+	}))
+
+	mux.HandleFunc("GET /api/v1/doctor/me/profile", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.GetMyDoctorProfile(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/doctor/me/locations", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.ListMyDoctorLocations(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/doctor/me/associations/{locId}/respond", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.RespondMyDoctorAssociation(w, r, uid)
+	}))
+
+	mux.HandleFunc("GET /api/v1/admin/healthcare/overview", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.AdminOverview(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/healthcare/specializations", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.AdminListSpecializations(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/healthcare/specializations", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.AdminCreateSpecialization(w, r, uid)
+	}))
+	mux.HandleFunc("PATCH /api/v1/admin/healthcare/specializations/{id}", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.AdminUpdateSpecialization(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/healthcare/doctors", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.AdminListDoctors(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/healthcare/doctors", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.AdminCreateDoctor(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/healthcare/doctors/{id}/verify", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.AdminVerifyDoctor(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/healthcare/associations", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.AdminListAssociations(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/healthcare/associations/{locId}/decision", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.AdminDecideAssociation(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/healthcare/appointments", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.AdminListAppointments(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/healthcare/camps", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.AdminListHealthCamps(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/healthcare/camps", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		healthcareSvc.AdminCreateHealthCamp(w, r, uid)
 	}))
 
 	return mux
