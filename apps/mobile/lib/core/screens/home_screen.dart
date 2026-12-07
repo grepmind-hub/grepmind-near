@@ -867,13 +867,22 @@ class _HealthcareNearYouSectionState
           const SizedBox(height: 10),
           if (_doctors.isNotEmpty)
             SizedBox(
-              height: 122,
+              height: 150,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: _doctors.length,
                 separatorBuilder: (_, _) => const SizedBox(width: 10),
                 itemBuilder: (context, idx) {
                   final doc = _doctors[idx];
+                  final visitingText = doc.nextSlotLocationName != null
+                      ? (doc.locationNames.length > 1
+                          ? '${doc.nextSlotLocationName} (+${doc.locationNames.length - 1} more)'
+                          : doc.nextSlotLocationName!)
+                      : doc.locationNames.isNotEmpty
+                          ? (doc.locationNames.length > 1
+                              ? '${doc.locationNames.first} (+${doc.locationNames.length - 1} more)'
+                              : doc.locationNames.first)
+                          : '${doc.locationCount} consultation location${doc.locationCount == 1 ? '' : 's'}';
                   return InkWell(
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
@@ -882,7 +891,7 @@ class _HealthcareNearYouSectionState
                     ),
                     borderRadius: BorderRadius.circular(18),
                     child: Container(
-                      width: 245,
+                      width: 272,
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
                         color: context.abashyaka.card,
@@ -899,11 +908,16 @@ class _HealthcareNearYouSectionState
                                 radius: 18,
                                 backgroundColor:
                                     context.abashyaka.accentSurface,
-                                child: Icon(
-                                  Icons.medical_services_outlined,
-                                  size: 18,
-                                  color: context.abashyaka.accent,
-                                ),
+                                backgroundImage: doc.profilePhotoUrl.isNotEmpty
+                                    ? NetworkImage(doc.profilePhotoUrl)
+                                    : null,
+                                child: doc.profilePhotoUrl.isEmpty
+                                    ? Icon(
+                                        Icons.medical_services_outlined,
+                                        size: 18,
+                                        color: context.abashyaka.accent,
+                                      )
+                                    : null,
                               ),
                               const SizedBox(width: 10),
                               Expanded(
@@ -934,17 +948,64 @@ class _HealthcareNearYouSectionState
                               ),
                             ],
                           ),
-                          Text(
-                            doc.nextSlotLabel != null
-                                ? 'Next: ${doc.nextSlotLabel}'
-                                : '${doc.locationCount} consultation location${doc.locationCount == 1 ? '' : 's'}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: context.abashyaka.accent,
-                            ),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.local_hospital_outlined,
+                                size: 14,
+                                color: context.abashyaka.textMuted,
+                              ),
+                              const SizedBox(width: 5),
+                              Expanded(
+                                child: Text(
+                                  visitingText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: context.abashyaka.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  doc.nextSlotLabel != null
+                                      ? 'Next: ${doc.nextSlotLabel}'
+                                      : '${doc.locationCount} consultation location${doc.locationCount == 1 ? '' : 's'}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: context.abashyaka.accent,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: context.abashyaka.accentSurface,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  'Book',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: context.abashyaka.accent,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),

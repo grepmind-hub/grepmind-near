@@ -89,8 +89,21 @@ func (s *Service) SearchDoctors(w http.ResponseWriter, r *http.Request) {
 			dp.operational_status,
 			(dp.verification_status = 'verified') AS is_verified,
 			COUNT(DISTINCT dl.id) FILTER (WHERE dl.association_status = 'approved' AND dl.is_active AND b.status = 'approved') AS location_count,
+			COALESCE(ARRAY_AGG(DISTINCT b.name ORDER BY b.name) FILTER (WHERE dl.association_status = 'approved' AND dl.is_active AND b.status = 'approved'), ARRAY[]::text[]) AS location_names,
 			MIN(dl.consultation_fee_minor) FILTER (WHERE dl.association_status = 'approved' AND dl.is_active AND b.status = 'approved') AS min_fee_minor,
-			MIN(av.starts_at) FILTER (WHERE av.status = 'open' AND av.booked_count < av.capacity AND av.starts_at >= now()) AS next_slot_at
+			MIN(av.starts_at) FILTER (WHERE av.status = 'open' AND av.booked_count < av.capacity AND av.starts_at >= now()) AS next_slot_at,
+			COALESCE((
+				SELECT b2.name
+				FROM availability_slots av2
+				JOIN doctor_locations dl2 ON dl2.id = av2.doctor_location_id
+				JOIN businesses b2 ON b2.id = dl2.business_id
+				WHERE dl2.doctor_id = dp.id
+				  AND dl2.association_status = 'approved' AND dl2.is_active = true
+				  AND b2.status = 'approved'
+				  AND av2.status = 'open' AND av2.booked_count < av2.capacity AND av2.starts_at >= now()
+				ORDER BY av2.starts_at ASC
+				LIMIT 1
+			), '') AS next_slot_location_name
 		FROM doctor_profiles dp
 		JOIN specializations sp ON sp.id = dp.primary_specialization_id
 		JOIN doctor_locations dl ON dl.doctor_id = dp.id
@@ -128,15 +141,16 @@ func (s *Service) SearchDoctors(w http.ResponseWriter, r *http.Request) {
 
 	results := make([]map[string]any, 0)
 	for rows.Next() {
-		var id, fullName, photo, qual, specSlug, specEn, specOr, opStatus string
+		var id, fullName, photo, qual, specSlug, specEn, specOr, opStatus, nextLocName string
 		var expYears sql.NullInt64
 		var minFee sql.NullInt64
 		var locCount int
 		var nextSlot sql.NullTime
-		var langsRaw []byte
-		if err := rows.Scan(&id, &fullName, &photo, &qual, &specSlug, &specEn, &specOr, &expYears, &langsRaw, &opStatus, new(bool), &locCount, &minFee, &nextSlot); err != nil {
+		var langsRaw, locNamesRaw []byte
+		if err := rows.Scan(&id, &fullName, &photo, &qual, &specSlug, &specEn, &specOr, &expYears, &langsRaw, &opStatus, new(bool), &locCount, &locNamesRaw, &minFee, &nextSlot, &nextLocName); err != nil {
 			continue
 		}
+		locNames := parsePgTextArray(string(locNamesRaw))
 		item := map[string]any{
 			"id":                     id,
 			"full_name":              fullName,
@@ -148,7 +162,11 @@ func (s *Service) SearchDoctors(w http.ResponseWriter, r *http.Request) {
 			"operational_status":     opStatus,
 			"is_verified":            true,
 			"location_count":         locCount,
+			"location_names":         locNames,
 			"languages_spoken":       parsePgTextArray(string(langsRaw)),
+		}
+		if strings.TrimSpace(nextLocName) != "" {
+			item["next_slot_location_name"] = nextLocName
 		}
 		if expYears.Valid {
 			item["experience_years"] = expYears.Int64

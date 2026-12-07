@@ -124,8 +124,10 @@ class DoctorSummary {
   final String specializationNameOr;
   final int? experienceYears;
   final int locationCount;
+  final List<String> locationNames;
   final int? minFeeMinor;
   final String? nextSlotLabel;
+  final String? nextSlotLocationName;
 
   const DoctorSummary({
     required this.id,
@@ -136,11 +138,18 @@ class DoctorSummary {
     required this.specializationNameOr,
     this.experienceYears,
     required this.locationCount,
+    this.locationNames = const [],
     this.minFeeMinor,
     this.nextSlotLabel,
+    this.nextSlotLocationName,
   });
 
   factory DoctorSummary.fromJson(Map<String, dynamic> json) {
+    final rawLocations = (json['location_names'] as List<dynamic>? ?? const [])
+        .map((e) => e.toString().trim())
+        .where((e) => e.isNotEmpty)
+        .toList(growable: false);
+    final rawNextLocation = json['next_slot_location_name']?.toString().trim();
     return DoctorSummary(
       id: (json['id'] ?? '').toString(),
       fullName: (json['full_name'] ?? '').toString(),
@@ -150,8 +159,13 @@ class DoctorSummary {
       specializationNameOr: (json['specialization_name_or'] ?? '').toString(),
       experienceYears: (json['experience_years'] as num?)?.toInt(),
       locationCount: (json['location_count'] as num?)?.toInt() ?? 0,
+      locationNames: rawLocations,
       minFeeMinor: (json['min_consultation_fee_minor'] as num?)?.toInt(),
       nextSlotLabel: json['next_slot_local_label']?.toString(),
+      nextSlotLocationName:
+          (rawNextLocation == null || rawNextLocation.isEmpty)
+              ? null
+              : rawNextLocation,
     );
   }
 }
