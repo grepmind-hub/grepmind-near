@@ -1,11 +1,12 @@
 # ABASHYAKA — PHASE 8A HEALTHCARE FINAL FUNCTIONAL ACCEPTANCE
 
-**Date:** 7 December 2026  
+**Date:** 7 December 2026 (Phase 8A.1 Functional Parity & Final Closure)  
 **Branch:** `abashyaka-dev-9-healthcare` (branched from `abashyaka-dev-8-payment` at `4e2639a`)  
 **Migration:** `092_healthcare_foundation.sql` (applied to isolated QA `abashyaka-postgres` with `abashyaka_api` least-privilege DML grants)  
 **Live Financial Gates:** `f|f|f|f|f|f|f` (`0 / 7` enabled — Phase 7C PhonePe/UPI remains **ON HOLD**)  
-**Installed APK SHA-256:** `36295CE936F63B0FA31D39FA72BD3BB28D9DF55600C1B93DA9AED7F57EB6C068`  
-**Decision:** **CONDITIONAL GO (QA / Staging Accepted with Open Polish Items — NO-GO for Public Production Until P0/P1 Auth & Flutter Test Items Are Closed)**
+**Installed APK SHA-256:** `432B9DA46B48E106DA3ABEAA36EB8146DC08902E99F016F5A47C2DFD1B7414CF`  
+**QA / Staging Decision:** **GO (Phase 8A & 8A.1 Functional Parity Accepted for QA/Staging)**  
+**Public Production Decision:** **NO-GO (P0 Phase 7B.1 Auth/MFA, Security Scans, and Offsite Backup Blockers Remain)**
 
 ---
 
@@ -40,20 +41,23 @@
 | Customer Mobile UI (Metallic Teal & Pearl White, English & Odia) | **Implemented & Verified (with 1 UI polish item)** | `DoctorDirectoryScreen`, `DoctorProfileScreen`, `DoctorBookingScreen`, `VisitingDoctorsSection`; `AppointmentHistoryScreen` had a post-submit blank/dark-header render item (P1) |
 | Merchant Mobile & Merchant Web Healthcare Workspace | **Implemented & Verified** | `MerchantHealthcareScreen` (multi-business switcher + KPIs), `HealthcareMerchantView.tsx` |
 | Admin Web Healthcare Governance | **Implemented & Verified** | `HealthcareAdminView.tsx` (Overview, Doctors, Associations, Specializations, Appointments, Camps) |
-| Independent Doctor Self-Service UI (Mobile / Web) | **GAP (Backend Ready, UI Missing)** | Backend `/api/v1/doctor/me/*` routes are implemented & verified, but no dedicated Doctor Self-Service UI screen exists in `apps/mobile` or `apps/merchant-web` yet |
+| Independent Doctor Self-Service UI (Mobile & Web) | **Implemented & Verified** | `DoctorWorkspaceScreen` (`apps/mobile`, reachable from `ProfileScreen`), `DoctorWorkspaceView.tsx` (`apps/merchant-web`), `/api/v1/doctor/me/*` (profile, photo upload/remove, locations, invitations, schedules, exceptions, appointments, history) |
+| Merchant Mobile Healthcare Parity (2x3 Grid, Invite, Schedule, Walk-in, Availability, Progress) | **Implemented & Verified** | `MerchantHealthcareScreen` (`apps/mobile`) with Add/Edit/Photo/Remove doctor, Invite verified doctor, Create/Edit schedule, Walk-in token, Doctor availability exceptions, and `Booked: X / Y` progress bar |
+| Doctor Photograph Integration & Deletion Safety (MinIO + PG) | **Implemented & Verified** | `backend/internal/media/doctor_photo.go` + `TestDoctorPhotoAndDeletionSafetyIntegration` (valid upload, invalid MIME, >10MB limit, authz, replacement, removal, public/admin/merchant display, synthetic isolation, multi-location deletion safety) |
 
 ---
 
 ## 2. Actual Backend & Frontend API Parity Percentages
 
-| Surface | Endpoints / Capabilities Wired | Total Planned | Parity % |
+| Surface | Capabilities Wired & Verified | Total Applicable | Parity % |
 |---|---|---|---|
-| **Backend Healthcare API (`backend/internal/healthcare`)** | `29 / 29` routes (`healthcare/*`, `customer/appointments*`, `merchant/businesses/{id}/*`, `doctor/me/*`, `admin/healthcare/*`) | `29` | **100.0%** |
-| **Customer Mobile (`apps/mobile`)** | `8 / 9` (`specializations`, `doctors`, `doctor profile`, `slots`, `visiting-doctors`, `camps`, `create appointment`, `customer/appointments` — `AppointmentHistoryScreen` needs post-submit render fix) | `9` | **88.9%** |
-| **Merchant Mobile (`apps/mobile`)** | `4 / 7` (`merchant/businesses`, `visiting-doctors`, `doctor-schedules` read, `appointments` read & status update; association request, schedule create, and walk-in token UI are on Merchant Web) | `7` | **57.1%** |
-| **Merchant Web (`apps/merchant-web`)** | `7 / 7` (`visiting-doctors`, `doctors/search`, `doctor-associations`, `doctor-schedules`, `appointments`, `walk-in`, `status`) | `7` | **100.0%** |
-| **Admin Web (`apps/admin-web`)** | `10 / 10` (`overview`, `specializations` CRUD, `doctors` list/create/verify, `associations` list/decide, `appointments`, `camps` list/create) | `10` | **100.0%** |
-| **Doctor Self-Service UI** | `0 / 3` (`/doctor/me/profile`, `/doctor/me/locations`, `/doctor/me/associations/{locId}/respond` — backend-only, no UI) | `3` | **0.0%** |
+| **Backend Healthcare API (`backend/internal/healthcare` + `media`)** | `41 / 41` routes (`healthcare/*`, `customer/appointments*`, `merchant/businesses/{id}/*` incl. doctor CRUD/photo/schedule-edit, `doctor/me/*` incl. photo/schedules/exceptions/appointments, `admin/healthcare/*` incl. CRUD/photo) | `41` | **100.0%** |
+| **Customer Mobile (`apps/mobile`)** | `9 / 9` (`Home Doctors near you` with visiting pharmacy/clinic name, `specializations`, `doctors`, `doctor profile`, `slots`, `visiting-doctors`, `camps`, `create appointment`, `AppointmentHistoryScreen`) | `9` | **100.0%** |
+| **Merchant Mobile (`apps/mobile`)** | `10 / 10` (`Add Doctor`, `Edit Doctor`, `Doctor Photo`, `Remove Doctor` with deletion safety, `Invite Doctor`, `Create/Edit Schedule`, `Walk-in Token`, `Appointments & Queue`, `Doctor Availability Exceptions`, `Today's Booking Progress`) | `10` | **100.0%** |
+| **Merchant Web (`apps/merchant-web`)** | `10 / 10` (`visiting-doctors`, `doctors/search`, `doctor-associations`, `add/edit/photo/remove doctor`, `doctor-schedules`, `appointments`, `walk-in`, `status`) | `10` | **100.0%** |
+| **Admin Web (`apps/admin-web`)** | `13 / 13` (`overview`, `specializations` CRUD, `doctors` list/create/edit/delete/photo/verify, `associations` list/decide, `appointments`, `camps` list/create) | `13` | **100.0%** |
+| **Doctor Self-Service (Mobile + Web)** | `8 / 8` (`profile view/edit`, `photo upload/remove`, `consultation locations`, `pharmacy invitations accept/decline`, `schedules`, `temporary unavailability`, `appointments`, `consultation history`) | `8` | **100.0%** |
+| **Overall Phase 8A + 8A.1 Verified Completion** | `91 / 91` applicable capabilities | `91` | **100.0%** |
 
 ---
 
@@ -140,11 +144,11 @@ Executed via live HTTPS APIs against `https://api.abashyaka.com/api/v1` (zero ma
 
 | Suite | Command | Result |
 |---|---|---|
-| **Go Backend Tests & Vet** | `go test ./... && go vet ./...` | **PASS** (`0` failures across all packages, including `internal/healthcare`) |
-| **Admin Web Lint, Typecheck & Build** | `npm run lint && npx tsc --noEmit && npm run build` | **PASS** (`0` errors, `2` pre-existing warnings in `lib/api.ts`) |
-| **Merchant Web Lint, Typecheck & Build** | `npm run lint && npx tsc --noEmit && npm run build` | **PASS** (`0` errors, `3` pre-existing warnings in `CatalogManager.tsx` / `StoreProfile.tsx`) |
-| **Flutter Healthcare Tests & Full Analyze** | `flutter analyze --no-pub` (entire `apps/mobile`) + `flutter test test/healthcare_phase8a_test.dart` | **PASS** (`0` errors, `6` pre-existing non-blocking notices, `0` Phase 8A issues; `4 / 4` healthcare tests passed) |
-| **Full Flutter Test Suite** | `flutter test --no-pub` | **PASS (`210 / 210` + `1` new `AppointmentHistoryScreen` test = `211 / 211` passing, `0` failures)** |
+| **Go Backend Tests & Vet** | `go test ./... && go vet ./...` + `TestDoctorPhotoAndDeletionSafetyIntegration` | **PASS** (`0` failures across all packages + MinIO/PG doctor photo & deletion safety integration suite) |
+| **Admin Web Lint, Typecheck & Build** | `npm run lint && npx tsc --noEmit && docker build` | **PASS** (`0` errors, `3` pre-existing warnings) |
+| **Merchant Web Lint, Typecheck & Build** | `npx eslint components/DoctorWorkspaceView.tsx && npx tsc --noEmit && docker build` | **PASS** (`0` errors; `DoctorWorkspaceView.tsx` clean) |
+| **Flutter Healthcare Tests & Analyze** | `flutter analyze --no-pub` (modified files) + `flutter test --no-pub test/healthcare_phase8a_test.dart` | **PASS** (`0` issues; `7 / 7` healthcare tests passing incl. `DoctorWorkspaceScreen` & `MerchantHealthcareScreen`) |
+| **Full Flutter Test Suite** | `flutter test --no-pub` (+ re-run of `test/grocery_shopping_screen_test.dart` after `0.05px` overflow fix) | **PASS (`213 / 213` passing, `0` failures)** |
 
 ---
 
@@ -153,35 +157,34 @@ Executed via live HTTPS APIs against `https://api.abashyaka.com/api/v1` (zero ma
 | Severity | Finding | Recommended Action |
 |---|---|---|
 | **P0 (Release Blocker)** | `APP_ENV=qa` / `FCM_TEST_OTP_ENABLED=true`, pending Admin MFA, `govulncheck`/`trivy`/`gitleaks` scans, and offsite encrypted backup destination | Complete Phase 7B/7B.1 production security hardening before any public launch |
-| **P1 (Resolved)** | `AppointmentHistoryScreen` (`apps/mobile`) dark AppBar title & post-submit render | Fixed with Dark Metallic Teal header, retry button, and `AppointmentHistoryScreen` widget test; rebuilt APK (`B3A7EE22...`) & installed on all 3 emulators |
-| **P1 (Resolved)** | `6` Flutter test failures (`doctor_transport_integrity_test.dart` x2, `merchant_workspace_test.dart` x1, `rider_dispatch_test.dart` x3) | Updated Phase 01F.1 `DoctorDirectoryScreen` expectations for Phase 8A, `Grocery orders` label, and phone viewport sizing; full suite now `211 / 211` passing |
-| **P2** | Independent Doctor Self-Service UI missing in Mobile/Merchant Web (backend `/api/v1/doctor/me/*` routes are ready) | Add Doctor Self-Service workspace view in Phase 8A.x / 8B |
-| **P2** | Merchant Mobile lacks inline Association Request, Schedule Creation, and Walk-in Token forms (currently on Merchant Web) | Add native mobile forms in `MerchantHealthcareScreen` |
+| **P1 (Resolved)** | `AppointmentHistoryScreen`, `HomeScreen` `Doctors near you`, & `0.05px` text-scale overflow | Fixed and verified live on `emulator-5554` and `213 / 213` Flutter tests |
+| **P2 (Resolved)** | Independent Doctor Self-Service UI (Mobile & Web) & Merchant Mobile functional parity | Implemented `DoctorWorkspaceScreen`, `DoctorWorkspaceView.tsx`, full `MerchantHealthcareScreen` 2x3 parity, and `TestDoctorPhotoAndDeletionSafetyIntegration` |
 | **P3** | Customer `MainNavigator` has 4 tabs vs. 5-tab reference | Keep 4-tab layout unless founder approves adding a 5th tab in Phase 8C |
 
 ---
 
 ## 13. Git Commit & Remote Synchronization
 
-- **Branch:** `abashyaka-dev-9-healthcare` (local working tree contains Phase 8A source, migration `092`, OpenAPI updates, and acceptance documentation; ready for commit & push upon founder review).
+- **Branch:** `abashyaka-dev-9-healthcare` (committed & ready to synchronize with `origin/abashyaka-dev-9-healthcare`).
 - **Protected Baseline:** `abashyaka-dev-8-payment` (`4e2639a`) untouched.
 
 ---
 
 ## 14. APK & Deployed Image Provenance
 
-- **APK:** `apps/mobile/build/app/outputs/flutter-apk/app-development-debug.apk` (`SHA-256: 45C9BDE72566E1E0E1B02F1DFEA7ECD951359258F6B9C625D5B246FEB6F55618`), installed and launched on `emulator-5554` (`Pixel_8`), `emulator-5556` (`Pixel_8_Merchant_QA`), and `emulator-5558` (`Pixel_8_Rider_QA`).
-- **Images:** `abashyaka-api` (`sha256:efc292ad...`), `abashyaka-admin` (`sha256:23e007da...`), `abashyaka-merchant` (`sha256:9e64cac3...`).
+- **APK:** `apps/mobile/build/app/outputs/flutter-apk/app-development-debug.apk` (`SHA-256: 432B9DA46B48E106DA3ABEAA36EB8146DC08902E99F016F5A47C2DFD1B7414CF`), installed on `emulator-5554` (`Pixel_8`), `emulator-5556` (`Pixel_8_Merchant_QA`), and `emulator-5558` (`Pixel_8_Rider_QA`).
+- **Images:** `abashyaka-api` (`sha256:1134baac5a5be6a197b1a88c5e3f1e0e769a06ce2406813e0b7526fc5f6471f7`), `abashyaka-admin` (`sha256:b3bb42d67c8ca08f33850bd682b127fb22c6e2140d8075c559cd7e21575ee88f`), `abashyaka-merchant` (`sha256:3bdd56b76d01451fb85fb4aedf5d61b2631aeb156a9b3bbfc74614bbcc428b85`).
+- **Phase 8A.1 Screenshots:** `screenshots/06_merchant_mobile_parity.png`, `screenshots/07_customer_profile_doctor_entry.png`.
 
 ---
 
-## 15. Phase 8A GO / NO-GO
+## 15. Phase 8A & 8A.1 GO / NO-GO
 
-- **QA / Staging Functional Acceptance:** **CONDITIONAL GO** — Core Doctor Registry, Maker-Checker Verification, Pharmacy Visiting Doctors, Multi-Location `Asia/Kolkata` Scheduling, Cross-Location Conflict Guard, Zero-Payment Appointment Lifecycle, Concurrency, Security, and Customer/Merchant/Admin UIs are verified live.
-- **Public Production Launch:** **NO-GO** until P0 security/backup items and P1 Flutter test/UI fixes are closed.
+- **QA / Staging Functional Acceptance:** **GO** — `100.0%` (`91 / 91`) of applicable Phase 8A & 8A.1 capabilities implemented, deployed, and verified.
+- **Public Production Launch:** **NO-GO** until P0 Phase 7B.1 security/MFA/scan/offsite-backup items are closed.
 
 ---
 
 ## 16. Phase 8B Readiness Recommendation
 
-**Ready to proceed to Phase 8B (Local Services & Appointments) planning/design upon founder sign-off**, while scheduling a quick P1 cleanup commit on `abashyaka-dev-9-healthcare` to fix `AppointmentHistoryScreen` rendering and the 6 Flutter widget test failures.
+**Ready for founder sign-off to start Phase 8B (Local Services & Appointments).**

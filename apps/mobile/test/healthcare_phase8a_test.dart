@@ -8,6 +8,8 @@ import 'package:grepmind_mobile/core/network/api_client.dart';
 import 'package:grepmind_mobile/core/screens/appointment_history_screen.dart';
 import 'package:grepmind_mobile/core/screens/doctor_booking_screen.dart';
 import 'package:grepmind_mobile/core/screens/doctor_directory_screen.dart';
+import 'package:grepmind_mobile/core/screens/doctor_workspace_screen.dart';
+import 'package:grepmind_mobile/core/screens/merchant_healthcare_screen.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
 import 'package:grepmind_mobile/core/widgets/visiting_doctors_section.dart';
 
@@ -127,5 +129,150 @@ void main() {
     expect(find.text('Dr. A. Mohanty'), findsOneWidget);
     expect(find.text('Mon 7 Dec, 5:00 PM'), findsOneWidget);
     expect(find.text('Cancel'), findsOneWidget);
+  });
+
+  testWidgets('DoctorWorkspaceScreen renders KPIs, schedule & menu tiles', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    apiClient.dio.interceptors.clear();
+    apiClient.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (options.path.endsWith('/doctor/me/profile')) {
+            return handler.resolve(
+              Response(
+                requestOptions: options,
+                statusCode: 200,
+                data: {
+                  'data': {
+                    'id': 'doc-1',
+                    'full_name': 'Dr. A. Mohanty',
+                    'qualifications': 'MBBS, MD',
+                    'registration_number': 'SYNTH-OMC-1001',
+                    'registration_authority': 'Odisha Medical Council',
+                    'verification_status': 'verified',
+                    'operational_status': 'active',
+                    'is_public_approved': true,
+                    'languages_spoken': ['English', 'Odia'],
+                    'bio': 'General physician',
+                  },
+                },
+              ),
+            );
+          }
+          if (options.path.endsWith('/doctor/me/locations')) {
+            return handler.resolve(
+              Response(
+                requestOptions: options,
+                statusCode: 200,
+                data: {
+                  'data': [
+                    {
+                      'location_id': 'loc-1',
+                      'business_name': 'Chhatia QA Pharmacy',
+                      'locality': 'Chhatia',
+                      'city': 'Jajpur',
+                      'location_type': 'pharmacy',
+                      'association_status': 'pending_doctor_consent',
+                      'consultation_fee_minor': 30000,
+                    },
+                  ],
+                },
+              ),
+            );
+          }
+          return handler.resolve(
+            Response(requestOptions: options, statusCode: 200, data: {'data': []}),
+          );
+        },
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: Builder(
+          builder: (context) => MaterialApp(
+            theme: AppTheme.lightTheme(context),
+            home: const DoctorWorkspaceScreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Doctor Workspace'), findsOneWidget);
+    expect(find.text('Dr. A. Mohanty'), findsOneWidget);
+    expect(find.text('My Professional Profile'), findsOneWidget);
+    expect(find.text('Pharmacy Invitations (1)'), findsOneWidget);
+  });
+
+  testWidgets('MerchantHealthcareScreen renders 2x3 action grid & progress bar', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    apiClient.dio.interceptors.clear();
+    apiClient.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (options.path == '/merchant/businesses') {
+            return handler.resolve(
+              Response(
+                requestOptions: options,
+                statusCode: 200,
+                data: {
+                  'data': [
+                    {'id': 'biz-1', 'name': 'Chhatia QA Pharmacy'},
+                  ],
+                },
+              ),
+            );
+          }
+          if (options.path.endsWith('/visiting-doctors')) {
+            return handler.resolve(
+              Response(
+                requestOptions: options,
+                statusCode: 200,
+                data: {
+                  'data': [
+                    {
+                      'location_id': 'loc-1',
+                      'doctor_id': 'doc-1',
+                      'doctor_name': 'Dr. A. Mohanty',
+                      'specialization_name_en': 'General Physician',
+                      'association_status': 'approved',
+                      'today_booked_count': 4,
+                      'today_capacity': 10,
+                    },
+                  ],
+                },
+              ),
+            );
+          }
+          return handler.resolve(
+            Response(requestOptions: options, statusCode: 200, data: {'data': []}),
+          );
+        },
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: Builder(
+          builder: (context) => MaterialApp(
+            theme: AppTheme.lightTheme(context),
+            home: const MerchantHealthcareScreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add Doctor'), findsOneWidget);
+    expect(find.text('Invite Doctor'), findsOneWidget);
+    expect(find.text('Create Schedule'), findsOneWidget);
+    expect(find.text('Walk-in Token'), findsOneWidget);
+    expect(find.text('Doctor Availability'), findsOneWidget);
+    expect(find.text('Booked: 4 / 10'), findsOneWidget);
   });
 }

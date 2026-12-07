@@ -39,6 +39,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: ShieldCheck,
     },
     {
+      id: 'doctorSelfService',
+      label: 'Doctor Workspace',
+      icon: ShieldCheck,
+    },
+    {
       id: 'platformOrders',
       label: 'Platform Orders',
       icon: PackageCheck,

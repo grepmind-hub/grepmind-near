@@ -26,6 +26,8 @@ import 'package:grepmind_mobile/core/screens/rider_application_screen.dart';
 import 'package:grepmind_mobile/core/screens/rider_workspace_screen.dart';
 import 'package:grepmind_mobile/core/screens/rider_earnings_screen.dart';
 import 'package:grepmind_mobile/core/screens/about_abashyaka_screen.dart';
+import 'package:grepmind_mobile/core/screens/appointment_history_screen.dart';
+import 'package:grepmind_mobile/core/screens/doctor_workspace_screen.dart';
 
 /// Cached Riverpod provider for customer delivery addresses, keyed by user ID.
 final customerAddressesProvider = FutureProvider.autoDispose
@@ -841,6 +843,29 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         onTap: () => Navigator.of(
           context,
         ).push(MaterialPageRoute(builder: (_) => const OrderHistoryScreen())),
+      ),
+      const Divider(),
+      _buildAccountOption(
+        icon: Icons.calendar_month_outlined,
+        title: 'My Appointments',
+        subtitle: 'View upcoming & past doctor consultations',
+        iconColor: AbashyakaColors.signatureTeal,
+        iconBgColor: AbashyakaColors.iceAquaWhite,
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const AppointmentHistoryScreen()),
+        ),
+      ),
+      const Divider(),
+      _buildAccountOption(
+        key: const ValueKey('profile_doctor_workspace'),
+        icon: Icons.medical_services_outlined,
+        title: 'Doctor Workspace',
+        subtitle: 'Manage doctor profile, invitations, schedules & visits',
+        iconColor: AbashyakaColors.signatureTeal,
+        iconBgColor: AbashyakaColors.iceAquaWhite,
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const DoctorWorkspaceScreen()),
+        ),
       ),
       const Divider(),
 

@@ -84,6 +84,17 @@ func (s *Service) ListMerchantVisitingDoctors(w http.ResponseWriter, r *http.Req
 			"schedules":                 s.loadLocationScheduleSummaries(r, locID),
 		})
 	}
+	for _, entry := range out {
+		var booked, capTotal int
+		_ = s.db.QueryRowxContext(r.Context(), `
+			SELECT COALESCE(SUM(booked_count), 0), COALESCE(SUM(capacity), 0)
+			FROM availability_slots
+			WHERE doctor_location_id = $1
+			  AND (starts_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date
+		`, entry["location_id"]).Scan(&booked, &capTotal)
+		entry["today_booked_count"] = booked
+		entry["today_capacity"] = capTotal
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"data": out,
 		"meta": map[string]any{"count": len(out)},
@@ -315,23 +326,27 @@ func (s *Service) CreateDoctorScheduleRule(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid schedule payload.")
 		return
 	}
-	if req.SlotDurationMins < 5 || req.SlotDurationMins > 120 {
-		req.SlotDurationMins = 15
+	s.createScheduleRuleForDoctorLocation(w, r, userID, "", req.DoctorLocationID, req.RecurrenceType, req.Weekdays, req.WeekOfMonth, req.SpecificDate, req.StartTime, req.EndTime, req.BreakStart, req.BreakEnd, req.SlotDurationMins, req.MaxPatientsPerSession, req.BookingMode)
+}
+
+func (s *Service) createScheduleRuleForDoctorLocation(w http.ResponseWriter, r *http.Request, userID, expectedDoctorID, doctorLocationID, recType string, weekdays, weekOfMonth []int, specificDate, startTime, endTime, breakStart, breakEnd string, slotDurationMins, maxPatientsPerSession int, bookingMode string) {
+	if slotDurationMins < 5 || slotDurationMins > 120 {
+		slotDurationMins = 15
 	}
-	if req.MaxPatientsPerSession < 1 || req.MaxPatientsPerSession > 200 {
-		req.MaxPatientsPerSession = 20
+	if maxPatientsPerSession < 1 || maxPatientsPerSession > 200 {
+		maxPatientsPerSession = 20
 	}
-	if req.BookingMode == "" {
-		req.BookingMode = "combined"
+	if bookingMode == "" {
+		bookingMode = "combined"
 	}
-	if req.Weekdays == nil {
-		req.Weekdays = []int{}
+	if weekdays == nil {
+		weekdays = []int{}
 	}
-	if req.WeekOfMonth == nil {
-		req.WeekOfMonth = []int{}
+	if weekOfMonth == nil {
+		weekOfMonth = []int{}
 	}
-	startClock, err1 := time.Parse("15:04", strings.TrimSpace(req.StartTime))
-	endClock, err2 := time.Parse("15:04", strings.TrimSpace(req.EndTime))
+	startClock, err1 := time.Parse("15:04", strings.TrimSpace(startTime))
+	endClock, err2 := time.Parse("15:04", strings.TrimSpace(endTime))
 	if err1 != nil || err2 != nil || !endClock.After(startClock) {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Valid start_time and end_time (HH:MM) are required.")
 		return
@@ -340,14 +355,9 @@ func (s *Service) CreateDoctorScheduleRule(w http.ResponseWriter, r *http.Reques
 	loc := loadLocation(defaultHealthcareTimeZone)
 	nowLocal := time.Now().In(loc)
 	validFrom := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, loc)
-	if strings.TrimSpace(req.ValidFrom) != "" {
-		if parsed, err := time.ParseInLocation("2006-01-02", req.ValidFrom, loc); err == nil {
-			validFrom = parsed
-		}
-	}
 	var specDatePtr *time.Time
-	if req.RecurrenceType == "specific_date" {
-		parsed, err := time.ParseInLocation("2006-01-02", strings.TrimSpace(req.SpecificDate), loc)
+	if recType == "specific_date" {
+		parsed, err := time.ParseInLocation("2006-01-02", strings.TrimSpace(specificDate), loc)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "specific_date (YYYY-MM-DD) is required for specific_date recurrence.")
 			return
@@ -358,22 +368,21 @@ func (s *Service) CreateDoctorScheduleRule(w http.ResponseWriter, r *http.Reques
 	var ruleID string
 	var slotsCreated int
 	txErr := s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
-		var doctorID, tz string
+		var doctorID, businessID, tz string
 		if err := tx.QueryRowxContext(r.Context(), `
-			SELECT dl.doctor_id, b.time_zone
+			SELECT dl.doctor_id, dl.business_id, b.time_zone
 			FROM doctor_locations dl
 			JOIN businesses b ON b.id = dl.business_id
-			WHERE dl.id = $1 AND dl.business_id = $2 AND dl.association_status = 'approved' AND dl.is_active = true
-		`, req.DoctorLocationID, businessID).Scan(&doctorID, &tz); err != nil {
+			WHERE dl.id = $1 AND dl.association_status = 'approved' AND dl.is_active = true
+			  AND ($2 = '' OR dl.doctor_id = $2)
+		`, strings.TrimSpace(doctorLocationID), expectedDoctorID).Scan(&doctorID, &businessID, &tz); err != nil {
 			return err
 		}
 
-		// Serialize schedule mutations per doctor across ALL locations
 		if _, err := tx.ExecContext(r.Context(), `SELECT pg_advisory_xact_lock(hashtextextended('doctor-schedule:' || $1, 0))`, doctorID); err != nil {
 			return err
 		}
 
-		// Check cross-location rule overlap on existing active rules for this doctor
 		existingRows, err := tx.QueryxContext(r.Context(), `
 			SELECT r.doctor_location_id, r.recurrence_type, r.weekdays, COALESCE(r.specific_date::text, ''),
 			       to_char(r.start_time, 'HH24:MI'), to_char(r.end_time, 'HH24:MI')
@@ -402,7 +411,7 @@ func (s *Service) CreateDoctorScheduleRule(w http.ResponseWriter, r *http.Reques
 
 		for _, er := range existing {
 			if HasScheduleWindowConflict(
-				req.RecurrenceType, req.Weekdays, req.SpecificDate, req.StartTime, req.EndTime,
+				recType, weekdays, specificDate, startTime, endTime,
 				er.recType, er.weekdays, er.specDate, er.startT, er.endT,
 			) {
 				return errScheduleConflict
@@ -420,30 +429,29 @@ func (s *Service) CreateDoctorScheduleRule(w http.ResponseWriter, r *http.Reques
 				$1, $2, $3, COALESCE($4, ARRAY[]::smallint[]), COALESCE($5, ARRAY[]::smallint[]),
 				$6, $7, $8::time, $9::time, NULLIF($10, '')::time, NULLIF($11, '')::time,
 				$12, $13, $14, $15,
-				$16::date, NULLIF($17, '')::date, $18
+				$16::date, NULL, $17
 			)
-		`, ruleID, req.DoctorLocationID, req.RecurrenceType, pq.Array(req.Weekdays), pq.Array(req.WeekOfMonth),
-			specDatePtr, validFrom, req.StartTime, req.EndTime, strings.TrimSpace(req.BreakStart), strings.TrimSpace(req.BreakEnd),
-			req.SlotDurationMins, req.MaxPatientsPerSession, req.BookingMode, req.WalkInQuota,
-			validFrom.Format("2006-01-02"), strings.TrimSpace(req.ValidUntil), userID)
+		`, ruleID, strings.TrimSpace(doctorLocationID), recType, pq.Array(weekdays), pq.Array(weekOfMonth),
+			specDatePtr, validFrom, startTime, endTime, strings.TrimSpace(breakStart), strings.TrimSpace(breakEnd),
+			slotDurationMins, maxPatientsPerSession, bookingMode, 0,
+			validFrom.Format("2006-01-02"), userID)
 		if err != nil {
 			return err
 		}
 
-		// Materialize slots for the next 14 days in Asia/Kolkata
 		tzLoc := loadLocation(tz)
-		dates := GenerateRuleDates(req.RecurrenceType, req.Weekdays, req.WeekOfMonth, req.SpecificDate, validFrom, 14, tzLoc)
+		dates := GenerateRuleDates(recType, weekdays, weekOfMonth, specificDate, validFrom, 14, tzLoc)
 		for _, d := range dates {
 			dayStart := time.Date(d.Year(), d.Month(), d.Day(), startClock.Hour(), startClock.Minute(), 0, 0, tzLoc)
 			dayEnd := time.Date(d.Year(), d.Month(), d.Day(), endClock.Hour(), endClock.Minute(), 0, 0, tzLoc)
-			for cur := dayStart; cur.Add(time.Duration(req.SlotDurationMins)*time.Minute).Compare(dayEnd) <= 0; cur = cur.Add(time.Duration(req.SlotDurationMins) * time.Minute) {
-				slotEnd := cur.Add(time.Duration(req.SlotDurationMins) * time.Minute)
+			for cur := dayStart; cur.Add(time.Duration(slotDurationMins)*time.Minute).Compare(dayEnd) <= 0; cur = cur.Add(time.Duration(slotDurationMins) * time.Minute) {
+				slotEnd := cur.Add(time.Duration(slotDurationMins) * time.Minute)
 				if _, err := tx.ExecContext(r.Context(), `
 					INSERT INTO availability_slots (
 						business_id, doctor_id, doctor_location_id, schedule_rule_id,
 						starts_at, ends_at, capacity, booked_count, status, booking_mode
 					) VALUES ($1, $2, $3, $4, $5, $6, 1, 0, 'open', $7)
-				`, businessID, doctorID, req.DoctorLocationID, ruleID, cur.UTC(), slotEnd.UTC(), req.BookingMode); err != nil {
+				`, businessID, doctorID, strings.TrimSpace(doctorLocationID), ruleID, cur.UTC(), slotEnd.UTC(), bookingMode); err != nil {
 					return err
 				}
 				slotsCreated++
@@ -469,6 +477,89 @@ func (s *Service) CreateDoctorScheduleRule(w http.ResponseWriter, r *http.Reques
 			"slots_created": slotsCreated,
 		},
 	})
+}
+
+// UpdateDoctorScheduleRule updates visiting days, timings, duration, or capacity for an existing schedule rule.
+func (s *Service) UpdateDoctorScheduleRule(w http.ResponseWriter, r *http.Request, userID string) {
+	businessID := r.PathValue("id")
+	ruleID := r.PathValue("ruleId")
+	if _, ok := s.AuthorizeBusiness(r.Context(), userID, businessID, "manage"); !ok {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "Only owner or manager can edit doctor schedules.")
+		return
+	}
+	var req struct {
+		Weekdays              []int   `json:"weekdays"`
+		StartTime             *string `json:"start_time"`
+		EndTime               *string `json:"end_time"`
+		SlotDurationMins      *int    `json:"slot_duration_mins"`
+		MaxPatientsPerSession *int    `json:"max_patients_per_session"`
+		BookingMode           *string `json:"booking_mode"`
+		IsActive              *bool   `json:"is_active"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid schedule update payload.")
+		return
+	}
+	var curStart, curEnd, curMode string
+	var curDur, curMax int
+	var curActive bool
+	var curWdays pq.Int64Array
+	err := s.db.QueryRowxContext(r.Context(), `
+		SELECT sr.weekdays, to_char(sr.start_time, 'HH24:MI'), to_char(sr.end_time, 'HH24:MI'),
+		       sr.slot_duration_mins, sr.max_patients_per_session, sr.booking_mode, sr.is_active
+		FROM doctor_schedule_rules sr
+		JOIN doctor_locations dl ON dl.id = sr.doctor_location_id
+		WHERE sr.id = $1 AND dl.business_id = $2
+	`, ruleID, businessID).Scan(&curWdays, &curStart, &curEnd, &curDur, &curMax, &curMode, &curActive)
+	if err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Schedule rule not found for this business.")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to load schedule rule.")
+		return
+	}
+	wdays := make([]int, 0, len(curWdays))
+	for _, v := range curWdays {
+		wdays = append(wdays, int(v))
+	}
+	if req.Weekdays != nil {
+		wdays = req.Weekdays
+	}
+	if req.StartTime != nil && strings.TrimSpace(*req.StartTime) != "" {
+		curStart = strings.TrimSpace(*req.StartTime)
+	}
+	if req.EndTime != nil && strings.TrimSpace(*req.EndTime) != "" {
+		curEnd = strings.TrimSpace(*req.EndTime)
+	}
+	if req.SlotDurationMins != nil && *req.SlotDurationMins >= 5 && *req.SlotDurationMins <= 120 {
+		curDur = *req.SlotDurationMins
+	}
+	if req.MaxPatientsPerSession != nil && *req.MaxPatientsPerSession >= 1 && *req.MaxPatientsPerSession <= 200 {
+		curMax = *req.MaxPatientsPerSession
+	}
+	if req.BookingMode != nil && strings.TrimSpace(*req.BookingMode) != "" {
+		curMode = strings.TrimSpace(*req.BookingMode)
+	}
+	if req.IsActive != nil {
+		curActive = *req.IsActive
+	}
+	if _, err := s.db.ExecContext(r.Context(), `
+		UPDATE doctor_schedule_rules
+		SET weekdays = COALESCE($2, ARRAY[]::smallint[]),
+		    start_time = $3::time,
+		    end_time = $4::time,
+		    slot_duration_mins = $5,
+		    max_patients_per_session = $6,
+		    booking_mode = $7,
+		    is_active = $8,
+		    updated_at = now()
+		WHERE id = $1
+	`, ruleID, pq.Array(wdays), curStart, curEnd, curDur, curMax, curMode, curActive); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to update schedule rule.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"id": ruleID, "updated": true}})
 }
 
 // CreateDoctorScheduleException records a holiday, doctor unavailability, or cancelled session.
@@ -853,7 +944,16 @@ func (s *Service) MerchantDeleteDoctor(w http.ResponseWriter, r *http.Request, u
 	var apptCount int
 	_ = s.db.QueryRowxContext(r.Context(), `SELECT COUNT(*) FROM service_requests WHERE doctor_location_id = $1`, locID).Scan(&apptCount)
 	if apptCount > 0 {
-		writeError(w, http.StatusConflict, "APPOINTMENTS_EXIST", "Cannot remove a doctor who has appointments at this location.")
+		// Preserve historical appointments & centralized doctor identity: deactivate this location association only.
+		if _, err := s.db.ExecContext(r.Context(), `
+			UPDATE doctor_locations
+			SET is_active = false, association_status = 'revoked', updated_at = now()
+			WHERE id = $1
+		`, locID); err != nil {
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to deactivate doctor association.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"doctor_id": doctorID, "removed": true, "deactivated": true, "profile_deleted": false}})
 		return
 	}
 
@@ -882,7 +982,7 @@ func (s *Service) MerchantDeleteDoctor(w http.ResponseWriter, r *http.Request, u
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to complete removal.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"doctor_id": doctorID, "removed": true, "profile_deleted": profileDeleted}})
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"doctor_id": doctorID, "removed": true, "deactivated": false, "profile_deleted": profileDeleted}})
 }
 
 // ListMyDoctorLocations lists all pharmacy/clinic/hospital associations for the authenticated doctor.
@@ -1040,4 +1140,272 @@ func parseIntOrDefault(raw string, def int) int {
 		return n
 	}
 	return def
+}
+
+// ListMyDoctorSchedules lists all schedule rules for the authenticated doctor across all approved locations.
+func (s *Service) ListMyDoctorSchedules(w http.ResponseWriter, r *http.Request, userID string) {
+	rows, err := s.db.QueryxContext(r.Context(), `
+		SELECT sr.id, sr.doctor_location_id, b.name AS business_name, sr.recurrence_type,
+		       sr.weekdays, sr.week_of_month, COALESCE(to_char(sr.specific_date, 'YYYY-MM-DD'), ''),
+		       to_char(sr.start_time, 'HH24:MI'), to_char(sr.end_time, 'HH24:MI'),
+		       sr.slot_duration_mins, sr.max_patients_per_session, sr.booking_mode, sr.is_active
+		FROM doctor_schedule_rules sr
+		JOIN doctor_locations dl ON dl.id = sr.doctor_location_id
+		JOIN doctor_profiles dp ON dp.id = dl.doctor_id
+		JOIN businesses b ON b.id = dl.business_id
+		WHERE dp.user_id = $1
+		ORDER BY sr.is_active DESC, sr.created_at DESC
+	`, userID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to load doctor schedules.")
+		return
+	}
+	defer rows.Close()
+	out := make([]map[string]any, 0)
+	for rows.Next() {
+		var id, locID, bizName, recType, specDate, startStr, endStr, mode string
+		var dur, maxPat int
+		var active bool
+		var wdays, wom pq.Int64Array
+		if err := rows.Scan(&id, &locID, &bizName, &recType, &wdays, &wom, &specDate, &startStr, &endStr, &dur, &maxPat, &mode, &active); err != nil {
+			continue
+		}
+		out = append(out, map[string]any{
+			"id":                       id,
+			"doctor_location_id":       locID,
+			"business_name":            bizName,
+			"recurrence_type":          recType,
+			"weekdays":                 []int64(wdays),
+			"week_of_month":            []int64(wom),
+			"specific_date":            specDate,
+			"start_time":               startStr,
+			"end_time":                 endStr,
+			"slot_duration_mins":       dur,
+			"max_patients_per_session": maxPat,
+			"booking_mode":             mode,
+			"is_active":                active,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": out})
+}
+
+// CreateMyDoctorScheduleRule lets an authenticated doctor add a schedule at one of their approved locations.
+func (s *Service) CreateMyDoctorScheduleRule(w http.ResponseWriter, r *http.Request, userID string) {
+	var req struct {
+		DoctorLocationID      string `json:"doctor_location_id"`
+		RecurrenceType        string `json:"recurrence_type"`
+		Weekdays              []int  `json:"weekdays"`
+		WeekOfMonth           []int  `json:"week_of_month"`
+		SpecificDate          string `json:"specific_date"`
+		StartTime             string `json:"start_time"`
+		EndTime               string `json:"end_time"`
+		BreakStart            string `json:"break_start"`
+		BreakEnd              string `json:"break_end"`
+		SlotDurationMins      int    `json:"slot_duration_mins"`
+		MaxPatientsPerSession int    `json:"max_patients_per_session"`
+		BookingMode           string `json:"booking_mode"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid schedule rule payload.")
+		return
+	}
+	var doctorID, assocStatus string
+	err := s.db.QueryRowxContext(r.Context(), `
+		SELECT dl.doctor_id, dl.association_status
+		FROM doctor_locations dl
+		JOIN doctor_profiles dp ON dp.id = dl.doctor_id
+		WHERE dl.id = $1 AND dp.user_id = $2
+	`, strings.TrimSpace(req.DoctorLocationID), userID).Scan(&doctorID, &assocStatus)
+	if err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Doctor location not found for this account.")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to inspect doctor location.")
+		return
+	}
+	if assocStatus != "approved" {
+		writeError(w, http.StatusConflict, "ASSOCIATION_NOT_APPROVED", "Consultation location must be approved before creating schedules.")
+		return
+	}
+	s.createScheduleRuleForDoctorLocation(w, r, userID, doctorID, req.DoctorLocationID, req.RecurrenceType, req.Weekdays, req.WeekOfMonth, req.SpecificDate, req.StartTime, req.EndTime, req.BreakStart, req.BreakEnd, req.SlotDurationMins, req.MaxPatientsPerSession, req.BookingMode)
+}
+
+// CreateMyDoctorScheduleException lets a doctor record temporary unavailability or holiday exceptions.
+func (s *Service) CreateMyDoctorScheduleException(w http.ResponseWriter, r *http.Request, userID string) {
+	var req struct {
+		DoctorLocationID string `json:"doctor_location_id"`
+		ExceptionDate    string `json:"exception_date"`
+		ExceptionType    string `json:"exception_type"`
+		Reason           string `json:"reason"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid exception payload.")
+		return
+	}
+	if strings.TrimSpace(req.DoctorLocationID) == "" || strings.TrimSpace(req.ExceptionDate) == "" {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "doctor_location_id and exception_date are required.")
+		return
+	}
+	if req.ExceptionType == "" {
+		req.ExceptionType = "unavailable"
+	}
+	var owns bool
+	_ = s.db.QueryRowxContext(r.Context(), `
+		SELECT EXISTS(
+			SELECT 1 FROM doctor_locations dl
+			JOIN doctor_profiles dp ON dp.id = dl.doctor_id
+			WHERE dl.id = $1 AND dp.user_id = $2
+		)
+	`, strings.TrimSpace(req.DoctorLocationID), userID).Scan(&owns)
+	if !owns {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Doctor location not found for this account.")
+		return
+	}
+	exID := uuid.NewString()
+	_, err := s.db.ExecContext(r.Context(), `
+		INSERT INTO doctor_schedule_exceptions (
+			id, doctor_location_id, exception_date, exception_type, reason, created_by
+		) VALUES ($1, $2, $3::date, $4, $5, $6)
+	`, exID, strings.TrimSpace(req.DoctorLocationID), strings.TrimSpace(req.ExceptionDate), req.ExceptionType, strings.TrimSpace(req.Reason), userID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Unable to save schedule exception.")
+		return
+	}
+	if req.ExceptionType == "unavailable" || req.ExceptionType == "holiday" {
+		_, _ = s.db.ExecContext(r.Context(), `
+			UPDATE availability_slots
+			SET status = 'doctor_unavailable'
+			WHERE doctor_location_id = $1
+			  AND (starts_at AT TIME ZONE 'Asia/Kolkata')::date = $2::date
+		`, strings.TrimSpace(req.DoctorLocationID), strings.TrimSpace(req.ExceptionDate))
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"data": map[string]any{"id": exID, "exception_type": req.ExceptionType}})
+}
+
+// ListMyDoctorAppointments lists appointments and consultation history for the authenticated doctor.
+func (s *Service) ListMyDoctorAppointments(w http.ResponseWriter, r *http.Request, userID string) {
+	statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
+	rows, err := s.db.QueryxContext(r.Context(), `
+		SELECT sr.id, sr.status, sr.appointment_type, COALESCE(sr.patient_name, ''),
+		       COALESCE(sr.patient_age_band, ''), COALESCE(sr.visit_reason, ''),
+		       sr.queue_token_number, sr.consultation_fee_minor,
+		       b.name AS business_name, sr.doctor_location_id,
+		       av.starts_at, sr.created_at
+		FROM service_requests sr
+		JOIN doctor_profiles dp ON dp.id = sr.doctor_id
+		JOIN businesses b ON b.id = sr.business_id
+		LEFT JOIN availability_slots av ON av.id = sr.availability_slot_id
+		WHERE dp.user_id = $1
+		  AND ($2 = '' OR sr.status = $2)
+		ORDER BY COALESCE(av.starts_at, sr.created_at) DESC
+		LIMIT 100
+	`, userID, statusFilter)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to load doctor appointments.")
+		return
+	}
+	defer rows.Close()
+	loc := loadLocation(defaultHealthcareTimeZone)
+	out := make([]map[string]any, 0)
+	for rows.Next() {
+		var id, st, apptType, pName, pAge, reason, bizName, locID string
+		var token sql.NullInt64
+		var feeMinor int
+		var startsAt sql.NullTime
+		var createdAt time.Time
+		if err := rows.Scan(&id, &st, &apptType, &pName, &pAge, &reason, &token, &feeMinor, &bizName, &locID, &startsAt, &createdAt); err != nil {
+			continue
+		}
+		item := map[string]any{
+			"id":                     id,
+			"status":                 st,
+			"appointment_type":       apptType,
+			"patient_name":           pName,
+			"patient_age_band":       pAge,
+			"visit_reason":           reason,
+			"consultation_fee_minor": feeMinor,
+			"business_name":          bizName,
+			"doctor_location_id":     locID,
+			"created_at":             createdAt.UTC(),
+		}
+		if token.Valid {
+			item["queue_token_number"] = token.Int64
+		}
+		if startsAt.Valid {
+			item["starts_at"] = startsAt.Time.UTC()
+			item["local_date_label"] = startsAt.Time.In(loc).Format("Mon 2 Jan, 3:04 PM")
+		}
+		out = append(out, item)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": out})
+}
+
+// UpdateMyDoctorAppointmentStatus updates the status of an appointment belonging to the authenticated doctor.
+func (s *Service) UpdateMyDoctorAppointmentStatus(w http.ResponseWriter, r *http.Request, userID string) {
+	reqID := r.PathValue("reqId")
+	var req struct {
+		Status string `json:"status"`
+		Reason string `json:"reason"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid status update payload.")
+		return
+	}
+	var currentStatus, customerID, businessID, docName, bizName string
+	var slotID sql.NullString
+	var startsAt sql.NullTime
+	err := s.db.QueryRowxContext(r.Context(), `
+		SELECT sr.status, sr.customer_user_id::text, sr.business_id::text,
+		       COALESCE(sr.availability_slot_id::text, ''), dp.full_name, b.name, av.starts_at
+		FROM service_requests sr
+		JOIN doctor_profiles dp ON dp.id = sr.doctor_id
+		JOIN businesses b ON b.id = sr.business_id
+		LEFT JOIN availability_slots av ON av.id = sr.availability_slot_id
+		WHERE sr.id = $1 AND dp.user_id = $2
+	`, reqID, userID).Scan(&currentStatus, &customerID, &businessID, &slotID, &docName, &bizName, &startsAt)
+	if err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Appointment not found for this doctor.")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to load appointment.")
+		return
+	}
+	next := strings.TrimSpace(req.Status)
+	allowed := map[string][]string{
+		"requested":   {"accepted", "rejected", "cancelled", "doctor_unavailable"},
+		"accepted":    {"checked_in", "in_progress", "completed", "no_show", "cancelled", "doctor_unavailable"},
+		"rescheduled": {"checked_in", "in_progress", "completed", "no_show", "cancelled", "doctor_unavailable"},
+		"checked_in":  {"in_progress", "completed", "no_show", "cancelled"},
+		"in_progress": {"completed", "no_show"},
+	}
+	ok := false
+	for _, cand := range allowed[currentStatus] {
+		if cand == next {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		writeError(w, http.StatusConflict, "INVALID_TRANSITION", "Invalid appointment status transition.")
+		return
+	}
+	if _, err := s.db.ExecContext(r.Context(), `
+		UPDATE service_requests SET status = $2, updated_at = now() WHERE id = $1
+	`, reqID, next); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to update appointment status.")
+		return
+	}
+	if (next == "rejected" || next == "cancelled" || next == "doctor_unavailable") && slotID.Valid && slotID.String != "" {
+		_, _ = s.db.ExecContext(r.Context(), `
+			UPDATE availability_slots SET booked_count = GREATEST(0, booked_count - 1), updated_at = now() WHERE id = $1
+		`, slotID.String)
+	}
+	whenLabel := ""
+	if startsAt.Valid {
+		whenLabel = startsAt.Time.In(loadLocation(defaultHealthcareTimeZone)).Format("Mon 2 Jan, 3:04 PM")
+	}
+	s.publishAppointmentEvent(r.Context(), "appointment."+next, reqID, customerID, businessID, docName, bizName, whenLabel, next)
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"id": reqID, "status": next}})
 }
