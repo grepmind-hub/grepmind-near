@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+import 'package:grepmind_mobile/core/l10n/service_strings.dart';
 import 'package:grepmind_mobile/core/network/api_client.dart';
 import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/screens/merchant_catalog_screen.dart';
@@ -32,6 +33,8 @@ class _MerchantWorkspaceScreenState
   List<Map<String, dynamic>> _platformOrders = const [];
   String? _loadedOrdersBusinessId;
 
+  String _t(String key) => ServiceStrings.t(resolveServiceLocale(ref), key);
+
   Future<void> _loadPlatformOrders(String businessId) async {
     if (businessId.isEmpty || _loadedOrdersBusinessId == businessId) return;
     _loadedOrdersBusinessId = businessId;
@@ -42,8 +45,9 @@ class _MerchantWorkspaceScreenState
       final raw = res.data?['data'] as List<dynamic>? ?? const [];
       if (!mounted) return;
       setState(() {
-        _platformOrders =
-            raw.whereType<Map<String, dynamic>>().toList(growable: false);
+        _platformOrders = raw.whereType<Map<String, dynamic>>().toList(
+          growable: false,
+        );
       });
     } catch (_) {
       // Keep zero fallback if orders fail to load.
@@ -80,8 +84,9 @@ class _MerchantWorkspaceScreenState
       });
     }
     final palette = context.abashyaka;
-    final businessTitle =
-        profileState.profile?['business_name']?.toString().trim();
+    final businessTitle = profileState.profile?['business_name']
+        ?.toString()
+        .trim();
 
     return Scaffold(
       backgroundColor: palette.canvas,
@@ -151,8 +156,10 @@ class _MerchantWorkspaceScreenState
 
     final profileState = ref.watch(merchantProfileProvider(''));
     final categorySlug =
-        (profileState.profile?['category_slug']?.toString() ?? '').toLowerCase();
-    final isCommerceCategory = categorySlug.contains('grocery') ||
+        (profileState.profile?['category_slug']?.toString() ?? '')
+            .toLowerCase();
+    final isCommerceCategory =
+        categorySlug.contains('grocery') ||
         categorySlug.contains('supermarket') ||
         categorySlug.contains('food') ||
         categorySlug.contains('restaurant') ||
@@ -162,30 +169,37 @@ class _MerchantWorkspaceScreenState
 
     final pendingCount = isCommerceCategory
         ? _platformOrders
-            .where((o) =>
-                o['status'] == 'placed' || o['status'] == 'awaiting_response')
-            .length
+              .where(
+                (o) =>
+                    o['status'] == 'placed' ||
+                    o['status'] == 'awaiting_response',
+              )
+              .length
         : state.items.where((r) => r.status == 'requested').length;
     final acceptedCount = isCommerceCategory
         ? _platformOrders
-            .where((o) => const {
+              .where(
+                (o) => const {
                   'accepted',
                   'preparing',
                   'ready_for_pickup',
                   'out_for_delivery',
-                }.contains(o['status']))
-            .length
+                }.contains(o['status']),
+              )
+              .length
         : state.items.where((r) => r.status == 'accepted').length;
     final completedCount = isCommerceCategory
         ? _platformOrders.where((o) => o['status'] == 'delivered').length
         : state.items.where((r) => r.status == 'completed').length;
 
     final sectionLabel = isCommerceCategory
-        ? (categorySlug.contains('grocery') || categorySlug.contains('supermarket')
-            ? 'Grocery orders'
-            : categorySlug.contains('food') || categorySlug.contains('restaurant')
-                ? 'Food orders'
-                : 'Store orders')
+        ? (categorySlug.contains('grocery') ||
+                  categorySlug.contains('supermarket')
+              ? 'Grocery orders'
+              : categorySlug.contains('food') ||
+                    categorySlug.contains('restaurant')
+              ? 'Food orders'
+              : 'Store orders')
         : 'Service requests';
 
     return SingleChildScrollView(
@@ -208,9 +222,7 @@ class _MerchantWorkspaceScreenState
                   decoration: BoxDecoration(
                     color: AbashyakaColors.iceAquaWhite,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: AbashyakaColors.aquaSilverBorder,
-                    ),
+                    border: Border.all(color: AbashyakaColors.aquaSilverBorder),
                   ),
                   child: const Icon(
                     Icons.store_outlined,
@@ -279,6 +291,42 @@ class _MerchantWorkspaceScreenState
               ),
             ],
           ),
+          if (!isCommerceCategory) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _statCard(
+                    _t('m_needs_quote'),
+                    state.items
+                        .where(
+                          (r) =>
+                              r.status == 'inspection_completed' ||
+                              r.status == 'quotation_rejected',
+                        )
+                        .length
+                        .toString(),
+                    AppTheme.primary,
+                    AppTheme.primaryContainer,
+                    key: Key('merchant_kpi_needs_quote'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _statCard(
+                    _t('m_awaiting_approval'),
+                    state.items
+                        .where((r) => r.status == 'quotation_submitted')
+                        .length
+                        .toString(),
+                    AppTheme.secondary,
+                    AppTheme.secondaryContainer,
+                    key: Key('merchant_kpi_awaiting_approval'),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 20),
 
           _sectionTitle('Customer views · Last 30 days'),
@@ -323,7 +371,10 @@ class _MerchantWorkspaceScreenState
             const SizedBox(height: 8),
             Text(
               'Unique signed-in customer views. Repeat visits count once per day.',
-              style: TextStyle(fontSize: 12, color: context.abashyaka.textSecondary),
+              style: TextStyle(
+                fontSize: 12,
+                color: context.abashyaka.textSecondary,
+              ),
             ),
           ],
           const SizedBox(height: 20),
@@ -338,7 +389,7 @@ class _MerchantWorkspaceScreenState
                   'View Requests',
                   AbashyakaColors.signatureTeal,
                   () => _tabController.animateTo(1),
-                  key: const Key('merchant_view_requests'),
+                  key: Key('merchant_view_requests'),
                 ),
               ),
               const SizedBox(width: 12),
@@ -348,7 +399,7 @@ class _MerchantWorkspaceScreenState
                   'Edit Profile',
                   AbashyakaColors.signatureTeal,
                   () => _tabController.animateTo(2),
-                  key: const Key('merchant_edit_profile'),
+                  key: Key('merchant_edit_profile'),
                 ),
               ),
             ],
@@ -451,7 +502,7 @@ class _MerchantWorkspaceScreenState
                       builder: (_) => const MerchantEarningsScreen(),
                     ),
                   ),
-                  key: const Key('merchant_earnings_action'),
+                  key: Key('merchant_earnings_action'),
                 ),
               ),
               const SizedBox(width: 12),
@@ -466,7 +517,7 @@ class _MerchantWorkspaceScreenState
                       builder: (_) => const MerchantEarningsScreen(),
                     ),
                   ),
-                  key: const Key('merchant_beneficiary_action'),
+                  key: Key('merchant_beneficiary_action'),
                 ),
               ),
             ],
@@ -676,7 +727,7 @@ class _MerchantWorkspaceScreenState
               width: double.infinity,
               height: 52,
               child: ElevatedButton.icon(
-                key: const Key('merchant_edit_business_profile'),
+                key: Key('merchant_edit_business_profile'),
                 icon: const Icon(Icons.edit_outlined),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AbashyakaColors.signatureTeal,
@@ -775,9 +826,11 @@ class _MerchantWorkspaceScreenState
     String label,
     String value,
     Color color,
-    Color containerColor,
-  ) {
+    Color containerColor, {
+    Key? key,
+  }) {
     return PremiumCard(
+      key: key,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -808,7 +861,10 @@ class _MerchantWorkspaceScreenState
           ),
           Text(
             label,
-            style: TextStyle(fontSize: 12, color: context.abashyaka.textSecondary),
+            style: TextStyle(
+              fontSize: 12,
+              color: context.abashyaka.textSecondary,
+            ),
           ),
         ],
       ),
@@ -979,7 +1035,10 @@ class _MerchantWorkspaceScreenState
           const SizedBox(height: 4),
           Text(
             r.description,
-            style: TextStyle(fontSize: 14, color: context.abashyaka.textPrimary),
+            style: TextStyle(
+              fontSize: 14,
+              color: context.abashyaka.textPrimary,
+            ),
           ),
           const SizedBox(height: 8),
           if (r.requestedFor != null)
@@ -990,91 +1049,44 @@ class _MerchantWorkspaceScreenState
                 color: context.abashyaka.textSecondary,
               ),
             ),
+          if (r.referenceCode != null && r.referenceCode!.isNotEmpty ||
+              r.quotationTotalMinor > 0 ||
+              r.assignedMemberId != null ||
+              r.completionEvidenceUrls.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (r.referenceCode != null && r.referenceCode!.isNotEmpty)
+                  _requestMetaChip(
+                    'Ref ${r.referenceCode}',
+                    Icons.receipt_outlined,
+                  ),
+                if (r.quotationTotalMinor > 0)
+                  _requestMetaChip(
+                    '${_t('quote_total')} ₹${(r.quotationTotalMinor / 100).toStringAsFixed(0)}',
+                    Icons.attach_money_rounded,
+                  ),
+                if (r.assignedMemberId != null)
+                  _requestMetaChip(
+                    '${_t('m_tech_title')}: ${r.assignedMemberName ?? 'Technician'}',
+                    Icons.person_outlined,
+                  ),
+                if (r.completionEvidenceUrls.isNotEmpty)
+                  _requestMetaChip(
+                    '${_t('m_completion_title')} ${r.completionEvidenceUrls.length}',
+                    Icons.camera_alt_outlined,
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: 16),
-          Row(
-            children: [
-              if (r.status == 'requested') ...[
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => _updateRequest(r.id, 'accepted'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppTheme.success,
-                      side: const BorderSide(color: AppTheme.success),
-                    ),
-                    child: const Text('Accept'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => _updateRequest(r.id, 'declined'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppTheme.error,
-                      side: const BorderSide(color: AppTheme.error),
-                    ),
-                    child: const Text('Decline'),
-                  ),
-                ),
-              ] else if (r.status == 'accepted' ||
-                  r.status == 'rescheduled') ...[
-                Expanded(
-                  child: OutlinedButton.icon(
-                    key: Key('merchant_reschedule_request_${r.id}'),
-                    onPressed: () => _rescheduleRequest(r),
-                    icon: const Icon(Icons.event_repeat_rounded),
-                    label: Text(
-                      r.status == 'rescheduled'
-                          ? 'Change proposed time'
-                          : 'Reschedule',
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppTheme.primary,
-                      side: const BorderSide(color: AppTheme.primary),
-                    ),
-                  ),
-                ),
-                if (r.status == 'accepted') ...[
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      key: Key('merchant_start_request_${r.id}'),
-                      onPressed: () => _updateRequest(r.id, 'in_progress'),
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: const Text('Start work'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTheme.success,
-                        side: const BorderSide(color: AppTheme.success),
-                      ),
-                    ),
-                  ),
-                ],
-              ] else if (r.status == 'in_progress') ...[
-                Expanded(
-                  child: ElevatedButton.icon(
-                    key: Key('merchant_complete_request_${r.id}'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.coral,
-                      foregroundColor: AbashyakaColors.pureWhite,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: () => _updateRequest(r.id, 'completed'),
-                    icon: const Icon(Icons.check_rounded),
-                    label: const Text('Mark complete'),
-                  ),
-                ),
-              ] else
-                Expanded(
-                  child: Text(
-                    'Status: ${r.status}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: context.abashyaka.textSecondary,
-                    ),
-                  ),
-                ),
-            ],
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.start,
+            children: _requestActionButtons(r),
           ),
         ],
       ),
@@ -1274,7 +1286,7 @@ class _MerchantWorkspaceScreenState
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton(
-                      key: const Key('merchant_reschedule_confirm'),
+                      key: Key('merchant_reschedule_confirm'),
                       style: FilledButton.styleFrom(
                         backgroundColor: AppTheme.coral,
                         shape: RoundedRectangleBorder(
@@ -1316,6 +1328,745 @@ class _MerchantWorkspaceScreenState
     }
   }
 
+  Widget _requestMetaChip(String label, IconData icon) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade100,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11, color: Colors.grey.shade700),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: Colors.grey.shade800,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _requestActionButtons(MerchantServiceRequest r) {
+    final List<Widget> buttons = [];
+    void add(
+      Key key,
+      String label,
+      IconData icon,
+      Color color,
+      VoidCallback onPressed,
+    ) {
+      buttons.add(
+        OutlinedButton.icon(
+          key: key,
+          onPressed: onPressed,
+          icon: Icon(icon, size: 16),
+          label: Text(label),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: color,
+            side: BorderSide(color: color),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            textStyle: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (r.status == 'requested') {
+      add(
+        Key('merchant_accept_request_${r.id}'),
+        _t('m_accept'),
+        Icons.check_rounded,
+        AppTheme.success,
+        () => _updateRequest(r.id, 'accepted'),
+      );
+      add(
+        Key('merchant_decline_request_${r.id}'),
+        _t('m_decline'),
+        Icons.close_rounded,
+        AppTheme.error,
+        () => _updateRequest(r.id, 'declined'),
+      );
+    } else if (r.status == 'accepted') {
+      add(
+        Key('merchant_travel_request_${r.id}'),
+        _t('m_on_the_way'),
+        Icons.directions_car_rounded,
+        AppTheme.primary,
+        () => _updateRequest(r.id, 'professional_travelling'),
+      );
+      add(
+        Key('merchant_start_request_${r.id}'),
+        _t('m_start_work'),
+        Icons.play_arrow_rounded,
+        AppTheme.success,
+        () => _updateRequest(r.id, 'in_progress'),
+      );
+      add(
+        Key('merchant_reschedule_request_${r.id}'),
+        _t('m_reschedule'),
+        Icons.event_repeat_rounded,
+        AppTheme.primary,
+        () => _rescheduleRequest(r),
+      );
+      add(
+        Key('merchant_no_show_request_${r.id}'),
+        _t('m_no_show'),
+        Icons.event_busy_rounded,
+        AppTheme.hintText,
+        () => _updateRequest(r.id, 'no_show'),
+      );
+    } else if (r.status == 'rescheduled') {
+      add(
+        Key('merchant_accept_reschedule_request_${r.id}'),
+        _t('m_accept_new_time'),
+        Icons.check_rounded,
+        AppTheme.success,
+        () => _updateRequest(r.id, 'scheduled'),
+      );
+      add(
+        Key('merchant_reschedule_request_${r.id}'),
+        _t('m_propose_another'),
+        Icons.event_repeat_rounded,
+        AppTheme.primary,
+        () => _rescheduleRequest(r),
+      );
+      add(
+        Key('merchant_cancel_request_${r.id}'),
+        _t('m_cancel'),
+        Icons.cancel_rounded,
+        AppTheme.error,
+        () => _updateRequest(r.id, 'cancelled'),
+      );
+    } else if (r.status == 'scheduled') {
+      add(
+        Key('merchant_travel_request_${r.id}'),
+        _t('m_on_the_way'),
+        Icons.directions_car_rounded,
+        AppTheme.primary,
+        () => _updateRequest(r.id, 'professional_travelling'),
+      );
+      add(
+        Key('merchant_start_request_${r.id}'),
+        _t('m_start_work'),
+        Icons.play_arrow_rounded,
+        AppTheme.success,
+        () => _updateRequest(r.id, 'in_progress'),
+      );
+      add(
+        Key('merchant_reschedule_request_${r.id}'),
+        _t('m_reschedule'),
+        Icons.event_repeat_rounded,
+        AppTheme.primary,
+        () => _rescheduleRequest(r),
+      );
+      add(
+        Key('merchant_no_show_request_${r.id}'),
+        _t('m_no_show'),
+        Icons.event_busy_rounded,
+        AppTheme.hintText,
+        () => _updateRequest(r.id, 'no_show'),
+      );
+    } else if (r.status == 'professional_travelling') {
+      add(
+        Key('merchant_arrived_request_${r.id}'),
+        _t('m_arrived'),
+        Icons.location_on_rounded,
+        AppTheme.primary,
+        () => _updateRequest(r.id, 'arrived'),
+      );
+      add(
+        Key('merchant_no_show_request_${r.id}'),
+        _t('m_no_show'),
+        Icons.event_busy_rounded,
+        AppTheme.hintText,
+        () => _updateRequest(r.id, 'no_show'),
+      );
+    } else if (r.status == 'arrived') {
+      add(
+        Key('merchant_inspect_request_${r.id}'),
+        _t('m_inspection_done'),
+        Icons.note_rounded,
+        AppTheme.primary,
+        () => _updateRequest(r.id, 'inspection_completed'),
+      );
+      add(
+        Key('merchant_start_request_${r.id}'),
+        _t('m_start_work'),
+        Icons.play_arrow_rounded,
+        AppTheme.success,
+        () => _updateRequest(r.id, 'in_progress'),
+      );
+      add(
+        Key('merchant_no_show_request_${r.id}'),
+        _t('m_no_show'),
+        Icons.event_busy_rounded,
+        AppTheme.hintText,
+        () => _updateRequest(r.id, 'no_show'),
+      );
+    } else if (r.status == 'inspection_completed') {
+      add(
+        Key('merchant_quotation_request_${r.id}'),
+        _t('m_create_quotation'),
+        Icons.receipt_long_rounded,
+        AppTheme.primary,
+        () => _showQuotationSheet(r),
+      );
+      add(
+        Key('merchant_start_request_${r.id}'),
+        _t('m_start_work'),
+        Icons.play_arrow_rounded,
+        AppTheme.success,
+        () => _updateRequest(r.id, 'in_progress'),
+      );
+    } else if (r.status == 'quotation_submitted') {
+      buttons.add(
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: AppTheme.primaryContainer.withValues(alpha: 0.5),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.info_outline, size: 16, color: AppTheme.primary),
+              const SizedBox(width: 6),
+              Text(
+                _t('m_awaiting_customer'),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: context.abashyaka.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      add(
+        Key('merchant_view_quotation_request_${r.id}'),
+        _t('m_view_quote'),
+        Icons.remove_red_eye_rounded,
+        AppTheme.primary,
+        () => _showQuotationSheet(r),
+      );
+    } else if (r.status == 'quotation_approved') {
+      add(
+        Key('merchant_start_request_${r.id}'),
+        _t('m_start_work'),
+        Icons.play_arrow_rounded,
+        AppTheme.success,
+        () => _updateRequest(r.id, 'in_progress'),
+      );
+    } else if (r.status == 'quotation_rejected') {
+      add(
+        Key('merchant_quotation_request_${r.id}'),
+        _t('m_revise_quotation'),
+        Icons.edit_rounded,
+        AppTheme.primary,
+        () => _showQuotationSheet(r),
+      );
+      add(
+        Key('merchant_reschedule_request_${r.id}'),
+        _t('m_reschedule'),
+        Icons.event_repeat_rounded,
+        AppTheme.primary,
+        () => _rescheduleRequest(r),
+      );
+    } else if (r.status == 'in_progress') {
+      add(
+        Key('merchant_complete_request_${r.id}'),
+        _t('m_mark_complete'),
+        Icons.check_rounded,
+        AppTheme.coral,
+        () => _showCompletionSheet(r),
+      );
+    } else {
+      buttons.add(
+        Text(
+          'Status: ${r.status}',
+          style: TextStyle(
+            fontSize: 12,
+            color: context.abashyaka.textSecondary,
+          ),
+        ),
+      );
+    }
+
+    final workingStatuses = {
+      'accepted',
+      'scheduled',
+      'professional_travelling',
+      'arrived',
+      'inspection_completed',
+      'quotation_approved',
+      'in_progress',
+    };
+    if (workingStatuses.contains(r.status)) {
+      add(
+        Key('merchant_assign_technician_${r.id}'),
+        _t('m_assign_technician'),
+        Icons.person_add_outlined,
+        AppTheme.primary,
+        () => _showTechnicianSheet(r),
+      );
+    }
+    return buttons;
+  }
+
+  Future<String?> _merchantBusinessId() async {
+    String? businessId =
+        ref.read(merchantProfileProvider('')).profile?['id'] as String?;
+    if (businessId == null || businessId.isEmpty) {
+      try {
+        final response = await apiClient.get('/merchant/profile');
+        businessId =
+            (response.data['data'] as Map<String, dynamic>)['id'] as String?;
+      } catch (_) {
+        businessId = null;
+      }
+    }
+    return businessId;
+  }
+
+  Future<void> _showQuotationSheet(MerchantServiceRequest r) async {
+    final allowedLineTypes = const [
+      'visit_charge',
+      'labour',
+      'material',
+      'spare_part',
+      'optional_service',
+      'other',
+      'tax',
+    ];
+    final lineLabels = {
+      'visit_charge': _t('m_line_type_visit'),
+      'labour': _t('m_line_type_labour'),
+      'material': _t('m_line_type_material'),
+      'spare_part': _t('m_line_type_spare'),
+      'optional_service': _t('m_line_type_optional'),
+      'other': _t('m_line_type_other'),
+      'tax': _t('m_line_type_tax'),
+    };
+
+    List<Map<String, dynamic>> existing = [];
+    String? editingQuoteId;
+    String quoteStatus = '';
+    try {
+      final response = await apiClient.get('/requests/${r.id}/quotations');
+      existing =
+          (response.data['data'] as List<dynamic>?)
+              ?.cast<Map<String, dynamic>>() ??
+          const [];
+      if (existing.isNotEmpty) {
+        quoteStatus = existing.first['status'] as String? ?? '';
+        // Only drafts can be edited in place; rejected/expired/superseded
+        // quotations are revised by creating a new version.
+        if (quoteStatus == 'draft') {
+          editingQuoteId = existing.first['id'] as String?;
+        }
+      }
+    } catch (_) {
+      // Treat as no existing quotation; sheet opens in create mode.
+    }
+
+    final viewOnly = quoteStatus == 'submitted' || quoteStatus == 'approved';
+    final lines = <Map<String, dynamic>>[];
+    final rawLines = existing.isNotEmpty
+        ? (existing.first['lines'] as List<dynamic>?)
+        : null;
+    if (rawLines != null) {
+      for (final item in rawLines) {
+        lines.add({
+          'line_type': item['line_type'] ?? 'labour',
+          'description': item['description'] ?? '',
+          'quantity': (item['quantity'] as num?)?.toDouble() ?? 1,
+          'unit_amount_minor':
+              (item['unit_amount_minor'] as num?)?.toInt() ?? 0,
+          'is_optional': item['is_optional'] ?? false,
+        });
+      }
+    } else {
+      lines.add({
+        'line_type': 'labour',
+        'description': '',
+        'quantity': 1.0,
+        'unit_amount_minor': 0,
+        'is_optional': false,
+      });
+    }
+    String estimatedDuration =
+        (existing.isNotEmpty &&
+            (existing.first['estimated_duration_mins'] as num?) != null)
+        ? existing.first['estimated_duration_mins'].toString()
+        : '';
+    String notes =
+        existing.isNotEmpty && (existing.first['notes'] as String?) != null
+        ? existing.first['notes'] as String
+        : '';
+
+    if (!mounted) return;
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            int totalMinor = 0;
+            for (final line in lines) {
+              totalMinor +=
+                  ((line['quantity'] as num? ?? 1) *
+                          (line['unit_amount_minor'] as num? ?? 0))
+                      .round();
+            }
+            final paymentDisclosure =
+                'Pay directly to the professional. Additional repair costs require your approval.';
+
+            Widget lineEditor(int index) {
+              final line = lines[index];
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 130,
+                        child: DropdownButton<String>(
+                          value: line['line_type'] as String,
+                          isDense: true,
+                          isExpanded: true,
+                          items: allowedLineTypes
+                              .map(
+                                (t) => DropdownMenuItem(
+                                  value: t,
+                                  child: Text(
+                                    lineLabels[t] ?? t,
+                                    style: const TextStyle(fontSize: 11),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: viewOnly
+                              ? null
+                              : (v) {
+                                  if (v != null) {
+                                    setSheetState(() => line['line_type'] = v);
+                                  }
+                                },
+                        ),
+                      ),
+                      const Spacer(),
+                      if (!viewOnly)
+                        GestureDetector(
+                          onTap: () {
+                            setSheetState(() => lines.removeAt(index));
+                          },
+                          child: const Icon(
+                            Icons.close,
+                            size: 18,
+                            color: AppTheme.error,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: TextFormField(
+                          enabled: !viewOnly,
+                          decoration: InputDecoration(
+                            hintText: _t('m_description'),
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 10,
+                            ),
+                            isDense: true,
+                          ),
+                          initialValue: line['description'] as String?,
+                          onChanged: viewOnly
+                              ? null
+                              : (v) => line['description'] = v,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextFormField(
+                          enabled: !viewOnly,
+                          decoration: InputDecoration(
+                            hintText: _t('m_qty'),
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 10,
+                            ),
+                            isDense: true,
+                          ),
+                          initialValue: line['quantity'].toString(),
+                          keyboardType: TextInputType.number,
+                          onChanged: viewOnly
+                              ? null
+                              : (v) {
+                                  line['quantity'] = double.tryParse(v) ?? 1;
+                                  setSheetState(() {});
+                                },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextFormField(
+                          enabled: !viewOnly,
+                          decoration: InputDecoration(
+                            hintText: _t('m_per_unit'),
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 10,
+                            ),
+                            isDense: true,
+                          ),
+                          initialValue: (line['unit_amount_minor'] as int? ?? 0)
+                              .toString(),
+                          keyboardType: TextInputType.number,
+                          onChanged: viewOnly
+                              ? null
+                              : (v) {
+                                  line['unit_amount_minor'] =
+                                      int.tryParse(v) ?? 0;
+                                  setSheetState(() {});
+                                },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            }
+
+            return SafeArea(
+              child: Container(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+                ),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                decoration: const BoxDecoration(
+                  color: AbashyakaColors.pureWhite,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 42,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: AbashyakaColors.aquaSilverBorder,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      '${_t('m_service_quotation')} · ${r.customerName}',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      r.referenceCode != null && r.referenceCode!.isNotEmpty
+                          ? 'Ref ${r.referenceCode}'
+                          : 'Request ${r.id.substring(0, 8)}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.abashyaka.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      _t('m_line_items'),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ...lines.asMap().entries.map((e) => lineEditor(e.key)),
+                    if (!viewOnly) ...[
+                      const SizedBox(height: 10),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            setSheetState(() {
+                              lines.add({
+                                'line_type': 'labour',
+                                'description': '',
+                                'quantity': 1.0,
+                                'unit_amount_minor': 0,
+                                'is_optional': false,
+                              });
+                            });
+                          },
+                          icon: const Icon(Icons.add, size: 16),
+                          label: Text(_t('m_add_line')),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    if (!viewOnly) ...[
+                      TextFormField(
+                        enabled: true,
+                        decoration: InputDecoration(
+                          hintText: _t('m_duration_hint'),
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
+                          ),
+                          isDense: true,
+                        ),
+                        initialValue: estimatedDuration,
+                        keyboardType: TextInputType.number,
+                        onChanged: (v) => estimatedDuration = v,
+                      ),
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        decoration: InputDecoration(
+                          hintText: _t('m_notes_hint'),
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
+                          ),
+                          isDense: true,
+                        ),
+                        initialValue: notes,
+                        maxLines: 2,
+                        onChanged: (v) => notes = v,
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Text(
+                          '${_t('m_total')}: ',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '₹${(totalMinor / 100).toStringAsFixed(0)}',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: context.abashyaka.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (!viewOnly)
+                      Text(
+                        paymentDisclosure,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: context.abashyaka.textSecondary,
+                        ),
+                      ),
+                    const SizedBox(height: 14),
+                    if (viewOnly)
+                      Text(
+                        '${_t('m_status_prefix')}: ${quoteStatus.replaceAll('_', ' ')}',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: context.abashyaka.textPrimary,
+                        ),
+                      ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        key: const Key('quotation_save_draft'),
+                        onPressed: viewOnly || !mounted
+                            ? null
+                            : () async {
+                                final ok = await _saveQuotation(
+                                  r,
+                                  editingQuoteId,
+                                  lines,
+                                  estimatedDuration,
+                                  notes,
+                                  false,
+                                );
+                                if (ok && sheetContext.mounted) {
+                                  Navigator.pop(sheetContext);
+                                }
+                              },
+                        child: Text(_t('m_save_draft')),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        key: const Key('quotation_submit'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppTheme.primary,
+                        ),
+                        onPressed: viewOnly || !mounted
+                            ? null
+                            : () async {
+                                final ok = await _saveQuotation(
+                                  r,
+                                  editingQuoteId,
+                                  lines,
+                                  estimatedDuration,
+                                  notes,
+                                  true,
+                                );
+                                if (ok && sheetContext.mounted) {
+                                  Navigator.pop(sheetContext);
+                                }
+                              },
+                        child: Text(_t('m_submit_customer')),
+                      ),
+                    ),
+                    if (!viewOnly) ...[
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.pop(sheetContext),
+                          child: Text(_t('m_close')),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   Future<void> _showEditProfileDialog(Map<String, dynamic> profile) async {
     final saved = await showDialog<bool>(
       context: context,
@@ -1333,6 +2084,515 @@ class _MerchantWorkspaceScreenState
         );
       }
     }
+  }
+
+  Future<bool> _saveQuotation(
+    MerchantServiceRequest r,
+    String? quoteId,
+    List<Map<String, dynamic>> lines,
+    String estimatedDuration,
+    String notes,
+    bool submit,
+  ) async {
+    if (lines.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(_t('m_add_line_item'))));
+      }
+      return false;
+    }
+    for (final line in lines) {
+      if ((line['description'] as String? ?? '').trim().isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(_t('m_line_needs_desc'))));
+        }
+        return false;
+      }
+      if ((line['quantity'] as num? ?? 0) <= 0) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(_t('m_qty_positive'))));
+        }
+        return false;
+      }
+      if ((line['unit_amount_minor'] as int? ?? 0) < 0) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(_t('m_amount_negative'))));
+        }
+        return false;
+      }
+    }
+    final duration = estimatedDuration.trim().isEmpty
+        ? null
+        : int.tryParse(estimatedDuration.trim());
+    final payload = <String, dynamic>{
+      'lines': lines
+          .map(
+            (line) => <String, dynamic>{
+              'line_type': line['line_type'],
+              'description': (line['description'] as String).trim(),
+              'quantity': line['quantity'],
+              'unit_amount_minor': line['unit_amount_minor'],
+              'is_optional': line['is_optional'] ?? false,
+            },
+          )
+          .toList(),
+      if (duration != null) 'estimated_duration_mins': duration,
+      if (notes.trim().isNotEmpty) 'notes': notes.trim(),
+      'submit': submit,
+    };
+    try {
+      if (quoteId != null) {
+        await apiClient.patch('/quotations/$quoteId', data: payload);
+        if (submit) {
+          await apiClient.post('/quotations/$quoteId/submit', data: {});
+        }
+      } else {
+        await apiClient.post('/requests/${r.id}/quotations', data: payload);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('${_t('m_quote_failed')}: $e')));
+      }
+      return false;
+    }
+    if (mounted) {
+      final messenger = ScaffoldMessenger.of(context);
+      await ref.read(merchantProvider.notifier).loadRequests();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            submit ? _t('m_quote_submitted_ok') : _t('m_quote_draft_saved'),
+          ),
+        ),
+      );
+    }
+    return true;
+  }
+
+  Future<void> _showCompletionSheet(MerchantServiceRequest r) async {
+    final picker = ImagePicker();
+    final List<String> urls = [];
+
+    if (!mounted) return;
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return SafeArea(
+              child: Container(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.66,
+                ),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                decoration: const BoxDecoration(
+                  color: AbashyakaColors.pureWhite,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 42,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: AbashyakaColors.aquaSilverBorder,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      '${_t('m_completion_title')} · ${r.customerName}',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _t('m_completion_sub'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.abashyaka.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (urls.isEmpty)
+                      Text(
+                        _t('m_no_evidence'),
+                        style: TextStyle(fontSize: 13, color: Colors.grey),
+                      )
+                    else
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: urls.asMap().entries.map((e) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.green.shade50,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Colors.green.shade200),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.check_circle,
+                                  size: 16,
+                                  color: Colors.green,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '${_t('m_photo')} ${e.key + 1}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                GestureDetector(
+                                  onTap: () {
+                                    setSheetState(() => urls.removeAt(e.key));
+                                  },
+                                  child: const Icon(
+                                    Icons.close,
+                                    size: 16,
+                                    color: AppTheme.error,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        key: Key('merchant_add_evidence'),
+                        icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                        label: Text(_t('m_add_photos')),
+                        onPressed: () async {
+                          try {
+                            final picked = await picker.pickMultiImage(
+                              maxWidth: 1600,
+                              imageQuality: 80,
+                            );
+                            for (final file in picked) {
+                              final bytes = await file.readAsBytes();
+                              final upload = await apiClient.uploadMedia(
+                                bytes: bytes,
+                                filename: file.name,
+                                purpose: 'completion_evidence',
+                              );
+                              final url =
+                                  (upload['url'] ?? upload['public_url'])
+                                      as String?;
+                              if (url != null && url.isNotEmpty) {
+                                urls.add(url);
+                              }
+                            }
+                          } catch (_) {
+                            if (sheetContext.mounted) {
+                              ScaffoldMessenger.of(sheetContext).showSnackBar(
+                                SnackBar(content: Text(_t('m_upload_failed'))),
+                              );
+                            }
+                          }
+                          if (sheetContext.mounted) setSheetState(() {});
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        key: Key('merchant_confirm_complete'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppTheme.coral,
+                        ),
+                        onPressed: urls.isEmpty
+                            ? null
+                            : () async {
+                                try {
+                                  await apiClient.post(
+                                    '/merchant/requests/${r.id}/completion-evidence',
+                                    data: {'urls': urls},
+                                  );
+                                  await ref
+                                      .read(merchantProvider.notifier)
+                                      .updateRequestStatus(r.id, 'completed');
+                                  await ref
+                                      .read(merchantProvider.notifier)
+                                      .loadRequests();
+                                  if (sheetContext.mounted)
+                                    Navigator.pop(sheetContext);
+                                } catch (e) {
+                                  if (sheetContext.mounted) {
+                                    ScaffoldMessenger.of(
+                                      sheetContext,
+                                    ).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          '${_t('m_completion_failed')}: $e',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                        child: Text(_t('m_mark_complete')),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(sheetContext),
+                        child: Text(_t('m_close')),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _showTechnicianSheet(MerchantServiceRequest r) async {
+    final businessId = await _merchantBusinessId();
+    if (businessId == null || !mounted) return;
+    List<Map<String, dynamic>> members = [];
+    try {
+      final response = await apiClient.get(
+        '/merchant/businesses/$businessId/members',
+      );
+      members =
+          (response.data['data']['members'] as List<dynamic>?)
+              ?.cast<Map<String, dynamic>>() ??
+          const [];
+    } catch (_) {
+      // Members unavailable; sheet still shows current assignment.
+    }
+
+    if (!mounted) return;
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return SafeArea(
+              child: Container(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+                ),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                decoration: const BoxDecoration(
+                  color: AbashyakaColors.pureWhite,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 42,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: AbashyakaColors.aquaSilverBorder,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      '${_t('m_tech_title')} · ${r.customerName}',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Choose the owner or team member responsible for this job.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.abashyaka.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    if (r.assignedMemberId != null)
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryContainer.withValues(
+                            alpha: 0.5,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.person,
+                              size: 18,
+                              color: AppTheme.primary,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '${_t('m_currently_assigned')}: ${r.assignedMemberName ?? r.assignedMemberId}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () async {
+                                try {
+                                  await apiClient.delete(
+                                    '/merchant/requests/${r.id}/assign',
+                                  );
+                                  await ref
+                                      .read(merchantProvider.notifier)
+                                      .loadRequests();
+                                  if (sheetContext.mounted)
+                                    Navigator.pop(sheetContext);
+                                } catch (e) {
+                                  if (sheetContext.mounted) {
+                                    ScaffoldMessenger.of(sheetContext)
+                                        .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              '${_t('m_unassign_failed')}: $e',
+                                            ),
+                                          ),
+                                        );
+                                  }
+                                }
+                              },
+                              child: Text(_t('m_unassign')),
+                            ),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 14),
+                    Text(
+                      _t('m_team_members'),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (members.isEmpty)
+                      Text(
+                        _t('m_no_members'),
+                        style: TextStyle(fontSize: 13, color: Colors.grey),
+                      )
+                    else
+                      ...members.asMap().entries.map((e) {
+                        final member = e.value;
+                        final memberId =
+                            (member['user_id'] ?? member['id']) as String?;
+                        final alreadyAssigned = memberId == r.assignedMemberId;
+                        return ListTile(
+                          key: Key('technician_option_${memberId ?? e.key}'),
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            member['name'] ??
+                                member['display_name'] ??
+                                'Team member',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${member['phone'] ?? member['phone_e164'] ?? ''} · ${member['role'] ?? 'staff'}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: context.abashyaka.textSecondary,
+                            ),
+                          ),
+                          trailing: alreadyAssigned
+                              ? Chip(
+                                  label: Text(
+                                    _t('m_assigned'),
+                                    style: TextStyle(fontSize: 10),
+                                  ),
+                                  color: WidgetStatePropertyAll(
+                                    AppTheme.primaryContainer,
+                                  ),
+                                )
+                              : OutlinedButton(
+                                  key: Key('technician_assign_$memberId'),
+                                  onPressed: () async {
+                                    if (memberId == null) return;
+                                    try {
+                                      await apiClient.post(
+                                        '/merchant/requests/${r.id}/assign',
+                                        data: {'member_id': memberId},
+                                      );
+                                      await ref
+                                          .read(merchantProvider.notifier)
+                                          .loadRequests();
+                                      if (sheetContext.mounted)
+                                        Navigator.pop(sheetContext);
+                                    } catch (e) {
+                                      if (sheetContext.mounted) {
+                                        ScaffoldMessenger.of(
+                                          sheetContext,
+                                        ).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              '${_t('m_assign_failed')}: $e',
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  },
+                                  child: Text(_t('m_assign')),
+                                ),
+                        );
+                      }).toList(),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(sheetContext),
+                        child: Text(_t('m_close')),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   String _extractString(dynamic val) {
@@ -1677,7 +2937,7 @@ class _MerchantProfileEditDialogState
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
-                    key: const Key('merchant_profile_name'),
+                    key: Key('merchant_profile_name'),
                     controller: _nameController,
                     textCapitalization: TextCapitalization.words,
                     decoration: const InputDecoration(
@@ -1702,7 +2962,7 @@ class _MerchantProfileEditDialogState
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
-                    key: const Key('merchant_profile_address'),
+                    key: Key('merchant_profile_address'),
                     controller: _addressController,
                     maxLines: 2,
                     decoration: const InputDecoration(
@@ -1715,7 +2975,7 @@ class _MerchantProfileEditDialogState
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
-                    key: const Key('merchant_profile_city'),
+                    key: Key('merchant_profile_city'),
                     initialValue: _city,
                     decoration: const InputDecoration(
                       labelText: 'City',
@@ -1772,7 +3032,7 @@ class _MerchantProfileEditDialogState
           child: const Text('Cancel'),
         ),
         FilledButton.icon(
-          key: const Key('merchant_save_profile'),
+          key: Key('merchant_save_profile'),
           style: FilledButton.styleFrom(
             backgroundColor: AppTheme.coral,
             shape: RoundedRectangleBorder(

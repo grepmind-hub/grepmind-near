@@ -20,6 +20,10 @@ import {
   WalletCards,
   Banknote,
   PanelsTopLeft,
+  Wrench,
+  CalendarClock,
+  FileText,
+  Star,
 } from 'lucide-react';
 
 export type AdminTab =
@@ -58,7 +62,11 @@ export type AdminTab =
   | 'compliance-merchant-licences'
   | 'compliance-verification'
   | 'compliance-monitoring'
-  | 'healthcare';
+  | 'healthcare'
+  | 'local-services'
+  | 'local-service-requests'
+  | 'local-service-quotations'
+  | 'local-service-review-moderation';
 
 interface AdminSidebarProps {
   hideOnNarrow?: boolean;
@@ -229,6 +237,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     { id: 'compliance-monitoring' as AdminTab, label: 'Compliance Monitoring', description: 'Expiries & audit trail', icon: History, badge: null },
   ];
   const merchantPortalUrl = process.env.NEXT_PUBLIC_MERCHANT_PORTAL_URL || '/merchant/';
+  const localServicesNavItems = [
+    { id: 'local-services' as AdminTab, label: 'Overview', description: 'Request activity & KPIs', icon: Wrench, badge: null },
+    { id: 'local-service-requests' as AdminTab, label: 'Appointments & Jobs', description: 'Requests across businesses', icon: CalendarClock, badge: null },
+    { id: 'local-service-quotations' as AdminTab, label: 'Quotations', description: 'Quote lifecycle monitor', icon: FileText, badge: null },
+    { id: 'local-service-review-moderation' as AdminTab, label: 'Reviews & Ratings', description: 'Moderation queue', icon: Star, badge: null },
+  ];
 
   return (
     <aside className={`w-64 shrink-0 overflow-y-auto border-r border-[#E4E7EC] bg-white flex-col justify-between py-4 ${hideOnNarrow ? 'hidden xl:flex' : 'flex'}`}>
@@ -304,6 +318,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         {[
           { heading: 'Finance & Taxation', items: financeNavItems },
           { heading: 'Business Compliance', items: complianceNavItems },
+          { heading: 'Local Services', items: localServicesNavItems },
         ].map((group) => (
           <div key={group.heading} className="mt-5">
             <div className="px-5 mb-2">

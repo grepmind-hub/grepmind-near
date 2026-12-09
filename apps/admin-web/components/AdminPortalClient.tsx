@@ -12,6 +12,7 @@ import { AdminSidebar, AdminTab } from '@/components/AdminSidebar';
 import { GraphicalMetricsView } from '@/components/GraphicalMetricsView';
 import { VerificationQueueView } from '@/components/VerificationQueueView';
 import HealthcareAdminView from '@/components/HealthcareAdminView';
+import LocalServicesAdminView from '@/components/LocalServicesAdminView';
 import { BusinessesRegistryView } from '@/components/BusinessesRegistryView';
 import { MerchantApplicationDrawer } from '@/components/MerchantApplicationDrawer';
 import type { BusinessApplication } from '@/lib/api';
@@ -423,6 +424,10 @@ export function AdminPortalClient({ initialTab = 'overview', initialPaymentOrder
             />
           )}
           {currentTab === 'healthcare' && <HealthcareAdminView />}
+          {currentTab === 'local-services' && <LocalServicesAdminView tab="local-services" />}
+          {currentTab === 'local-service-requests' && <LocalServicesAdminView tab="local-service-requests" />}
+          {currentTab === 'local-service-quotations' && <LocalServicesAdminView tab="local-service-quotations" />}
+          {currentTab === 'local-service-review-moderation' && <LocalServicesAdminView tab="local-service-review-moderation" />}
 
           {currentTab === 'businesses' && (
             <BusinessesRegistryView

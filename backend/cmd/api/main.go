@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -861,6 +862,17 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("PATCH /api/v1/me", requireAuth(authSvc, authUpdateMe))
 
 	mux.HandleFunc("GET /api/v1/categories", discSvc.ListCategories)
+	mux.HandleFunc("GET /api/v1/services/categories", func(w http.ResponseWriter, r *http.Request) {
+		listServiceCategories(authSvc.DB(), w, r)
+	})
+	mux.HandleFunc("GET /api/v1/admin/services/categories", requireAdmin(authSvc, adminListServiceCategories))
+	mux.HandleFunc("POST /api/v1/admin/services/categories", requireAdmin(authSvc, adminCreateServiceCategory))
+	mux.HandleFunc("PATCH /api/v1/admin/services/categories/{id}", requireAdmin(authSvc, adminUpdateServiceCategory))
+	mux.HandleFunc("GET /api/v1/admin/local-services/overview", requireAdmin(authSvc, adminLocalServicesOverview))
+	mux.HandleFunc("GET /api/v1/admin/local-services/requests", requireAdmin(authSvc, adminLocalServicesRequests))
+	mux.HandleFunc("GET /api/v1/admin/local-services/quotations", requireAdmin(authSvc, adminLocalServicesQuotations))
+	mux.HandleFunc("GET /api/v1/admin/local-services/reviews", requireAdmin(authSvc, adminLocalServicesReviews))
+	mux.HandleFunc("GET /api/v1/admin/local-services/professionals", requireAdmin(authSvc, adminLocalServicesProfessionals))
 	mux.HandleFunc("GET /api/v1/locations", discSvc.Locations)
 	mux.HandleFunc("GET /api/v1/businesses", discSvc.SearchBusinesses)
 	mux.HandleFunc("GET /api/v1/discovery/search", discSvc.SearchLocalListings)
@@ -1388,6 +1400,20 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("POST /api/v1/businesses/{id}/requests", requireAuth(authSvc, handleCreateServiceRequest(notifHub)))
 	mux.HandleFunc("GET /api/v1/requests/{id}", requireAuth(authSvc, handleGetServiceRequest))
 	mux.HandleFunc("POST /api/v1/requests/{id}/cancel", requireAuth(authSvc, handleCancelServiceRequest))
+	mux.HandleFunc("POST /api/v1/requests/{id}/reschedule", requireAuth(authSvc, handleCustomerRescheduleRequest(notifHub)))
+	mux.HandleFunc("POST /api/v1/requests/{id}/review", requireAuth(authSvc, handleCreateServiceRequestReview(notifHub)))
+	mux.HandleFunc("POST /api/v1/requests/{id}/support", requireAuth(authSvc, handleServiceRequestSupport(notifHub)))
+	mux.HandleFunc("GET /api/v1/businesses/{id}/reviews", requireAuth(authSvc, handleListBusinessReviews(notifHub)))
+	mux.HandleFunc("POST /api/v1/requests/{id}/quotations", requireAuth(authSvc, handleCreateServiceQuotation(notifHub)))
+	mux.HandleFunc("GET /api/v1/requests/{id}/quotations", requireAuth(authSvc, handleListRequestQuotations(notifHub)))
+	mux.HandleFunc("PATCH /api/v1/quotations/{id}", requireAuth(authSvc, handleUpdateServiceQuotation(notifHub)))
+	mux.HandleFunc("POST /api/v1/quotations/{id}/submit", requireAuth(authSvc, handleSubmitServiceQuotation(notifHub)))
+	mux.HandleFunc("POST /api/v1/quotations/{id}/approve", requireAuth(authSvc, handleApproveServiceQuotation(notifHub)))
+	mux.HandleFunc("POST /api/v1/quotations/{id}/reject", requireAuth(authSvc, handleRejectServiceQuotation(notifHub)))
+	mux.HandleFunc("GET /api/v1/merchant/quotations", requireAuth(authSvc, handleMerchantListQuotations(notifHub)))
+	mux.HandleFunc("POST /api/v1/merchant/requests/{id}/completion-evidence", requireAuth(authSvc, handleUploadCompletionEvidence(notifHub)))
+	mux.HandleFunc("POST /api/v1/merchant/requests/{id}/assign", requireAuth(authSvc, handleAssignServiceTechnician(notifHub)))
+	mux.HandleFunc("DELETE /api/v1/merchant/requests/{id}/assign", requireAuth(authSvc, handleUnassignServiceTechnician(notifHub)))
 	mux.HandleFunc("GET /api/v1/customer/requests", requireAuth(authSvc, handleListCustomerRequests))
 
 	// Analytics & unserved location demand tracking (Market expansion)
@@ -1465,6 +1491,12 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("GET /api/v1/merchant/requests", requireAuth(authSvc, merchantRequests))
 	mux.HandleFunc("PATCH /api/v1/merchant/requests/{id}/status", requireAuth(authSvc, func(authSvc *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
 		merchantRequestStatus(authSvc, db, w, r, userID, notifHub)
+	}))
+	mux.HandleFunc("POST /api/v1/merchant/requests/{id}/accept", requireAuth(authSvc, func(authSvc *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
+		merchantRequestStatusWithFixedStatus(authSvc, db, w, r, userID, notifHub, "accepted")
+	}))
+	mux.HandleFunc("POST /api/v1/merchant/requests/{id}/decline", requireAuth(authSvc, func(authSvc *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
+		merchantRequestStatusWithFixedStatus(authSvc, db, w, r, userID, notifHub, "declined")
 	}))
 	mux.HandleFunc("PATCH /api/v1/merchant/businesses/{bizId}/requests/{id}/status", requireAuth(authSvc, func(authSvc *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
 		merchantRequestStatus(authSvc, db, w, r, userID, notifHub)
@@ -2136,28 +2168,46 @@ func merchantRequests(authSvc *auth.Service, db *database.DB, w http.ResponseWri
 
 	// Get service requests for this business
 	type reqItem struct {
-		ID                 string  `json:"id"`
-		CustomerName       string  `json:"customer_name"`
-		CustomerPhone      string  `json:"customer_phone"`
-		ServiceName        *string `json:"service_name"`
-		Description        string  `json:"description"`
-		RequestedFor       *string `json:"requested_for"`
-		RequestedLocalDate *string `json:"requested_local_date"`
-		SlotID             *string `json:"slot_id"`
-		Status             string  `json:"status"`
-		CreatedAt          string  `json:"created_at"`
-		UpdatedAt          string  `json:"updated_at"`
+		ID                     string          `json:"id"`
+		CustomerName           string          `json:"customer_name"`
+		CustomerPhone          string          `json:"customer_phone"`
+		ServiceName            *string         `json:"service_name"`
+		Description            string          `json:"description"`
+		RequestedFor           *string         `json:"requested_for"`
+		RequestedLocalDate     *string         `json:"requested_local_date"`
+		SlotID                 *string         `json:"slot_id"`
+		Status                 string          `json:"status"`
+		CreatedAt              string          `json:"created_at"`
+		UpdatedAt              string          `json:"updated_at"`
+		ReferenceCode          *string         `json:"reference_code"`
+		QuotationTotalMinor    int64           `json:"quotation_total_minor"`
+		QuotationStatus        *string         `json:"quotation_status"`
+		AssignedMemberID       *string         `json:"assigned_member_id"`
+		AssignedMemberName     *string         `json:"assigned_member_name"`
+		CompletionEvidenceURLs []string        `json:"completion_evidence_urls"`
 	}
 	var requests []reqItem
 	rRows, err := db.QueryxContext(r.Context(), `
-		SELECT sr.id, u.phone_e164 as customer_phone, u.display_name as customer_name,
-		       COALESCE(s.name, 'Service request'), sr.description, sr.requested_for,
+		SELECT sr.id, u.phone_e164 as customer_phone, COALESCE(u.display_name, '') as customer_name,
+		       COALESCE(s.name, 'Service request'), COALESCE(sr.description, ''), sr.requested_for,
 		       to_char(sr.requested_for AT TIME ZONE b.time_zone, 'YYYY-MM-DD'), sr.slot_id, sr.status,
-		       sr.created_at, sr.updated_at
+		       sr.created_at, sr.updated_at,
+		       sr.reference_code,
+		       q.total_minor, q.qstatus,
+		       sr.assigned_member_id, tu.display_name,
+		       sr.completion_evidence_urls
 		FROM service_requests sr
 		JOIN businesses b ON b.id = sr.business_id
 		JOIN users u ON u.id = sr.customer_user_id
 		LEFT JOIN services s ON s.id = sr.service_id AND s.business_id=sr.business_id
+		LEFT JOIN LATERAL (
+			SELECT qq.total_minor, qq.status AS qstatus
+			FROM service_quotations qq
+			WHERE qq.request_id = sr.id
+			ORDER BY qq.version DESC
+			LIMIT 1
+		) q ON true
+		LEFT JOIN users tu ON tu.id = sr.assigned_member_id
 		WHERE sr.business_id = $1
 		ORDER BY sr.created_at DESC
 		LIMIT 50
@@ -2165,9 +2215,36 @@ func merchantRequests(authSvc *auth.Service, db *database.DB, w http.ResponseWri
 	if err == nil {
 		for rRows.Next() {
 			var item reqItem
-			_ = rRows.Scan(&item.ID, &item.CustomerPhone, &item.CustomerName,
+			var totalMinor sql.NullInt64
+			var quotationStatus, assignedID, assignedName sql.NullString
+			var evidenceRaw []byte
+			if err := rRows.Scan(&item.ID, &item.CustomerPhone, &item.CustomerName,
 				&item.ServiceName, &item.Description, &item.RequestedFor,
-				&item.RequestedLocalDate, &item.SlotID, &item.Status, &item.CreatedAt, &item.UpdatedAt)
+				&item.RequestedLocalDate, &item.SlotID, &item.Status, &item.CreatedAt, &item.UpdatedAt,
+				&item.ReferenceCode,
+				&totalMinor, &quotationStatus,
+				&assignedID, &assignedName,
+				&evidenceRaw); err != nil {
+				continue
+			}
+			if totalMinor.Valid {
+				item.QuotationTotalMinor = totalMinor.Int64
+			}
+			if quotationStatus.Valid {
+				item.QuotationStatus = &quotationStatus.String
+			}
+			if assignedID.Valid {
+				item.AssignedMemberID = &assignedID.String
+			}
+			if assignedName.Valid && assignedName.String != "" {
+				item.AssignedMemberName = &assignedName.String
+			}
+			if len(evidenceRaw) > 0 {
+				_ = json.Unmarshal(evidenceRaw, &item.CompletionEvidenceURLs)
+			}
+			if item.CompletionEvidenceURLs == nil {
+				item.CompletionEvidenceURLs = []string{}
+			}
 			requests = append(requests, item)
 		}
 		rRows.Close()
@@ -2223,14 +2300,22 @@ func merchantRequestStatus(authSvc *auth.Service, db *database.DB, w http.Respon
 		return
 	}
 
-	if reqBody.Status != "accepted" && reqBody.Status != "declined" && reqBody.Status != "in_progress" && reqBody.Status != "completed" && reqBody.Status != "cancelled" {
-		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid status. Rescheduling requires the reschedule endpoint; use accepted, declined, in_progress, completed, or cancelled.")
+	merchantAllowedStatus := map[string]bool{
+		"accepted": true, "declined": true, "rejected": true,
+		"in_progress": true, "completed": true, "cancelled": true,
+		"scheduled": true, "professional_travelling": true, "arrived": true,
+		"inspection_completed": true, "quotation_submitted": true,
+		"quotation_approved": true, "quotation_rejected": true,
+		"no_show": true, "disputed": true,
+	}
+	if !merchantAllowedStatus[reqBody.Status] {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid status for this endpoint.")
 		return
 	}
 
-	var previousStatus string
+	var previousStatus, customerID string
 	err := db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
-		if err := tx.QueryRowxContext(r.Context(), `SELECT status FROM service_requests WHERE id=$1 AND business_id=$2 FOR UPDATE`, reqID, bizID).Scan(&previousStatus); err != nil {
+		if err := tx.QueryRowxContext(r.Context(), `SELECT status, customer_user_id FROM service_requests WHERE id=$1 AND business_id=$2 FOR UPDATE`, reqID, bizID).Scan(&previousStatus, &customerID); err != nil {
 			return sql.ErrNoRows
 		}
 		if !validServiceRequestTransition(previousStatus, reqBody.Status) {
@@ -2239,8 +2324,21 @@ func merchantRequestStatus(authSvc *auth.Service, db *database.DB, w http.Respon
 		if _, err := tx.ExecContext(r.Context(), `UPDATE service_requests SET status=$1,updated_at=now() WHERE id=$2 AND business_id=$3`, reqBody.Status, reqID, bizID); err != nil {
 			return err
 		}
-		if reqBody.Status == "declined" || reqBody.Status == "cancelled" {
+		// Immutable status audit trail (was previously skipped on this path).
+		if _, err := tx.ExecContext(r.Context(),
+			`INSERT INTO service_request_events(request_id,status,actor_user_id,created_at) VALUES($1,$2,$3,now())`,
+			reqID, reqBody.Status, userID); err != nil {
+			return err
+		}
+		if reqBody.Status == "declined" || reqBody.Status == "rejected" || reqBody.Status == "cancelled" {
 			if _, err := tx.ExecContext(r.Context(), `UPDATE availability_slots SET booked_count=GREATEST(booked_count-1,0),updated_at=now() WHERE id=(SELECT slot_id FROM service_requests WHERE id=$1 AND business_id=$2) AND booked_count>0`, reqID, bizID); err != nil {
+				return err
+			}
+		}
+		if reqBody.Status == "disputed" {
+			if _, err := tx.ExecContext(r.Context(),
+				`UPDATE service_requests SET disputed_at=COALESCE(disputed_at, now()) WHERE id=$1 AND business_id=$2`,
+				reqID, bizID); err != nil {
 				return err
 			}
 		}
@@ -2261,19 +2359,7 @@ func merchantRequestStatus(authSvc *auth.Service, db *database.DB, w http.Respon
 
 	// Publish real-time status update event to SSE subscribers
 	if notifHub != nil {
-		notifHub.Publish(r.Context(), notifications.Event{
-			Type:       "service_request.status_updated",
-			BusinessID: bizID,
-			RequestID:  reqID,
-			Title:      "Booking Status Updated",
-			Body:       fmt.Sprintf("Service request status changed to %s", reqBody.Status),
-			Payload: map[string]interface{}{
-				"request_id":  reqID,
-				"business_id": bizID,
-				"status":      reqBody.Status,
-				"updated_at":  time.Now().UTC().Format(time.RFC3339),
-			},
-		})
+		publishServiceRequestStatus(notifHub, r.Context(), bizID, reqID, customerID, reqBody.Status)
 	}
 
 	writeJSON(w, http.StatusOK, envelope{
@@ -2285,12 +2371,87 @@ func merchantRequestStatus(authSvc *auth.Service, db *database.DB, w http.Respon
 	})
 }
 
+// merchantRequestStatusWithFixedStatus adapts POST /accept and /decline into
+// the shared status transition handler by injecting the fixed status body.
+func merchantRequestStatusWithFixedStatus(authSvc *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string, notifHub *notifications.Hub, status string) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 4<<10))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid request body.")
+		return
+	}
+	// Preserve optional reason fields from the original body while forcing status.
+	var extra map[string]interface{}
+	if len(body) > 0 {
+		if err := json.Unmarshal(body, &extra); err != nil {
+			extra = nil
+		}
+	}
+	if extra == nil {
+		extra = map[string]interface{}{}
+	}
+	extra["status"] = status
+	forced, err := json.Marshal(extra)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to process request.")
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(forced))
+	r.ContentLength = int64(len(forced))
+	r.Header.Set("Content-Type", "application/json")
+	merchantRequestStatus(authSvc, db, w, r, userID, notifHub)
+}
+
 func validServiceRequestTransition(from, to string) bool {
+	// Phase 8B expanded lifecycle. Rescheduling stays on the dedicated
+	// reschedule endpoint (accepted -> rescheduled and rescheduled -> accepted
+	// remain false). Healthcare-only statuses keep their own handlers.
 	allowed := map[string]map[string]bool{
-		"requested":   {"accepted": true, "declined": true, "cancelled": true},
-		"accepted":    {"in_progress": true, "cancelled": true},
-		"rescheduled": {"cancelled": true},
-		"in_progress": {"completed": true, "cancelled": true},
+		"requested": {
+			"accepted": true, "declined": true, "rejected": true,
+			"cancelled": true, "scheduled": true,
+		},
+		"accepted": {
+			"in_progress": true, "cancelled": true, "scheduled": true,
+			"rejected": true, "declined": true, "no_show": true,
+		},
+		"scheduled": {
+			"professional_travelling": true, "arrived": true,
+			"in_progress": true, "cancelled": true, "rescheduled": true,
+			"no_show": true, "rejected": true, "declined": true,
+		},
+		"professional_travelling": {
+			"arrived": true, "cancelled": true, "no_show": true,
+		},
+		"arrived": {
+			"inspection_completed": true, "in_progress": true,
+			"cancelled": true, "no_show": true,
+		},
+		"inspection_completed": {
+			"quotation_submitted": true, "in_progress": true, "cancelled": true,
+		},
+		"quotation_submitted": {
+			"quotation_approved": true, "quotation_rejected": true, "cancelled": true,
+		},
+		"quotation_rejected": {
+			"quotation_submitted": true, "cancelled": true, "in_progress": true,
+		},
+		"quotation_approved": {
+			"in_progress": true, "cancelled": true,
+		},
+		"rescheduled": {
+			"cancelled": true, "scheduled": true,
+		},
+		"in_progress": {
+			"completed": true, "cancelled": true, "disputed": true,
+		},
+		"completed": {
+			"disputed": true,
+		},
+		"declined":  {"requested": true},
+		"rejected":  {"requested": true},
+		"no_show":   {"requested": true},
+		"cancelled": {},
+		"disputed":  {"completed": true, "cancelled": true},
 	}
 	return allowed[from][to]
 }
@@ -2708,7 +2869,8 @@ func merchantListServices(authSvc *auth.Service, db *database.DB, w http.Respons
 		return
 	}
 	rows, err := db.QueryxContext(r.Context(), `
-		SELECT id, business_id, name, description, indicative_price_min, indicative_price_max, currency, is_active
+		SELECT id, business_id, name, description, indicative_price_min, indicative_price_max, currency, is_active,
+		       pricing_model, price_minor, price_type, service_mode, duration_mins, exclusions, is_urgent_available, service_category_slug
 		FROM services
 		WHERE business_id = $1
 		ORDER BY name ASC
@@ -2724,7 +2886,16 @@ func merchantListServices(authSvc *auth.Service, db *database.DB, w http.Respons
 		var srv discovery.ServiceOffering
 		var desc sql.NullString
 		var pmin, pmax sql.NullFloat64
-		if err := rows.Scan(&srv.ID, &srv.BusinessID, &srv.Name, &desc, &pmin, &pmax, &srv.Currency, &srv.IsActive); err != nil {
+		var priceMinor sql.NullInt64
+		var pricingModel, priceType, serviceMode, exclusions sql.NullString
+		var durationMins sql.NullInt64
+		var urgent bool
+		var categorySlug sql.NullString
+		if err := rows.Scan(
+			&srv.ID, &srv.BusinessID, &srv.Name, &desc, &pmin, &pmax, &srv.Currency, &srv.IsActive,
+			&pricingModel, &priceMinor, &priceType, &serviceMode,
+			&durationMins, &exclusions, &urgent, &categorySlug,
+		); err != nil {
 			continue
 		}
 		if desc.Valid {
@@ -2735,6 +2906,29 @@ func merchantListServices(authSvc *auth.Service, db *database.DB, w http.Respons
 		}
 		if pmax.Valid {
 			srv.PriceMax = &pmax.Float64
+		}
+		if pricingModel.Valid {
+			srv.PricingModel = pricingModel.String
+		}
+		if priceMinor.Valid {
+			srv.PriceMinor = &priceMinor.Int64
+		}
+		if priceType.Valid {
+			srv.PriceType = priceType.String
+		}
+		if serviceMode.Valid {
+			srv.ServiceMode = serviceMode.String
+		}
+		if durationMins.Valid {
+			d := int(durationMins.Int64)
+			srv.DurationMins = &d
+		}
+		if exclusions.Valid {
+			srv.Exclusions = exclusions.String
+		}
+		srv.UrgentAvailable = urgent
+		if categorySlug.Valid {
+			srv.CategorySlug = categorySlug.String
 		}
 		services = append(services, srv)
 	}
@@ -2750,22 +2944,67 @@ func merchantCreateService(authSvc *auth.Service, db *database.DB, w http.Respon
 		return
 	}
 	var req struct {
-		Name        string   `json:"name"`
-		Description *string  `json:"description"`
-		PriceMin    *float64 `json:"indicative_price_min"`
-		PriceMax    *float64 `json:"indicative_price_max"`
-		IsActive    bool     `json:"is_active"`
+		Name            string   `json:"name"`
+		Description     *string  `json:"description"`
+		PriceMin        *float64 `json:"indicative_price_min"`
+		PriceMax        *float64 `json:"indicative_price_max"`
+		PriceMinor      *int64   `json:"price_minor"`
+		PricingModel    *string  `json:"pricing_model"`
+		PriceType       *string  `json:"price_type"`
+		ServiceMode     *string  `json:"service_mode"`
+		DurationMins    *int     `json:"duration_mins"`
+		Exclusions      *string  `json:"exclusions"`
+		UrgentAvailable *bool    `json:"urgent_available"`
+		ServiceCategory *string  `json:"service_category_slug"`
+		IsActive        bool     `json:"is_active"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Service name is required.")
 		return
 	}
+	pricingModel := "fixed"
+	if req.PricingModel != nil && *req.PricingModel != "" {
+		if !isValidPricingModel(*req.PricingModel) {
+			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid pricing model.")
+			return
+		}
+		pricingModel = *req.PricingModel
+	}
+	priceType := "exact"
+	if req.PriceType != nil && *req.PriceType != "" {
+		if !isValidPriceType(*req.PriceType) {
+			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid price type.")
+			return
+		}
+		priceType = *req.PriceType
+	}
+	serviceMode := "doorstep"
+	if req.ServiceMode != nil && *req.ServiceMode != "" {
+		if !isValidServiceMode(*req.ServiceMode) {
+			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid service mode.")
+			return
+		}
+		serviceMode = *req.ServiceMode
+	}
+	urgent := false
+	if req.UrgentAvailable != nil {
+		urgent = *req.UrgentAvailable
+	}
+	exclusions := ""
+	if req.Exclusions != nil {
+		exclusions = *req.Exclusions
+	}
 	var newID string
 	err := db.QueryRowxContext(r.Context(), `
-		INSERT INTO services (business_id, name, description, indicative_price_min, indicative_price_max, is_active, activated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6 THEN now() ELSE NULL END)
+		INSERT INTO services (
+			business_id, name, description, indicative_price_min, indicative_price_max, is_active, activated_at,
+			pricing_model, price_minor, price_type, service_mode, duration_mins, exclusions, is_urgent_available, service_category_slug
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6 THEN now() ELSE NULL END,
+		        $7, $8, $9, $10, $11, $12, $13, $14)
 		RETURNING id
-	`, bizID, req.Name, req.Description, req.PriceMin, req.PriceMax, req.IsActive).Scan(&newID)
+	`, bizID, req.Name, req.Description, req.PriceMin, req.PriceMax, req.IsActive,
+		pricingModel, req.PriceMinor, priceType, serviceMode, req.DurationMins, exclusions, urgent, req.ServiceCategory).Scan(&newID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to create service: "+err.Error())
 		return
@@ -2776,6 +3015,30 @@ func merchantCreateService(authSvc *auth.Service, db *database.DB, w http.Respon
 	})
 }
 
+func isValidPricingModel(v string) bool {
+	switch v {
+	case "fixed", "visit_charge", "hourly", "unit", "quotation", "appointment":
+		return true
+	}
+	return false
+}
+
+func isValidPriceType(v string) bool {
+	switch v {
+	case "exact", "starting_from", "estimate", "after_inspection":
+		return true
+	}
+	return false
+}
+
+func isValidServiceMode(v string) bool {
+	switch v {
+	case "doorstep", "workshop", "business_location", "urgent":
+		return true
+	}
+	return false
+}
+
 func merchantUpdateService(authSvc *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
 	bizID, ok := merchantWorkspaceBusiness(w, r, db, userID, "manage")
 	if !ok {
@@ -2783,11 +3046,19 @@ func merchantUpdateService(authSvc *auth.Service, db *database.DB, w http.Respon
 	}
 	srvID := r.PathValue("id")
 	var req struct {
-		Name        *string  `json:"name"`
-		Description *string  `json:"description"`
-		PriceMin    *float64 `json:"indicative_price_min"`
-		PriceMax    *float64 `json:"indicative_price_max"`
-		IsActive    *bool    `json:"is_active"`
+		Name            *string  `json:"name"`
+		Description     *string  `json:"description"`
+		PriceMin        *float64 `json:"indicative_price_min"`
+		PriceMax        *float64 `json:"indicative_price_max"`
+		PriceMinor      *int64   `json:"price_minor"`
+		PricingModel    *string  `json:"pricing_model"`
+		PriceType       *string  `json:"price_type"`
+		ServiceMode     *string  `json:"service_mode"`
+		DurationMins    *int     `json:"duration_mins"`
+		Exclusions      *string  `json:"exclusions"`
+		UrgentAvailable *bool    `json:"urgent_available"`
+		ServiceCategory *string  `json:"service_category_slug"`
+		IsActive        *bool    `json:"is_active"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid payload.")
@@ -2814,6 +3085,58 @@ func merchantUpdateService(authSvc *auth.Service, db *database.DB, w http.Respon
 	if req.PriceMax != nil {
 		setParts = append(setParts, fmt.Sprintf("indicative_price_max = $%d", argIdx))
 		args = append(args, *req.PriceMax)
+		argIdx++
+	}
+	if req.PriceMinor != nil {
+		setParts = append(setParts, fmt.Sprintf("price_minor = $%d", argIdx))
+		args = append(args, *req.PriceMinor)
+		argIdx++
+	}
+	if req.PricingModel != nil {
+		if !isValidPricingModel(*req.PricingModel) {
+			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid pricing model.")
+			return
+		}
+		setParts = append(setParts, fmt.Sprintf("pricing_model = $%d", argIdx))
+		args = append(args, *req.PricingModel)
+		argIdx++
+	}
+	if req.PriceType != nil {
+		if !isValidPriceType(*req.PriceType) {
+			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid price type.")
+			return
+		}
+		setParts = append(setParts, fmt.Sprintf("price_type = $%d", argIdx))
+		args = append(args, *req.PriceType)
+		argIdx++
+	}
+	if req.ServiceMode != nil {
+		if !isValidServiceMode(*req.ServiceMode) {
+			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid service mode.")
+			return
+		}
+		setParts = append(setParts, fmt.Sprintf("service_mode = $%d", argIdx))
+		args = append(args, *req.ServiceMode)
+		argIdx++
+	}
+	if req.DurationMins != nil {
+		setParts = append(setParts, fmt.Sprintf("duration_mins = $%d", argIdx))
+		args = append(args, *req.DurationMins)
+		argIdx++
+	}
+	if req.Exclusions != nil {
+		setParts = append(setParts, fmt.Sprintf("exclusions = $%d", argIdx))
+		args = append(args, *req.Exclusions)
+		argIdx++
+	}
+	if req.UrgentAvailable != nil {
+		setParts = append(setParts, fmt.Sprintf("is_urgent_available = $%d", argIdx))
+		args = append(args, *req.UrgentAvailable)
+		argIdx++
+	}
+	if req.ServiceCategory != nil {
+		setParts = append(setParts, fmt.Sprintf("service_category_slug = $%d", argIdx))
+		args = append(args, *req.ServiceCategory)
 		argIdx++
 	}
 	if req.IsActive != nil {
@@ -3358,14 +3681,16 @@ func handleCreateServiceRequest(notifHub *notifications.Hub) authedHandler {
 		}
 
 		var req struct {
-			ServiceID     *string `json:"service_id"`
-			SlotID        *string `json:"slot_id"`
-			Description   string  `json:"description"`
-			RequestedFor  *string `json:"requested_for"`
-			CustomerName  string  `json:"customer_name"`
-			CustomerPhone string  `json:"customer_phone"`
+			ServiceID      *string                `json:"service_id"`
+			SlotID         *string                `json:"slot_id"`
+			Description    string                 `json:"description"`
+			RequestedFor   *string                `json:"requested_for"`
+			CustomerName   string                 `json:"customer_name"`
+			CustomerPhone  string                 `json:"customer_phone"`
+			ProblemMedia   []string               `json:"problem_media_urls"`
+			ServiceAddress map[string]interface{} `json:"service_address"`
 		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid payload.")
 			return
 		}
@@ -3377,9 +3702,31 @@ func handleCreateServiceRequest(notifHub *notifications.Hub) authedHandler {
 			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Description must be 2000 characters or fewer.")
 			return
 		}
-		if req.RequestedFor != nil && req.SlotID == nil {
-			writeError(w, http.StatusBadRequest, "SLOT_REQUIRED", "Scheduled appointments must select a published availability slot.")
+		if len(req.ProblemMedia) > 6 {
+			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "At most 6 problem photos are allowed.")
 			return
+		}
+		for _, u := range req.ProblemMedia {
+			if len(u) > 500 {
+				writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Photo URL is too long.")
+				return
+			}
+		}
+		// Free-form preferred time (no slot): the customer date picker sends
+		// requested_for without a persisted slot. Accept it when it is a
+		// valid future timestamp; slot-backed bookings still reserve capacity.
+		var freeFormRequestedFor *time.Time
+		if req.RequestedFor != nil && strings.TrimSpace(*req.RequestedFor) != "" {
+			parsed, parseErr := time.Parse(time.RFC3339, strings.TrimSpace(*req.RequestedFor))
+			if parseErr != nil {
+				writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "requested_for must be an RFC3339 timestamp.")
+				return
+			}
+			if parsed.Before(time.Now().UTC()) {
+				writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "requested_for must be in the future.")
+				return
+			}
+			freeFormRequestedFor = &parsed
 		}
 		if req.ServiceID != nil {
 			var serviceExists bool
@@ -3393,8 +3740,20 @@ func handleCreateServiceRequest(notifHub *notifications.Hub) authedHandler {
 		// Customer identity comes exclusively from the verified bearer token.
 		// Do not accept a caller-supplied phone number or create accounts from a booking request.
 
+		problemMediaJSON, err := json.Marshal(req.ProblemMedia)
+		if err != nil {
+			problemMediaJSON = []byte("[]")
+		}
+		var serviceAddressJSON interface{}
+		if req.ServiceAddress != nil {
+			if b, err := json.Marshal(req.ServiceAddress); err == nil {
+				serviceAddressJSON = string(b)
+			}
+		}
+
 		// Reserve an optional persisted slot and insert the request atomically.
 		var reqID string
+		var referenceCode string
 		var createdAt time.Time
 		var requestedFor interface{}
 		err = db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
@@ -3422,8 +3781,20 @@ func handleCreateServiceRequest(notifHub *notifications.Hub) authedHandler {
 					return errors.New("selected slot is full or unavailable")
 				}
 				requestedFor = startsAt
+			} else if freeFormRequestedFor != nil {
+				requestedFor = *freeFormRequestedFor
 			}
-			if err := tx.QueryRowx(`INSERT INTO service_requests (customer_user_id,business_id,service_id,slot_id,description,requested_for,status,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,'requested',now(),now()) RETURNING id,created_at`, customerUserID, bizID, req.ServiceID, req.SlotID, req.Description, requestedFor).Scan(&reqID, &createdAt); err != nil {
+			// Readable reference preserving UUID primary key (Phase 8B Task 5).
+			if err := tx.QueryRowx(`
+				INSERT INTO service_requests (
+					customer_user_id, business_id, service_id, slot_id, description, requested_for,
+					status, created_at, updated_at, problem_media_urls, service_address, reference_code
+				) VALUES ($1,$2,$3,$4,$5,$6,'requested',now(),now(),$7::jsonb,$8::jsonb,
+					'AB-SVC-' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,8))
+				)
+				RETURNING id, created_at, reference_code
+			`, customerUserID, bizID, req.ServiceID, req.SlotID, req.Description, requestedFor,
+				string(problemMediaJSON), serviceAddressJSON).Scan(&reqID, &createdAt, &referenceCode); err != nil {
 				return err
 			}
 			_, err := tx.Exec(`INSERT INTO service_request_events(request_id,status,actor_user_id,created_at) VALUES($1,'requested',$2,$3)`, reqID, customerUserID, createdAt)
@@ -3468,15 +3839,17 @@ func handleCreateServiceRequest(notifHub *notifications.Hub) authedHandler {
 
 		writeJSON(w, http.StatusCreated, envelope{
 			"data": map[string]interface{}{
-				"id":            reqID,
-				"business_id":   bizID,
-				"business_name": bizName,
-				"service_id":    req.ServiceID,
-				"service_name":  svcName,
-				"description":   req.Description,
-				"requested_for": requestedFor,
-				"status":        "requested",
-				"created_at":    createdAt.Format(time.RFC3339),
+				"id":                 reqID,
+				"reference_code":     referenceCode,
+				"business_id":        bizID,
+				"business_name":      bizName,
+				"service_id":         req.ServiceID,
+				"service_name":       svcName,
+				"description":        req.Description,
+				"requested_for":      requestedFor,
+				"status":             "requested",
+				"created_at":         createdAt.Format(time.RFC3339),
+				"problem_media_urls": req.ProblemMedia,
 			},
 			"meta": map[string]string{"request_id": "create-service-request"},
 		})
@@ -3491,7 +3864,9 @@ func handleGetServiceRequest(authSvc *auth.Service, db *database.DB, w http.Resp
 	}
 
 	var id, bizID, bizName, desc, status string
+	var referenceCode string
 	var svcID, svcName, requestedFor, slotID, phone, customerName *string
+	var problemMedia, serviceAddress []byte
 	var createdAt, updatedAt time.Time
 
 	var customerUserID string
@@ -3500,14 +3875,18 @@ func handleGetServiceRequest(authSvc *auth.Service, db *database.DB, w http.Resp
 			       sr.service_id, s.name as service_name,
 			       sr.description, sr.requested_for, sr.slot_id, sr.status,
 			       u.display_name, u.phone_e164, sr.customer_user_id,
-			       sr.created_at, sr.updated_at
+			       sr.created_at, sr.updated_at,
+			       COALESCE(sr.reference_code, ''),
+			       COALESCE(sr.problem_media_urls, '[]'::jsonb),
+			       sr.service_address
 			FROM service_requests sr
 			JOIN businesses b ON b.id = sr.business_id
 			JOIN users u ON u.id = sr.customer_user_id
 			LEFT JOIN services s ON s.id = sr.service_id
 			WHERE sr.id = $1
 		`, reqID).Scan(&id, &bizID, &bizName, &svcID, &svcName, &desc, &requestedFor, &slotID,
-		&status, &customerName, &phone, &customerUserID, &createdAt, &updatedAt)
+		&status, &customerName, &phone, &customerUserID, &createdAt, &updatedAt,
+		&referenceCode, &problemMedia, &serviceAddress)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "Service request not found.")
 		return
@@ -3517,27 +3896,68 @@ func handleGetServiceRequest(authSvc *auth.Service, db *database.DB, w http.Resp
 		return
 	}
 
+	var problemMediaParsed interface{}
+	if len(problemMedia) > 0 {
+		_ = json.Unmarshal(problemMedia, &problemMediaParsed)
+	}
+	var serviceAddressParsed interface{}
+	if len(serviceAddress) > 0 {
+		_ = json.Unmarshal(serviceAddress, &serviceAddressParsed)
+	}
+
+	// Who proposed the latest reschedule (customer-initiated proposals do not
+	// wait for the customer's own confirmation).
+	var rescheduleInitiatedBy *string
+	var lastRescheduleActor string
+	if err := db.QueryRowxContext(r.Context(), `
+		SELECT COALESCE(e.actor_user_id::text, '')
+		FROM service_request_events e
+		WHERE e.request_id = $1 AND e.status = 'rescheduled'
+		ORDER BY e.created_at DESC
+		LIMIT 1
+	`, id).Scan(&lastRescheduleActor); err == nil && lastRescheduleActor != "" {
+		if lastRescheduleActor == customerUserID {
+			who := "customer"
+			rescheduleInitiatedBy = &who
+		} else {
+			who := "merchant"
+			rescheduleInitiatedBy = &who
+		}
+	}
+
 	writeJSON(w, http.StatusOK, envelope{
 		"data": map[string]interface{}{
-			"id":             id,
-			"business_id":    bizID,
-			"business_name":  bizName,
-			"service_id":     svcID,
-			"service_name":   svcName,
-			"description":    desc,
-			"requested_for":  requestedFor,
-			"slot_id":        slotID,
-			"status":         status,
-			"customer_name":  customerName,
-			"customer_phone": phone,
-			"created_at":     createdAt.Format(time.RFC3339),
-			"updated_at":     updatedAt.Format(time.RFC3339),
+			"id":                     id,
+			"reference_code":         referenceCode,
+			"business_id":            bizID,
+			"business_name":          bizName,
+			"service_id":             svcID,
+			"service_name":           svcName,
+			"description":            desc,
+			"requested_for":          requestedFor,
+			"slot_id":                slotID,
+			"status":                 status,
+			"customer_name":          customerName,
+			"customer_phone":         phone,
+			"problem_media_urls":     problemMediaParsed,
+			"service_address":        serviceAddressParsed,
+			"reschedule_initiated_by": rescheduleInitiatedBy,
+			"created_at":             createdAt.Format(time.RFC3339),
+			"updated_at":             updatedAt.Format(time.RFC3339),
 		},
 		"meta": map[string]string{"request_id": "get-service-request"},
 	})
 }
 
 func handleCancelServiceRequest(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
+	var cancelBody struct {
+		Reason string `json:"reason"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&cancelBody)
+	reason := strings.TrimSpace(cancelBody.Reason)
+	if len(reason) > 240 {
+		reason = reason[:240]
+	}
 	tx, err := db.BeginTxx(r.Context(), nil)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not cancel request.")
@@ -3559,12 +3979,19 @@ func handleCancelServiceRequest(_ *auth.Service, db *database.DB, w http.Respons
 		writeError(w, http.StatusForbidden, "FORBIDDEN", "You do not have access to this service request.")
 		return
 	}
-	if status != "requested" && status != "accepted" && status != "rescheduled" {
-		writeError(w, http.StatusConflict, "INVALID_STATE", "Only pending, accepted, or rescheduled requests can be cancelled.")
+	// Customer may cancel before on-site work begins (and after merchant reschedule).
+	cancelable := map[string]bool{
+		"requested": true, "accepted": true, "rescheduled": true, "scheduled": true,
+		"professional_travelling": true, "arrived": true,
+		"inspection_completed": true, "quotation_submitted": true,
+		"quotation_approved": true, "quotation_rejected": true,
+	}
+	if !cancelable[status] {
+		writeError(w, http.StatusConflict, "INVALID_STATE", "This request can no longer be cancelled by the customer.")
 		return
 	}
 	status = "cancelled"
-	if _, err = tx.ExecContext(r.Context(), `UPDATE service_requests SET status='cancelled', updated_at=NOW() WHERE id=$1`, r.PathValue("id")); err != nil {
+	if _, err = tx.ExecContext(r.Context(), `UPDATE service_requests SET status='cancelled', cancel_reason=$2, updated_at=NOW() WHERE id=$1`, r.PathValue("id"), reason); err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not cancel request.")
 		return
 	}
@@ -3574,7 +4001,7 @@ func handleCancelServiceRequest(_ *auth.Service, db *database.DB, w http.Respons
 			return
 		}
 	}
-	if _, err = tx.ExecContext(r.Context(), `INSERT INTO service_request_events (request_id, status) VALUES ($1, 'cancelled')`, r.PathValue("id")); err != nil {
+	if _, err = tx.ExecContext(r.Context(), `INSERT INTO service_request_events (request_id, status, actor_user_id) VALUES ($1, 'cancelled', $2)`, r.PathValue("id"), userID); err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not record cancellation.")
 		return
 	}
@@ -3582,20 +4009,22 @@ func handleCancelServiceRequest(_ *auth.Service, db *database.DB, w http.Respons
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not cancel request.")
 		return
 	}
-	writeJSON(w, http.StatusOK, envelope{"data": map[string]interface{}{"id": r.PathValue("id"), "status": status}})
+	writeJSON(w, http.StatusOK, envelope{"data": map[string]interface{}{"id": r.PathValue("id"), "status": status, "cancel_reason": reason}})
 }
 
 func handleListCustomerRequests(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, customerUserID string) {
 	type reqItem struct {
-		ID           string  `json:"id"`
-		BusinessID   string  `json:"business_id"`
-		BusinessName string  `json:"business_name"`
-		ServiceName  *string `json:"service_name"`
-		Description  string  `json:"description"`
-		RequestedFor *string `json:"requested_for"`
-		SlotID       *string `json:"slot_id"`
-		Status       string  `json:"status"`
-		CreatedAt    string  `json:"created_at"`
+		ID                   string  `json:"id"`
+		BusinessID           string  `json:"business_id"`
+		BusinessName         string  `json:"business_name"`
+		ServiceName          *string `json:"service_name"`
+		Description          string  `json:"description"`
+		RequestedFor         *string `json:"requested_for"`
+		SlotID               *string `json:"slot_id"`
+		Status               string  `json:"status"`
+		ReferenceCode        string  `json:"reference_code"`
+		QuotationTotalMinor  int64   `json:"quotation_total_minor"`
+		CreatedAt            string  `json:"created_at"`
 	}
 
 	var requests []reqItem
@@ -3604,7 +4033,17 @@ func handleListCustomerRequests(_ *auth.Service, db *database.DB, w http.Respons
 
 	rows, err = db.QueryxContext(r.Context(), `
 				SELECT sr.id, sr.business_id, b.name as business_name, s.name as service_name,
-				       sr.description, sr.requested_for, sr.slot_id, sr.status, sr.created_at
+				       sr.description, sr.requested_for, sr.slot_id, sr.status, sr.created_at,
+				       COALESCE(sr.reference_code, ''),
+				       COALESCE((
+				         SELECT q.total_minor FROM service_quotations q
+				         WHERE q.request_id = sr.id AND q.status = 'approved'
+				         ORDER BY q.version DESC LIMIT 1
+				       ), (
+				         SELECT q.total_minor FROM service_quotations q
+				         WHERE q.request_id = sr.id AND q.status = 'submitted'
+				         ORDER BY q.version DESC LIMIT 1
+				       ), 0)
 				FROM service_requests sr
 				JOIN businesses b ON b.id = sr.business_id
 				LEFT JOIN services s ON s.id = sr.service_id
@@ -3618,7 +4057,8 @@ func handleListCustomerRequests(_ *auth.Service, db *database.DB, w http.Respons
 			var item reqItem
 			var createdAt time.Time
 			_ = rows.Scan(&item.ID, &item.BusinessID, &item.BusinessName, &item.ServiceName,
-				&item.Description, &item.RequestedFor, &item.SlotID, &item.Status, &createdAt)
+				&item.Description, &item.RequestedFor, &item.SlotID, &item.Status, &createdAt,
+				&item.ReferenceCode, &item.QuotationTotalMinor)
 			item.CreatedAt = createdAt.Format(time.RFC3339)
 			requests = append(requests, item)
 		}

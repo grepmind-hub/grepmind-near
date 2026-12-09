@@ -447,6 +447,14 @@ paths:
       tags: [notifications]
       description: |
         Establishes an HTTP long-lived text/event-stream connection.
+        Phase 8B event families: `service_request.created`,
+        `service_request.status_updated` (customer + merchant, privacy-safe
+        payloads: request_id/business_id/status only), `service_request.rescheduled`,
+        `service_request.reschedule_requested`, `service_request.reschedule_confirmed`,
+        `service_request.disputed`, `service_quotation.created`,
+        `service_quotation.submitted`, `service_quotation.approved`,
+        `service_quotation.rejected`. Milestone customer events also push via
+        FCM; intermediate operational steps are SSE-only (audited matrix).
         Subscribers receive real-time push events for service booking creation,
         status transitions, and merchant/customer alerts. Heartbeat pings are sent every 15s.
         An order_id subscription is restricted to the authenticated customer who owns that order,
@@ -1117,6 +1125,28 @@ paths:
                   meta:
                     $ref: '#/components/schemas/Meta'
 
+  /services/categories:
+    get:
+      summary: Get active local service (trade) category master
+      description: Phase 8B admin-managed children of the top-level services category. Does not alter the 18 top-level taxonomy rows.
+      tags: [discovery]
+      parameters:
+        - {in: query, name: include_inactive, schema: {type: boolean, default: false}}
+      responses:
+        '200':
+          description: List of service categories
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ServiceCategory'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+
   /merchant/businesses/{id}/product-image:
     post:
       tags: [merchant]
@@ -1263,6 +1293,74 @@ paths:
                       next_offset: { type: integer }
         '400':
           description: Missing or invalid search parameters
+
+  /admin/local-services/overview:
+    get:
+      summary: Local Services KPI aggregates for the admin dashboard
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: service aggregates
+  /admin/local-services/requests:
+    get:
+      summary: List service requests across businesses
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: service requests
+  /admin/local-services/quotations:
+    get:
+      summary: List service quotations across businesses
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: service quotations
+  /admin/local-services/reviews:
+    get:
+      summary: List service-request reviews across businesses
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: service request reviews
+  /admin/local-services/professionals:
+    get:
+      summary: List professional profiles with provider type
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: professional profiles
 
   /admin/businesses/{id}/listing-visibility:
     get:
@@ -2438,6 +2536,101 @@ paths:
         '403': {description: Business ownership or membership required}
         '404': {description: Offer not found}
 
+  /merchant/services:
+    get:
+      summary: List services for the authenticated merchant business
+      tags: [merchant]
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Merchant services
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Service'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+        '401': {description: Authentication required}
+        '403': {description: Merchant workspace access required}
+    post:
+      summary: Create a service listing
+      tags: [merchant]
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string}
+                description: {type: string, nullable: true}
+                indicative_price_min: {type: number, format: double, nullable: true}
+                indicative_price_max: {type: number, format: double, nullable: true}
+                price_minor: {type: integer, format: int64, nullable: true}
+                pricing_model: {type: string, enum: [fixed, visit_charge, hourly, unit, quotation, appointment]}
+                price_type: {type: string, enum: [exact, starting_from, estimate, after_inspection]}
+                service_mode: {type: string, enum: [doorstep, workshop, business_location, urgent]}
+                duration_mins: {type: integer, nullable: true}
+                exclusions: {type: string, nullable: true}
+                urgent_available: {type: boolean}
+                service_category_slug: {type: string, nullable: true}
+                is_active: {type: boolean}
+      responses:
+        '201': {description: Service created}
+        '400': {description: Invalid payload}
+        '401': {description: Authentication required}
+        '403': {description: Merchant manage permission required}
+
+  /merchant/services/{id}:
+    patch:
+      summary: Update a merchant service listing
+      tags: [merchant]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+                description: {type: string, nullable: true}
+                indicative_price_min: {type: number, format: double, nullable: true}
+                indicative_price_max: {type: number, format: double, nullable: true}
+                price_minor: {type: integer, format: int64, nullable: true}
+                pricing_model: {type: string}
+                price_type: {type: string}
+                service_mode: {type: string}
+                duration_mins: {type: integer, nullable: true}
+                exclusions: {type: string, nullable: true}
+                urgent_available: {type: boolean}
+                service_category_slug: {type: string, nullable: true}
+                is_active: {type: boolean}
+      responses:
+        '200': {description: Updated}
+        '400': {description: Invalid payload}
+        '403': {description: Merchant manage permission required}
+        '404': {description: Not found}
+    delete:
+      summary: Delete a merchant service listing
+      tags: [merchant]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Deleted}
+        '403': {description: Merchant manage permission required}
+        '404': {description: Not found}
+
   /merchant/requests:
     get:
       summary: List incoming service requests
@@ -2613,7 +2806,7 @@ paths:
               properties:
                 status:
                   type: string
-                  enum: [accepted, declined, in_progress, completed, cancelled]
+                  enum: [accepted, declined, rejected, scheduled, professional_travelling, arrived, inspection_completed, quotation_submitted, quotation_approved, quotation_rejected, in_progress, completed, cancelled, no_show, disputed]
       responses:
         '200': {description: Request state updated; cancelled or declined requests release slot capacity}
         '400': {description: Unsupported status; rescheduling requires a replacement slot}
@@ -2704,6 +2897,85 @@ paths:
               schema:
                 $ref: '#/components/schemas/StandardResponse'
 
+  /merchant/requests/{id}/completion-evidence:
+    post:
+      summary: Record completion evidence photos for a service request
+      description: Replaces the evidence URL array atomically. Allowed only while the request is in_progress or completed. Any active team member or the owner may record evidence.
+      tags: [merchant]
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/RequestIdPath'
+        - in: query
+          name: business_id
+          schema: {type: string, format: uuid}
+          description: Required when the merchant has multiple businesses.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [urls]
+              properties:
+                urls:
+                  type: array
+                  minItems: 1
+                  maxItems: 6
+                  items:
+                    type: string
+                    format: uri
+                    maxLength: 500
+      responses:
+        '200': {description: Evidence URLs stored}
+        '400': {description: Invalid or non-https evidence URLs}
+        '403': {description: Active merchant business membership required}
+        '404': {description: Request not found in this business}
+        '409': {description: Request is not in a state that accepts completion evidence}
+
+  /merchant/requests/{id}/assign:
+    post:
+      summary: Assign a technician to a service request
+      description: Assigns the business owner or an active team member as the responsible technician. Reassignment replaces the previous assignee.
+      tags: [merchant]
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/RequestIdPath'
+        - in: query
+          name: business_id
+          schema: {type: string, format: uuid}
+          description: Required when the merchant has multiple businesses.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [member_id]
+              properties:
+                member_id:
+                  type: string
+                  format: uuid
+      responses:
+        '200': {description: Technician assigned}
+        '400': {description: Assignee is not an owner or active member of this business}
+        '403': {description: Active merchant business membership required}
+        '404': {description: Request not found in this business}
+        '409': {description: Request is closed and cannot be reassigned}
+    delete:
+      summary: Clear the assigned technician on a service request
+      tags: [merchant]
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/RequestIdPath'
+        - in: query
+          name: business_id
+          schema: {type: string, format: uuid}
+          description: Required when the merchant has multiple businesses.
+      responses:
+        '200': {description: Assignment cleared; idempotent}
+        '403': {description: Active merchant business membership required}
+        '404': {description: Request not found in this business}
+
   /merchant/analytics/summary:
     get:
       summary: Merchant listing, enquiry and customer view metrics
@@ -2773,37 +3045,16 @@ paths:
         '404': {description: Public business or product catalog not found}
 
   # ---------------------------------------------------------------
-  # Customer service requests
+  # Customer service requests (live router paths; supersedes legacy /service-requests* aliases)
   # ---------------------------------------------------------------
-  /service-requests:
-    get:
-      summary: List the customer's requests
+  /businesses/{id}/requests:
+    post:
+      summary: Submit a service request to a business
       tags: [customer]
       security:
         - bearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/Status'
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Cursor'
-      responses:
-        '200':
-          description: Customer service requests
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/ServiceRequest'
-                  meta:
-                    $ref: '#/components/schemas/Meta'
-    post:
-      summary: Submit a service request
-      tags: [customer]
-      security:
-        - bearerAuth: []
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
       requestBody:
         required: true
         content:
@@ -2829,7 +3080,32 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
-  /service-requests/{id}:
+  /customer/requests:
+    get:
+      summary: List the customer's service requests
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Status'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Customer service requests
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ServiceRequest'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+
+  /requests/{id}:
     get:
       summary: Get request details
       tags: [customer]
@@ -2862,7 +3138,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
-  /service-requests/{id}/cancel:
+  /requests/{id}/cancel:
     post:
       summary: Cancel an eligible request
       tags: [customer]
@@ -2870,6 +3146,14 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/RequestIdPath'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: {type: string, maxLength: 240}
       responses:
         '200':
           description: Request cancelled
@@ -2877,6 +3161,278 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StandardResponse'
+
+  /requests/{id}/reschedule:
+    post:
+      summary: Propose a new appointment time for a customer-owned request
+      description: Customer-initiated reschedule. Slot-based bookings must supply a different open slot_id; slot-less requests supply a future requested_for. Moves the request to rescheduled until the merchant accepts or declines.
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                slot_id: {type: string, format: uuid}
+                requested_for: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Replacement time recorded; request awaits merchant confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '400':
+          description: Invalid replacement time or slot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Not the customer who owns this request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Request is not in a reschedulable state, or the slot choice conflicts with the current reservation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /requests/{id}/review:
+    post:
+      summary: Submit a one-time 1-5 star review after completion
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rating]
+              properties:
+                rating: {type: integer, minimum: 1, maximum: 5}
+                comment: {type: string, maxLength: 1000}
+      responses:
+        '201':
+          description: Review recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '403':
+          description: Not the customer who owns this request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Request not completed, or already reviewed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /requests/{id}/support:
+    post:
+      summary: File a support report for a service request, optionally disputing completion
+      description: Always creates an admin-visible report. With dispute=true the request must be in_progress or completed and moves to disputed.
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 5, maxLength: 1000}
+                dispute: {type: boolean, default: false}
+      responses:
+        '201':
+          description: Report filed; dispute recorded when requested
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardResponse'
+        '403':
+          description: Not the customer who owns this request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Dispute requested outside in_progress/completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /businesses/{id}/reviews:
+    get:
+      summary: List public reviews for a business (no customer identities)
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BusinessIdPath'
+      responses:
+        '200':
+          description: Reviews newest first, with count and average rating metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ServiceRequestReview'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+        '404':
+          description: Business not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /requests/{id}/quotations:
+    get:
+      summary: List quotation versions for a service request
+      tags: [customer, merchant]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Quotations newest-first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/ServiceQuotation'}
+                  meta: {$ref: '#/components/schemas/Meta'}
+        '403': {description: Not a participant}
+    post:
+      summary: Create a quotation for a service request (merchant)
+      description: Creates a draft or submitted quotation. One live draft/submitted per request. Supersedes an approved version when revising. No payment intents.
+      tags: [merchant]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateServiceQuotationRequest'}
+      responses:
+        '201': {description: Quotation created}
+        '400': {description: Invalid lines or payload}
+        '403': {description: Not an authorized business member}
+        '409': {description: Live draft/submitted already exists or request not quotable}
+
+  /quotations/{id}:
+    patch:
+      summary: Update a draft quotation (merchant)
+      tags: [merchant]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateServiceQuotationRequest'}
+      responses:
+        '200': {description: Updated}
+        '403': {description: Not merchant or not draft}
+        '404': {description: Not found}
+
+  /quotations/{id}/submit:
+    post:
+      summary: Submit a draft quotation (merchant)
+      tags: [merchant]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Submitted}
+        '403': {description: Not merchant}
+        '409': {description: Not a draft}
+
+  /quotations/{id}/approve:
+    post:
+      summary: Approve a submitted quotation (customer)
+      description: Idempotent under lock. Stores immutable approved_snapshot. Does not create payment intents or settlement obligations.
+      tags: [customer]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Approved}
+        '403': {description: Not the request customer}
+        '409': {description: Not awaiting approval}
+
+  /quotations/{id}/reject:
+    post:
+      summary: Reject a submitted quotation (customer)
+      tags: [customer]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: {type: string, maxLength: 500}
+      responses:
+        '200': {description: Rejected}
+        '403': {description: Not the request customer}
+        '409': {description: Not awaiting a decision}
+
+  /merchant/quotations:
+    get:
+      summary: List quotations for the merchant workspace business
+      tags: [merchant]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: query, name: business_id, schema: {type: string, format: uuid}}
+        - {in: query, name: status, schema: {type: string, enum: [draft, submitted, approved, rejected, expired, superseded]}}
+      responses:
+        '200':
+          description: Merchant quotations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/ServiceQuotation'}
+                  meta: {$ref: '#/components/schemas/Meta'}
+        '403': {description: Merchant workspace access required}
 
   # ---------------------------------------------------------------
   # Administration
@@ -4357,22 +4913,6 @@ paths:
         '404': {description: Attempt or provider reference not found}
         '503': {description: Sandbox provider or feature gate is disabled}
 
-  /requests/{id}/cancel:
-    post:
-      summary: Cancel an eligible customer-owned service request and release its slot
-      tags: [customer]
-      security: [{bearerAuth: []}]
-      parameters:
-        - in: path
-          name: id
-          required: true
-          schema: {type: string, format: uuid}
-      responses:
-        '200': {description: Request cancelled}
-        '403': {description: Request is owned by another customer}
-        '404': {description: Request not found}
-        '409': {description: Request state cannot be cancelled; requested, accepted, and rescheduled states are cancellable}
-
   /merchant/orders/{id}/status:
     patch:
       summary: Update order status for an authorized business member
@@ -4548,6 +5088,94 @@ paths:
         '201': {description: Category created and audit logged}
         '400': {description: Invalid category}
         '409': {description: Category slug already exists}
+
+  /admin/services/categories:
+    get:
+      summary: List local service (trade) categories
+      tags: [admin]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: query, name: include_inactive, schema: {type: boolean, default: false}}
+      responses:
+        '200':
+          description: Service categories
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ServiceCategory'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+        '403': {description: Admin access required}
+    post:
+      summary: Create a local service category (child of services)
+      tags: [admin]
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slug, name]
+              properties:
+                slug: {type: string, pattern: '^[a-z][a-z0-9_]{1,60}$'}
+                name: {type: string, maxLength: 100}
+                name_or: {type: string}
+                icon_name: {type: string}
+                description: {type: string}
+                service_modes:
+                  type: array
+                  items:
+                    type: string
+                    enum: [doorstep, workshop, business_location, urgent]
+                pricing_models:
+                  type: array
+                  items:
+                    type: string
+                    enum: [fixed, visit_charge, hourly, unit, quotation, appointment]
+                verification_required: {type: boolean}
+                is_active: {type: boolean}
+                sort_order: {type: integer, minimum: 0}
+      responses:
+        '201': {description: Service category created}
+        '400': {description: Invalid payload}
+        '403': {description: Admin access required}
+        '409': {description: Slug already exists}
+
+  /admin/services/categories/{id}:
+    patch:
+      summary: Update a local service category
+      tags: [admin]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string, maxLength: 100}
+                name_or: {type: string}
+                icon_name: {type: string}
+                description: {type: string}
+                service_modes: {type: array, items: {type: string}}
+                pricing_models: {type: array, items: {type: string}}
+                verification_required: {type: boolean}
+                is_active: {type: boolean}
+                sort_order: {type: integer, minimum: 0}
+      responses:
+        '200': {description: Updated}
+        '400': {description: Invalid payload}
+        '403': {description: Admin access required}
+        '404': {description: Not found}
+
   /admin/catalog/categories/{id}:
     patch:
       summary: Update category name, activation or sort order
@@ -6248,43 +6876,6 @@ paths:
 # Components
 # ---------------------------------------------------------------
 components:
-  schemas:
-    SettlementHistoryRecord:
-      type: object
-      required: [settlement_id, currency, period_start, period_end, adjustments_minor, net_minor, settlement_status, created_at, simulation_only, disclosure]
-      properties:
-        settlement_id: {type: string, format: uuid}
-        currency: {type: string, example: INR}
-        period_start: {type: string, format: date}
-        period_end: {type: string, format: date}
-        gross_minor: {type: integer, format: int64}
-        payable_minor: {type: integer, format: int64}
-        adjustments_minor: {type: integer, format: int64}
-        net_minor: {type: integer, format: int64}
-        settlement_status: {type: string}
-        payout_status: {type: string, nullable: true}
-        latest_attempt_status: {type: string, nullable: true}
-        created_at: {type: string, format: date-time}
-        simulated_at: {type: string, format: date-time, nullable: true}
-        payout_completed_at: {type: string, format: date-time, nullable: true}
-        simulation_only: {type: boolean, enum: [true]}
-        disclosure: {type: string}
-    PlatformCatalogArea:
-      type: object
-      properties:
-        city: {type: string, enum: [Cuttack, Jajpur], description: Legacy district field retained for existing Admin clients}
-        locality: {type: string, maxLength: 100}
-        district_id: {type: string, format: uuid, description: Stable district reference}
-        locality_id: {type: string, format: uuid, description: Stable locality reference; locality must belong to district_id}
-    PlatformCatalogVariantInput:
-      type: object
-      required: [sku, name, unit_label, price_minor]
-      properties:
-        sku: {type: string, maxLength: 80}
-        name: {type: string, maxLength: 120}
-        unit_label: {type: string, maxLength: 40}
-        price_minor: {type: integer, format: int64, minimum: 0}
-        currency: {type: string, enum: [INR], default: INR}
   securitySchemes:
     bearerAuth:
       type: http
@@ -6427,6 +7018,42 @@ components:
       description: Filter by status
 
   schemas:
+    SettlementHistoryRecord:
+      type: object
+      required: [settlement_id, currency, period_start, period_end, adjustments_minor, net_minor, settlement_status, created_at, simulation_only, disclosure]
+      properties:
+        settlement_id: {type: string, format: uuid}
+        currency: {type: string, example: INR}
+        period_start: {type: string, format: date}
+        period_end: {type: string, format: date}
+        gross_minor: {type: integer, format: int64}
+        payable_minor: {type: integer, format: int64}
+        adjustments_minor: {type: integer, format: int64}
+        net_minor: {type: integer, format: int64}
+        settlement_status: {type: string}
+        payout_status: {type: string, nullable: true}
+        latest_attempt_status: {type: string, nullable: true}
+        created_at: {type: string, format: date-time}
+        simulated_at: {type: string, format: date-time, nullable: true}
+        payout_completed_at: {type: string, format: date-time, nullable: true}
+        simulation_only: {type: boolean, enum: [true]}
+        disclosure: {type: string}
+    PlatformCatalogArea:
+      type: object
+      properties:
+        city: {type: string, enum: [Cuttack, Jajpur], description: Legacy district field retained for existing Admin clients}
+        locality: {type: string, maxLength: 100}
+        district_id: {type: string, format: uuid, description: Stable district reference}
+        locality_id: {type: string, format: uuid, description: Stable locality reference; locality must belong to district_id}
+    PlatformCatalogVariantInput:
+      type: object
+      required: [sku, name, unit_label, price_minor]
+      properties:
+        sku: {type: string, maxLength: 80}
+        name: {type: string, maxLength: 120}
+        unit_label: {type: string, maxLength: 40}
+        price_minor: {type: integer, format: int64, minimum: 0}
+        currency: {type: string, enum: [INR], default: INR}
     AvailabilitySlot:
       type: object
       properties:
@@ -7244,10 +7871,145 @@ components:
           type: number
           format: double
           nullable: true
+        price_minor:
+          type: integer
+          format: int64
+          nullable: true
+          description: Optional integer minor-unit price (paise). Dual-read with indicative prices when both set.
+        pricing_model:
+          type: string
+          enum: [fixed, visit_charge, hourly, unit, quotation, appointment]
+        price_type:
+          type: string
+          enum: [exact, starting_from, estimate, after_inspection]
+        service_mode:
+          type: string
+          enum: [doorstep, workshop, business_location, urgent]
+        duration_mins:
+          type: integer
+          nullable: true
+        exclusions:
+          type: string
+        urgent_available:
+          type: boolean
+        service_category_slug:
+          type: string
+          nullable: true
+          description: Optional FK to service_categories.slug (Phase 8B master).
         currency:
           type: string
         is_active:
           type: boolean
+
+    ServiceCategory:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        parent_slug:
+          type: string
+          enum: [services]
+        slug:
+          type: string
+        name:
+          type: string
+        name_or:
+          type: string
+        icon_name:
+          type: string
+        description:
+          type: string
+        service_modes:
+          type: array
+          items:
+            type: string
+            enum: [doorstep, workshop, business_location, urgent]
+        pricing_models:
+          type: array
+          items:
+            type: string
+            enum: [fixed, visit_charge, hourly, unit, quotation, appointment]
+        verification_required:
+          type: boolean
+        is_active:
+          type: boolean
+        sort_order:
+          type: integer
+
+    ServiceQuotation:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        request_id: {type: string, format: uuid}
+        business_id: {type: string, format: uuid}
+        version: {type: integer, minimum: 1}
+        status:
+          type: string
+          enum: [draft, submitted, approved, rejected, expired, superseded]
+        estimated_duration_mins: {type: integer, nullable: true}
+        validity_expires_at: {type: string, format: date-time, nullable: true}
+        tax_disclosure_text: {type: string}
+        total_minor: {type: integer, format: int64}
+        currency: {type: string}
+        payment_disclosure:
+          type: string
+          description: Direct-pay disclosure; no platform payment intent is created on approval.
+        notes: {type: string}
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string, format: uuid}
+              line_type:
+                type: string
+                enum: [visit_charge, labour, material, spare_part, optional_service, other, tax]
+              description: {type: string}
+              quantity: {type: number}
+              unit_amount_minor: {type: integer, format: int64}
+              amount_minor: {type: integer, format: int64}
+              is_optional: {type: boolean}
+              sort_order: {type: integer}
+        created_at: {type: string, format: date-time}
+        submitted_at: {type: string, format: date-time}
+        approved_at: {type: string, format: date-time}
+        approved_by: {type: string, format: uuid}
+        rejected_at: {type: string, format: date-time}
+        rejection_reason: {type: string, nullable: true}
+        approved_snapshot:
+          type: object
+          nullable: true
+          description: Immutable line snapshot frozen at approval.
+
+    CreateServiceQuotationRequest:
+      type: object
+      required: [lines]
+      properties:
+        estimated_duration_mins: {type: integer, minimum: 1, maximum: 10080}
+        tax_disclosure_text: {type: string, maxLength: 1000}
+        validity_hours: {type: integer, minimum: 1, maximum: 720}
+        notes: {type: string, maxLength: 2000}
+        submit:
+          type: boolean
+          default: false
+          description: When true, creates the quotation already in submitted state.
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [line_type, description, quantity, unit_amount_minor]
+            properties:
+              line_type:
+                type: string
+                enum: [visit_charge, labour, material, spare_part, optional_service, other, tax]
+              description: {type: string, maxLength: 500}
+              quantity: {type: number, exclusiveMinimum: 0}
+              unit_amount_minor: {type: integer, format: int64, minimum: 0}
+              is_optional: {type: boolean}
+              sort_order: {type: integer}
 
     Offer:
       type: object
@@ -7431,10 +8193,55 @@ components:
           description: Appointment date in the merchant business time zone; returned by the merchant request listing.
         status:
           type: string
+        reference_code:
+          type: string
+          description: Readable AB-SVC-XXXXXXXX reference; present on detail and history listings.
+        quotation_total_minor:
+          type: integer
+          format: int64
+          description: Approved quotation total in minor units when present, otherwise the latest submitted quotation total, otherwise 0. Returned by the customer history listing.
+        reschedule_initiated_by:
+          type: string
+          enum: [customer, merchant]
+          nullable: true
+          description: Which party proposed the latest reschedule when status is rescheduled.
+        quotation_status:
+          type: string
+          nullable: true
+          description: Status of the latest quotation version when any exists; returned by the merchant request listing.
+        assigned_member_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Team member or owner assigned as responsible technician.
+        assigned_member_name:
+          type: string
+          nullable: true
+          description: Display name of the assigned technician when present.
+        completion_evidence_urls:
+          type: array
+          items:
+            type: string
+            format: uri
+          description: HTTPS completion evidence photos recorded by the merchant.
         created_at:
           type: string
           format: date-time
         updated_at:
+          type: string
+          format: date-time
+
+    ServiceRequestReview:
+      type: object
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          maxLength: 1000
+        created_at:
           type: string
           format: date-time
 

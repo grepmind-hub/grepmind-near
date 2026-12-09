@@ -293,11 +293,12 @@ func (s *Service) advanceJob(ctx context.Context, jobID string) error {
 			AND NOT EXISTS (SELECT 1 FROM delivery_assignments a WHERE a.rider_user_id=p.user_id AND a.state='active')
 			AND NOT EXISTS (SELECT 1 FROM delivery_offers x WHERE x.rider_user_id=p.user_id AND x.state='offered')
 			AND NOT EXISTS (SELECT 1 FROM delivery_offers x WHERE x.dispatch_run_id=$2 AND x.rider_user_id=p.user_id)
+			AND NOT EXISTS (SELECT 1 FROM delivery_offers x WHERE x.job_id=$3 AND x.rider_user_id=p.user_id AND x.state IN ('declined','expired'))
 			AND NOT EXISTS (SELECT 1 FROM rider_document_requirements q WHERE q.is_active AND q.is_required AND q.vehicle_type IN ('any',p.vehicle_type)
 				AND NOT EXISTS (SELECT 1 FROM rider_documents d WHERE d.rider_profile_id=p.id AND d.requirement_id=q.id AND d.review_status='accepted'))
 			ORDER BY (SELECT count(*) FROM delivery_assignments a WHERE a.rider_user_id=p.user_id),
 				(SELECT max(a.assigned_at) FROM delivery_assignments a WHERE a.rider_user_id=p.user_id) ASC NULLS FIRST,p.user_id
-			LIMIT 1 FOR UPDATE OF p,av,u,ur SKIP LOCKED`, localityID, runID).Scan(&candidate.UserID, &candidate.DisplayName, &candidate.VehicleType, &candidate.Locality, &candidate.AssignmentCount, &candidate.LastAssignedAt)
+			LIMIT 1 FOR UPDATE OF p,av,u,ur SKIP LOCKED`, localityID, runID, jobID).Scan(&candidate.UserID, &candidate.DisplayName, &candidate.VehicleType, &candidate.Locality, &candidate.AssignmentCount, &candidate.LastAssignedAt)
 		if errors.Is(err, sql.ErrNoRows) {
 			if _, err := tx.ExecContext(ctx, `UPDATE delivery_dispatch_runs SET state='no_rider_available',completed_at=now() WHERE id=$1 AND state='searching'`, runID); err != nil {
 				return err
@@ -1241,6 +1242,7 @@ const eligibleNoRiderJobsSQL = `SELECT j.id::text
 		WHERE p.status='approved'
 		AND NOT EXISTS (SELECT 1 FROM delivery_assignments a WHERE a.rider_user_id=p.user_id AND a.state='active')
 		AND NOT EXISTS (SELECT 1 FROM delivery_offers x WHERE x.rider_user_id=p.user_id AND x.state='offered')
+		AND NOT EXISTS (SELECT 1 FROM delivery_offers x WHERE x.job_id=j.id AND x.rider_user_id=p.user_id AND x.state IN ('declined','expired'))
 		AND NOT EXISTS (SELECT 1 FROM rider_document_requirements q WHERE q.is_active AND q.is_required AND q.vehicle_type IN ('any',p.vehicle_type)
 			AND NOT EXISTS (SELECT 1 FROM rider_documents d WHERE d.rider_profile_id=p.id AND d.requirement_id=q.id AND d.review_status='accepted'))
 	)

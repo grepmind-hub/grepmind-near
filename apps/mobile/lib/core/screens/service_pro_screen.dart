@@ -25,11 +25,34 @@ class _ServiceProScreenState extends ConsumerState<ServiceProScreen> {
   bool _loadingServices = true;
   String? _selectedServiceId;
   BusinessDetail? _detail;
+  List<Map<String, dynamic>> _reviews = const [];
+  bool _reviewsLoaded = false;
 
   @override
   void initState() {
     super.initState();
     _fetchServices();
+    _fetchReviews();
+  }
+
+  Future<void> _fetchReviews() async {
+    try {
+      final res = await apiClient.get(
+        '/businesses/${widget.business.id}/reviews',
+      );
+      final raw = (res.data as Map<String, dynamic>)['data'];
+      if (!mounted) return;
+      setState(() {
+        if (raw is List) {
+          _reviews = raw.cast<Map<String, dynamic>>();
+        }
+        _reviewsLoaded = true;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _reviewsLoaded = true);
+      }
+    }
   }
 
   Future<void> _fetchServices() async {
@@ -610,11 +633,9 @@ class _ServiceProScreenState extends ConsumerState<ServiceProScreen> {
                     // Customer Reviews Card
                     _buildSectionCard(
                       title: 'Customer Reviews',
-                      actionText: '${biz.reviewCount ?? 0} reviews',
-                      child: const Text(
-                        'No customer reviews have been published.',
-                        style: TextStyle(color: AppTheme.secondaryText),
-                      ),
+                      actionText:
+                          '${_reviewsLoaded ? _reviews.length : (biz.reviewCount ?? 0)} reviews',
+                      child: _buildReviewsList(),
                     ),
                   ]),
                 ),
@@ -837,6 +858,76 @@ class _ServiceProScreenState extends ConsumerState<ServiceProScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildReviewsList() {
+    if (!_reviewsLoaded) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Center(
+          child: SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+    if (_reviews.isEmpty) {
+      return const Text(
+        'No customer reviews have been published.',
+        style: TextStyle(color: AppTheme.secondaryText),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final review in _reviews)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    for (var star = 1; star <= 5; star++)
+                      Icon(
+                        star <= (review['rating'] as num? ?? 0).toInt()
+                            ? Icons.star_rounded
+                            : Icons.star_outline_rounded,
+                        size: 15,
+                        color: AppTheme.emerald,
+                      ),
+                    const SizedBox(width: 8),
+                    Text(
+                      (DateTime.tryParse(
+                            review['created_at'] as String? ?? '',
+                          )?.toLocal()
+                              .toString()
+                              .substring(0, 10)) ??
+                          '',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.secondaryText,
+                      ),
+                    ),
+                  ],
+                ),
+                if ((review['comment'] as String? ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    review['comment'] as String,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppTheme.mainText,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
     );
   }
 

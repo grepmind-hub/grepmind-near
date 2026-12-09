@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowUpRight, CalendarClock, Package, RefreshCw, Wrench } from 'lucide-react';
+import { ArrowUpRight, CalendarClock, Package, RefreshCw, Wrench, FileText, Clock3 } from 'lucide-react';
 import type { Business, OperatingHoursDay, ServiceRequest } from '../lib/types';
 
 export function OverviewCards({ business, requests, productCount, serviceCount, hours, updatedAt, onNavigateTab }: {
@@ -15,12 +15,16 @@ export function OverviewCards({ business, requests, productCount, serviceCount, 
   const today = new Date().toDateString();
   const todayRequests = requests.filter(r => new Date(r.createdAt).toDateString() === today).length;
   const pending = requests.filter(r => r.status === 'requested').length;
+  const needsQuote = requests.filter(r => r.status === 'inspection_completed' || r.status === 'quotation_rejected').length;
+  const awaitingApproval = requests.filter(r => r.status === 'quotation_submitted').length;
   const completed = requests.filter(r => r.status === 'completed').length;
   const stats = [
     { label: 'Requests today', value: todayRequests, helper: 'Received today', icon: CalendarClock, tone: 'from-blue-600 to-indigo-600' },
     { label: 'Needs attention', value: pending, helper: pending ? 'Awaiting your response' : 'No pending requests', icon: RefreshCw, tone: 'from-amber-500 to-orange-500' },
-    { label: 'Products', value: productCount, helper: 'Catalog records', icon: Package, tone: 'from-teal-600 to-emerald-500' },
-    { label: 'Services', value: serviceCount, helper: `${completed} requests completed`, icon: Wrench, tone: 'from-violet-600 to-fuchsia-500' },
+    { label: 'Needs quote', value: needsQuote, helper: needsQuote ? 'Inspection done or rejected — create/revise a quotation' : 'No quotations needed', icon: FileText, tone: 'from-teal-600 to-emerald-500' },
+    { label: 'Awaiting approval', value: awaitingApproval, helper: awaitingApproval ? 'Quotations waiting on customers' : 'Nothing awaiting approval', icon: Clock3, tone: 'from-violet-600 to-fuchsia-500' },
+    { label: 'Products', value: productCount, helper: 'Catalog records', icon: Package, tone: 'from-blue-600 to-cyan-500' },
+    { label: 'Services', value: serviceCount, helper: `${completed} requests completed`, icon: Wrench, tone: 'from-orange-500 to-amber-500' },
   ];
   const recent = requests.slice(0, 5);
   const todayHours = hours[new Date().getDay() === 0 ? 6 : new Date().getDay() - 1];

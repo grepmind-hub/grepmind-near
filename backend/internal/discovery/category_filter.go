@@ -61,7 +61,7 @@ func businessCategorySlugs(slug string) []string {
 	case "cab_auto", "transport":
 		return []string{"cab_auto", "cab", "auto", "transport", "passenger_transport"}
 	case "services", "service":
-		return []string{"services", "service", "electrician", "plumber", "carpenter", "home_painting_decor", "painting", "ac_mechanic", "cleaning", "pest_control"}
+		return []string{"services", "service", "electrician", "plumber", "carpenter", "home_painting_decor", "painting", "ac_mechanic", "ac_repair", "refrigerator_repair", "washing_machine_repair", "tv_electronics_repair", "ro_water_purifier", "computer_laptop_repair", "mobile_repair", "cleaning", "home_cleaning", "pest_control", "mason_construction", "welder_fabrication", "tailoring", "laundry", "cctv_installation", "inverter_battery", "solar_installation", "vehicle_repair", "gardening", "packers_movers", "grocery", "shops"}
 	case "shops", "retail":
 		return []string{"shops", "retail", "general", "tailor", "tailoring", "stationery", "gifting"}
 	case "hotels_stays", "hotel":

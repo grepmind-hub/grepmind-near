@@ -153,14 +153,23 @@ type CityCatalogItem struct {
 }
 
 type ServiceOffering struct {
-	ID          string   `json:"id"`
-	BusinessID  string   `json:"business_id"`
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	PriceMin    *float64 `json:"indicative_price_min,omitempty"`
-	PriceMax    *float64 `json:"indicative_price_max,omitempty"`
-	Currency    string   `json:"currency"`
-	IsActive    bool     `json:"is_active"`
+	ID              string   `json:"id"`
+	BusinessID      string   `json:"business_id"`
+	Name            string   `json:"name"`
+	Description     string   `json:"description,omitempty"`
+	PriceMin        *float64 `json:"indicative_price_min,omitempty"`
+	PriceMax        *float64 `json:"indicative_price_max,omitempty"`
+	PriceMinor      *int64   `json:"price_minor,omitempty"`
+	PricingModel    string   `json:"pricing_model,omitempty"`
+	PriceType       string   `json:"price_type,omitempty"`
+	ServiceMode     string   `json:"service_mode,omitempty"`
+	DurationMins    *int     `json:"duration_mins,omitempty"`
+	Exclusions      string   `json:"exclusions,omitempty"`
+	UrgentAvailable bool     `json:"urgent_available,omitempty"`
+	CategorySlug    string   `json:"service_category_slug,omitempty"`
+	ImageURL        string   `json:"image_url,omitempty"`
+	Currency        string   `json:"currency"`
+	IsActive        bool     `json:"is_active"`
 }
 
 type BusinessDetail struct {
@@ -675,7 +684,10 @@ func (s *Service) ListServices(w http.ResponseWriter, r *http.Request) {
 		syntheticSQL = " AND b.is_synthetic = false"
 	}
 	query := `
-		SELECT s.id, s.business_id, s.name, s.description, s.indicative_price_min, s.indicative_price_max, s.currency, s.is_active
+		SELECT s.id, s.business_id, s.name, s.description, s.indicative_price_min, s.indicative_price_max,
+		       s.currency, s.is_active,
+		       s.pricing_model, s.price_minor, s.price_type, s.service_mode,
+		       s.duration_mins, s.exclusions, s.is_urgent_available, s.service_category_slug, COALESCE(s.image_url, '')
 		FROM services s
 		JOIN businesses b ON b.id = s.business_id
 		WHERE s.business_id = $1 AND s.is_active = true AND b.status = 'approved'` + syntheticSQL + `
@@ -693,7 +705,17 @@ func (s *Service) ListServices(w http.ResponseWriter, r *http.Request) {
 		var srv ServiceOffering
 		var desc sql.NullString
 		var pmin, pmax sql.NullFloat64
-		if err := rows.Scan(&srv.ID, &srv.BusinessID, &srv.Name, &desc, &pmin, &pmax, &srv.Currency, &srv.IsActive); err != nil {
+		var priceMinor sql.NullInt64
+		var pricingModel, priceType, serviceMode, exclusions sql.NullString
+		var durationMins sql.NullInt64
+		var urgent bool
+		var categorySlug sql.NullString
+		if err := rows.Scan(
+			&srv.ID, &srv.BusinessID, &srv.Name, &desc, &pmin, &pmax,
+			&srv.Currency, &srv.IsActive,
+			&pricingModel, &priceMinor, &priceType, &serviceMode,
+			&durationMins, &exclusions, &urgent, &categorySlug, &srv.ImageURL,
+		); err != nil {
 			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to read services.")
 			return
 		}
@@ -705,6 +727,29 @@ func (s *Service) ListServices(w http.ResponseWriter, r *http.Request) {
 		}
 		if pmax.Valid {
 			srv.PriceMax = &pmax.Float64
+		}
+		if pricingModel.Valid {
+			srv.PricingModel = pricingModel.String
+		}
+		if priceMinor.Valid {
+			srv.PriceMinor = &priceMinor.Int64
+		}
+		if priceType.Valid {
+			srv.PriceType = priceType.String
+		}
+		if serviceMode.Valid {
+			srv.ServiceMode = serviceMode.String
+		}
+		if durationMins.Valid {
+			d := int(durationMins.Int64)
+			srv.DurationMins = &d
+		}
+		if exclusions.Valid {
+			srv.Exclusions = exclusions.String
+		}
+		srv.UrgentAvailable = urgent
+		if categorySlug.Valid {
+			srv.CategorySlug = categorySlug.String
 		}
 		services = append(services, srv)
 	}
@@ -910,7 +955,7 @@ func (s *Service) ListNewCatalogItems(w http.ResponseWriter, r *http.Request) {
 			       b.name AS business_name, b.city AS business_city, COALESCE(b.locality, '') AS business_locality,
 			       COALESCE(c.name, b.category_slug) AS category_name, s.name,
 			       COALESCE(s.description, '') AS description, s.indicative_price_min AS price,
-			       s.indicative_price_max AS price_max, s.currency, COALESCE(b.cover_photo_url, '') AS image_url, s.activated_at AS published_at
+			       s.indicative_price_max AS price_max, s.currency, COALESCE(s.image_url, b.cover_photo_url, '') AS image_url, s.activated_at AS published_at
 			FROM services s
 			JOIN businesses b ON b.id = s.business_id
 			LEFT JOIN categories c ON c.slug = b.category_slug

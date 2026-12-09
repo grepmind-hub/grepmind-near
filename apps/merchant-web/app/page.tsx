@@ -102,6 +102,12 @@ export default function MerchantWorkspacePage() {
       serviceName: typeof r.service_name === 'string' ? r.service_name : 'Service request',
       description: r.description || '', requestedFor: r.requested_for || '', address: '', slotId: r.slot_id || undefined,
       status: r.status, createdAt: r.created_at,
+      referenceCode: r.reference_code || undefined,
+      quotationTotalMinor: Number(r.quotation_total_minor || 0),
+      quotationStatus: r.quotation_status || undefined,
+      assignedMemberId: r.assigned_member_id || undefined,
+      assignedMemberName: r.assigned_member_name || undefined,
+      completionEvidenceUrls: Array.isArray(r.completion_evidence_urls) ? r.completion_evidence_urls : [],
     }));
     const mappedProducts: ProductItem[] = (snapshot.products || []).map((p: any) => ({
       id: p.id, businessId: p.business_id, name: p.name, description: p.description || '', price: Number(p.price || 0),
@@ -288,7 +294,7 @@ export default function MerchantWorkspacePage() {
           {isLoadingData && <div className="flex items-center gap-2 rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800"><Loader2 size={16} className="animate-spin"/>Syncing live merchant data…</div>}
           {activeTab === 'overview' && <OverviewCards business={currentBusiness} requests={currentRequests} productCount={currentProducts.length} serviceCount={currentServices.length} hours={hours} updatedAt={lastUpdated} onNavigateTab={setActiveTab}/>}
           {activeTab === 'healthcare' && <HealthcareMerchantView key={currentBusiness.id} businessId={currentBusiness.id} businessName={currentBusiness.name} editable={session.role === 'owner' || session.role === 'manager'} />}
-          {activeTab === 'requests' && <RequestsManager key={currentBusiness.id} requests={currentRequests} onRescheduled={async () => { await refreshSnapshot(); showToast('Replacement time sent to the customer.'); }} onUpdateStatus={(id, status) => void runAction(() => updateServiceRequestStatus(currentBusiness.id, id, status), `Request updated to ${status.replace('_', ' ')}.`)}/>}
+          {activeTab === 'requests' && <RequestsManager key={currentBusiness.id} requests={currentRequests} team={currentTeam} onRescheduled={async () => { await refreshSnapshot(); showToast('Replacement time sent to the customer.'); }} onChanged={async () => { await refreshSnapshot(); }} onUpdateStatus={(id, status) => void runAction(() => updateServiceRequestStatus(currentBusiness.id, id, status), `Request updated to ${status.replaceAll('_', ' ')}.`)}/>}
           {activeTab === 'platformOrders' && <PlatformOrdersManager businessId={currentBusiness.id} orders={platformOrders} isLoading={platformOrdersLoading} error={platformOrdersError} busyOrderId={busyPlatformOrderId} onRefresh={() => { void refreshPlatformOrders(); }} onAction={(order, action, reason) => void runPlatformOrderAction(order, action, reason)}/>}
           {activeTab === 'profile' && <StoreProfile key={currentBusiness.id} business={currentBusiness} editable={session.role === 'owner'} onSaved={async () => { await refreshSnapshot(); }} />}
           {activeTab === 'doctorSelfService' && <DoctorWorkspaceView />}

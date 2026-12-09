@@ -67,7 +67,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set a unique JWT signing secret}
       SMS_PROVIDER: stub
       QA_OTP_DELIVERY_ENABLED: "false"
-      RIDER_DISPATCH_ENABLED: "false"
+      RIDER_DISPATCH_ENABLED: "true"
       RIDER_EARNINGS_ALLOW_SYNTHETIC: "false"
       RIDER_EARNINGS_POSTING_ENABLED: "false"
       SANDBOX_COD_ENABLED: "false"

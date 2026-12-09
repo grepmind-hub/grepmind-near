@@ -30,9 +30,49 @@ export interface ServiceRequest {
   description: string;
   requestedFor: string;
   address: string;
-  status: 'requested' | 'accepted' | 'in_progress' | 'rescheduled' | 'declined' | 'completed' | 'cancelled';
+  status: 'requested' | 'accepted' | 'scheduled' | 'professional_travelling' | 'arrived' | 'inspection_completed' | 'quotation_submitted' | 'quotation_approved' | 'quotation_rejected' | 'in_progress' | 'rescheduled' | 'declined' | 'rejected' | 'completed' | 'cancelled' | 'no_show' | 'disputed' | string;
   priceEstimate?: number;
+  referenceCode?: string;
+  quotationTotalMinor?: number;
+  quotationStatus?: string;
+  assignedMemberId?: string;
+  assignedMemberName?: string;
+  completionEvidenceUrls?: string[];
   createdAt: string;
+}
+
+export interface QuotationLineInput {
+  line_type: string;
+  description: string;
+  quantity: number;
+  unit_amount_minor: number;
+  is_optional?: boolean;
+  sort_order?: number;
+}
+
+export interface QuotationPayload {
+  id: string;
+  request_id: string;
+  business_id: string;
+  version: number;
+  status: string;
+  total_minor: number;
+  currency: string;
+  payment_disclosure: string;
+  estimated_duration_mins?: number | null;
+  tax_disclosure_text?: string;
+  notes?: string;
+  lines: Array<{
+    id?: string;
+    line_type: string;
+    description: string;
+    quantity: number;
+    unit_amount_minor: number;
+    amount_minor?: number;
+    is_optional?: boolean;
+    sort_order?: number;
+  }>;
+  created_at?: string;
 }
 
 export interface CatalogPack {

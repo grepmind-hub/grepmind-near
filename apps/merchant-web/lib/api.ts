@@ -345,6 +345,63 @@ export async function revokeMerchantTeamMember(businessId: string, userId: strin
   await merchantApi(`/merchant/businesses/${encodeURIComponent(businessId)}/members/${encodeURIComponent(userId)}`, { method: 'DELETE' });
 }
 
+export interface QuotationWriteInput {
+  lines: import('./types').QuotationLineInput[];
+  estimated_duration_mins?: number | null;
+  tax_disclosure_text?: string;
+  validity_hours?: number | null;
+  notes?: string;
+  submit: boolean;
+}
+
+function businessQuery(businessId: string) {
+  return `?business_id=${encodeURIComponent(businessId)}`;
+}
+
+export async function fetchRequestQuotations(requestId: string) {
+  return merchantApi<import('./types').QuotationPayload[]>(`/requests/${encodeURIComponent(requestId)}/quotations`);
+}
+
+export async function createServiceQuotation(requestId: string, input: QuotationWriteInput) {
+  return merchantApi<import('./types').QuotationPayload>(`/requests/${encodeURIComponent(requestId)}/quotations`, {
+    method: 'POST', body: JSON.stringify(input),
+  });
+}
+
+export async function updateServiceQuotation(quotationId: string, input: QuotationWriteInput) {
+  return merchantApi<import('./types').QuotationPayload>(`/quotations/${encodeURIComponent(quotationId)}`, {
+    method: 'PATCH', body: JSON.stringify(input),
+  });
+}
+
+export async function submitServiceQuotation(quotationId: string) {
+  return merchantApi<import('./types').QuotationPayload>(`/quotations/${encodeURIComponent(quotationId)}/submit`, {
+    method: 'POST', body: JSON.stringify({}),
+  });
+}
+
+export async function postCompletionEvidence(requestId: string, businessId: string, urls: string[]) {
+  await merchantApi(`/merchant/requests/${encodeURIComponent(requestId)}/completion-evidence${businessQuery(businessId)}`, {
+    method: 'POST', body: JSON.stringify({ urls }),
+  });
+}
+
+export async function assignServiceTechnician(requestId: string, businessId: string, memberId: string) {
+  await merchantApi(`/merchant/requests/${encodeURIComponent(requestId)}/assign${businessQuery(businessId)}`, {
+    method: 'POST', body: JSON.stringify({ member_id: memberId }),
+  });
+}
+
+export async function unassignServiceTechnician(requestId: string, businessId: string) {
+  await merchantApi(`/merchant/requests/${encodeURIComponent(requestId)}/assign${businessQuery(businessId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchMerchantMembers(businessId: string) {
+  return merchantApi<{ members?: any[] }>(`/merchant/businesses/${encodeURIComponent(businessId)}/members`);
+}
+
 export async function createMerchantBusiness(input: Record<string, unknown>) {
   return merchantApi<any>('/merchant/businesses', { method: 'POST', body: JSON.stringify(input) });
 }

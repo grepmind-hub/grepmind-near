@@ -980,6 +980,15 @@ class Service extends Equatable {
   final String? description;
   final double? indicativePriceMin;
   final double? indicativePriceMax;
+  final int? priceMinor;
+  final String? pricingModel;
+  final String? priceType;
+  final String? serviceMode;
+  final int? durationMins;
+  final String? exclusions;
+  final bool urgentAvailable;
+  final String? serviceCategorySlug;
+  final String? imageUrl;
   final String currency;
   final bool isActive;
 
@@ -990,6 +999,15 @@ class Service extends Equatable {
     this.description,
     this.indicativePriceMin,
     this.indicativePriceMax,
+    this.priceMinor,
+    this.pricingModel,
+    this.priceType,
+    this.serviceMode,
+    this.durationMins,
+    this.exclusions,
+    this.urgentAvailable = false,
+    this.serviceCategorySlug,
+    this.imageUrl,
     this.currency = 'INR',
     this.isActive = true,
   });
@@ -1002,12 +1020,27 @@ class Service extends Equatable {
       description: json['description'] as String?,
       indicativePriceMin: (json['indicative_price_min'] as num?)?.toDouble(),
       indicativePriceMax: (json['indicative_price_max'] as num?)?.toDouble(),
+      priceMinor: (json['price_minor'] as num?)?.toInt(),
+      pricingModel: json['pricing_model'] as String?,
+      priceType: json['price_type'] as String?,
+      serviceMode: json['service_mode'] as String?,
+      durationMins: (json['duration_mins'] as num?)?.toInt(),
+      exclusions: json['exclusions'] as String?,
+      urgentAvailable: json['urgent_available'] as bool? ?? false,
+      serviceCategorySlug: json['service_category_slug'] as String?,
+      imageUrl: json['image_url'] as String?,
       currency: json['currency'] as String? ?? 'INR',
       isActive: json['is_active'] as bool? ?? true,
     );
   }
 
   String get priceText {
+    if (priceMinor != null) {
+      final rupees = priceMinor! ~/ 100;
+      final paise = priceMinor! % 100;
+      if (paise == 0) return '₹$rupees';
+      return '₹$rupees.${paise.toString().padLeft(2, '0')}';
+    }
     if (indicativePriceMin == null && indicativePriceMax == null) {
       return 'Price on request';
     }
@@ -1019,6 +1052,21 @@ class Service extends Equatable {
     return '₹${min.round()} - ₹${max.round()}';
   }
 
+  /// Human-readable pricing label for catalog chips (fixed / visit / quotation…).
+  String get pricingModelLabel {
+    return switch (pricingModel) {
+      'visit_charge' => 'Visit charge',
+      'hourly' => 'Hourly',
+      'unit' => 'Per unit',
+      'quotation' => 'Custom quotation',
+      'appointment' => 'Appointment',
+      'fixed' => 'Fixed price',
+      _ => 'Price on request',
+    };
+  }
+
+  bool get isQuotationBased => pricingModel == 'quotation';
+
   @override
   List<Object?> get props => [
     id,
@@ -1027,6 +1075,15 @@ class Service extends Equatable {
     description,
     indicativePriceMin,
     indicativePriceMax,
+    priceMinor,
+    pricingModel,
+    priceType,
+    serviceMode,
+    durationMins,
+    exclusions,
+    urgentAvailable,
+    serviceCategorySlug,
+    imageUrl,
     currency,
     isActive,
   ];
@@ -1185,6 +1242,8 @@ class ServiceRequest extends Equatable {
   final String status;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final String? referenceCode;
+  final int quotationTotalMinor;
 
   const ServiceRequest({
     required this.id,
@@ -1197,6 +1256,8 @@ class ServiceRequest extends Equatable {
     required this.status,
     required this.createdAt,
     required this.updatedAt,
+    this.referenceCode,
+    this.quotationTotalMinor = 0,
   });
 
   factory ServiceRequest.fromJson(Map<String, dynamic> json) {
@@ -1215,6 +1276,9 @@ class ServiceRequest extends Equatable {
           DateTime.tryParse(json['created_at'] as String) ?? DateTime.now(),
       updatedAt:
           DateTime.tryParse(json['updated_at'] as String) ?? DateTime.now(),
+      referenceCode: json['reference_code'] as String?,
+      quotationTotalMinor:
+          (json['quotation_total_minor'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -1230,6 +1294,8 @@ class ServiceRequest extends Equatable {
     status,
     createdAt,
     updatedAt,
+    referenceCode,
+    quotationTotalMinor,
   ];
 }
 

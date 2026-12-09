@@ -551,3 +551,150 @@ export async function addServiceLocation(input: ServiceLocationInput): Promise<{
 export async function updateServiceLocation(id: string, input: Partial<ServiceLocationInput>): Promise<void> {
   await api.patch(`/admin/service-locations/${id}`, input);
 }
+
+export interface LocalServicesOverview {
+  total_requests: number;
+  active_requests: number;
+  completed_requests: number;
+  disputed_requests: number;
+  no_show_requests: number;
+  total_quotations: number;
+  quotations_awaiting: number;
+  professionals: number;
+  reviews_count: number;
+  reviews_average: number | null;
+  requests_by_category: { category: string; count: number }[];
+}
+
+export interface AdminServiceRequest {
+  id: string;
+  reference_code: string;
+  business_name: string;
+  city: string;
+  customer_name: string;
+  customer_phone: string;
+  description: string;
+  status: string;
+  service_category_slug: string;
+  requested_for: string | null;
+  assigned_member_id: string | null;
+  assigned_member_name: string | null;
+  completion_evidence_urls: string[];
+  cancel_reason: string;
+  dispute_reason: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminServiceQuotation {
+  id: string;
+  request_id: string;
+  reference_code: string;
+  business_name: string;
+  version: number;
+  status: string;
+  total_minor: number;
+  currency: string;
+  created_at?: string;
+  submitted_at?: string;
+  approved_at?: string;
+  rejected_at?: string;
+}
+
+export interface AdminServiceReview {
+  id: string;
+  request_id: string;
+  reference_code: string;
+  business_name: string;
+  rating: number;
+  comment: string;
+  created_at?: string;
+}
+
+export interface AdminServiceProfessional {
+  id: string;
+  business_name: string;
+  city: string;
+  category_slug: string;
+  status: string;
+  verification_status: string;
+  provider_type: string;
+  accepts_requests: boolean;
+  service_radius_m: number;
+  experience_years: number | null;
+  created_at?: string;
+}
+
+export interface ServiceCategory {
+  id: string;
+  parent_slug: string;
+  slug: string;
+  name: string;
+  name_or?: string;
+  icon_name?: string;
+  description?: string;
+  service_modes?: string[];
+  pricing_models?: string[];
+  verification_required: boolean;
+  is_active: boolean;
+  sort_order: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ServiceCategoryInput {
+  slug: string;
+  name: string;
+  name_or?: string;
+  icon_name?: string;
+  description?: string;
+  service_modes?: string[];
+  pricing_models?: string[];
+  verification_required?: boolean;
+  is_active?: boolean;
+  sort_order?: number;
+}
+
+export async function getLocalServicesOverview(signal?: AbortSignal): Promise<LocalServicesOverview> {
+  const res = await api.get<{ data: LocalServicesOverview }>('/admin/local-services/overview', { signal });
+  return res.data.data;
+}
+
+export async function getLocalServicesRequests(status?: string, signal?: AbortSignal): Promise<AdminServiceRequest[]> {
+  const params: Record<string, string> = {};
+  if (status && status !== 'all') params.status = status;
+  const res = await api.get<{ data: AdminServiceRequest[] }>('/admin/local-services/requests', { params, signal });
+  return res.data.data ?? [];
+}
+
+export async function getLocalServicesQuotations(status?: string, signal?: AbortSignal): Promise<AdminServiceQuotation[]> {
+  const params: Record<string, string> = {};
+  if (status && status !== 'all') params.status = status;
+  const res = await api.get<{ data: AdminServiceQuotation[] }>('/admin/local-services/quotations', { params, signal });
+  return res.data.data ?? [];
+}
+
+export async function getLocalServicesReviews(signal?: AbortSignal): Promise<AdminServiceReview[]> {
+  const res = await api.get<{ data: AdminServiceReview[] }>('/admin/local-services/reviews', { signal });
+  return res.data.data ?? [];
+}
+
+export async function getLocalServicesProfessionals(signal?: AbortSignal): Promise<AdminServiceProfessional[]> {
+  const res = await api.get<{ data: AdminServiceProfessional[] }>('/admin/local-services/professionals', { signal });
+  return res.data.data ?? [];
+}
+
+export async function getServiceCategories(includeInactive = false, signal?: AbortSignal): Promise<ServiceCategory[]> {
+  const params = includeInactive ? { include_inactive: 'true' } : {};
+  const res = await api.get<{ data: ServiceCategory[] }>('/admin/services/categories', { params, signal });
+  return res.data.data ?? [];
+}
+
+export async function createServiceCategory(input: ServiceCategoryInput): Promise<{ id: string; slug: string }> {
+  const res = await api.post<{ data: { id: string; slug: string } }>('/admin/services/categories', input);
+  return res.data.data;
+}
+
+export async function updateServiceCategory(id: string, input: Partial<ServiceCategoryInput>): Promise<void> {
+  await api.patch(`/admin/services/categories/${encodeURIComponent(id)}`, input);
+}

@@ -18,6 +18,7 @@ import 'package:grepmind_mobile/core/screens/grocery_shopping_screen.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
 import 'package:grepmind_mobile/core/widgets/abashyaka_logo_mark.dart';
 import 'package:grepmind_mobile/core/widgets/category_outline_icon.dart';
+import 'package:grepmind_mobile/core/widgets/skeleton_loader.dart';
 import 'package:grepmind_mobile/core/widgets/discovery_controls.dart';
 import 'package:grepmind_mobile/core/widgets/home_campaign_carousel.dart';
 import 'package:grepmind_mobile/core/widgets/fluid_wave_background.dart';
@@ -159,12 +160,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                       SliverToBoxAdapter(
                         child: feed.when(
-                          loading: () => const SizedBox(
-                            height: 154,
-                            child: Center(
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          ),
+                          loading: () => const _OfferRailSkeleton(),
                           error: (_, _) => _InlineState(
                             icon: Icons.wifi_off_rounded,
                             title: 'Offers could not be loaded',
@@ -346,12 +342,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     List<Business> items, {
     required _RailStyle style,
   }) => feed.when(
-    loading: () => const SliverToBoxAdapter(
-      child: SizedBox(
-        height: 138,
-        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-      ),
-    ),
+    loading: () => const SliverToBoxAdapter(child: _BusinessRailSkeleton()),
     error: (_, _) => const SliverToBoxAdapter(
       child: _InlineState(
         icon: Icons.wifi_off_rounded,
@@ -369,22 +360,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             )
           : SizedBox(
-              height: style == _RailStyle.service ? 132 : 112,
+              height: 118,
               child: ListView.separated(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
                 scrollDirection: Axis.horizontal,
                 itemCount: items.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 10),
-                itemBuilder: (context, index) => SizedBox(
-                  width: style == _RailStyle.service ? 300 : 320,
-                  child: _BusinessTile(
-                    business: items[index],
-                    serviceStyle: style == _RailStyle.service,
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) =>
-                            BusinessDetailScreen(businessId: items[index].id),
+                separatorBuilder: (_, _) => const SizedBox(width: 12),
+                itemBuilder: (context, index) => _StaggeredEntrance(
+                  index: index,
+                  child: _PressScale(
+                    child: SizedBox(
+                      width: 340,
+                      child: _BusinessTile(
+                        business: items[index],
+                        serviceStyle: style == _RailStyle.service,
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => BusinessDetailScreen(
+                              businessId: items[index].id,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -399,12 +396,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     List<HomeCatalogItem> items,
     BuildContext context,
   ) => feed.when(
-    loading: () => const SliverToBoxAdapter(
-      child: SizedBox(
-        height: 214,
-        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-      ),
-    ),
+    loading: () => const SliverToBoxAdapter(child: _NewArrivalRailSkeleton()),
     error: (_, _) => const SliverToBoxAdapter(
       child: _InlineState(
         icon: Icons.wifi_off_rounded,
@@ -423,7 +415,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             )
           : SizedBox(
-              height: 222,
+              height: 230,
               child: ListView.separated(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                 scrollDirection: Axis.horizontal,
@@ -431,18 +423,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 separatorBuilder: (_, _) => const SizedBox(width: 12),
                 itemBuilder: (context, index) {
                   final item = items[index];
-                  return SizedBox(
-                    width: 250,
-                    child: _NewArrivalCard(
-                      item: item,
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => BusinessDetailScreen(
-                            businessId: item.businessId,
-                            catalogProductId: item.type == 'product'
-                                ? item.id
-                                : null,
+                  return _StaggeredEntrance(
+                    index: index,
+                    child: _PressScale(
+                      child: SizedBox(
+                        width: 288,
+                        child: _NewArrivalCard(
+                          item: item,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => BusinessDetailScreen(
+                                businessId: item.businessId,
+                                catalogProductId: item.type == 'product'
+                                    ? item.id
+                                    : null,
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -813,8 +810,8 @@ class _HealthcareNearYouSectionState
         },
       );
       final data = res.data;
-      final raw = (data is Map ? data['data'] : null) as List<dynamic>? ??
-          const [];
+      final raw =
+          (data is Map ? data['data'] : null) as List<dynamic>? ?? const [];
       final parsed = raw
           .whereType<Map>()
           .map((e) => DoctorSummary.fromJson(Map<String, dynamic>.from(e)))
@@ -835,184 +832,176 @@ class _HealthcareNearYouSectionState
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+      padding: const EdgeInsets.fromLTRB(0, 6, 0, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  'Doctors near you',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                    color: context.abashyaka.textPrimary,
-                    letterSpacing: -0.2,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              InkWell(
-                onTap: widget.onTap,
-                child: Text(
-                  'See all →',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: context.abashyaka.accent,
-                  ),
-                ),
-              ),
-            ],
+          _SectionHeading(
+            title: 'Doctors near you',
+            action: 'See all',
+            onAction: widget.onTap,
           ),
           const SizedBox(height: 10),
           if (_doctors.isNotEmpty)
             SizedBox(
-              height: 150,
+              height: 158,
               child: ListView.separated(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 scrollDirection: Axis.horizontal,
                 itemCount: _doctors.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                separatorBuilder: (_, _) => const SizedBox(width: 12),
                 itemBuilder: (context, idx) {
                   final doc = _doctors[idx];
                   final visitingText = doc.nextSlotLocationName != null
                       ? (doc.locationNames.length > 1
-                          ? '${doc.nextSlotLocationName} (+${doc.locationNames.length - 1} more)'
-                          : doc.nextSlotLocationName!)
+                            ? '${doc.nextSlotLocationName} (+${doc.locationNames.length - 1} more)'
+                            : doc.nextSlotLocationName!)
                       : doc.locationNames.isNotEmpty
-                          ? (doc.locationNames.length > 1
-                              ? '${doc.locationNames.first} (+${doc.locationNames.length - 1} more)'
-                              : doc.locationNames.first)
-                          : '${doc.locationCount} consultation location${doc.locationCount == 1 ? '' : 's'}';
-                  return InkWell(
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => DoctorProfileScreen(doctorId: doc.id),
-                      ),
-                    ),
-                    borderRadius: BorderRadius.circular(18),
-                    child: Container(
-                      width: 272,
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: context.abashyaka.card,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: context.abashyaka.border),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              CircleAvatar(
-                                radius: 18,
-                                backgroundColor:
-                                    context.abashyaka.accentSurface,
-                                backgroundImage: doc.profilePhotoUrl.isNotEmpty
-                                    ? NetworkImage(doc.profilePhotoUrl)
-                                    : null,
-                                child: doc.profilePhotoUrl.isEmpty
-                                    ? Icon(
-                                        Icons.medical_services_outlined,
-                                        size: 18,
-                                        color: context.abashyaka.accent,
-                                      )
-                                    : null,
+                      ? (doc.locationNames.length > 1
+                            ? '${doc.locationNames.first} (+${doc.locationNames.length - 1} more)'
+                            : doc.locationNames.first)
+                      : '${doc.locationCount} consultation location${doc.locationCount == 1 ? '' : 's'}';
+                  return _StaggeredEntrance(
+                    index: idx,
+                    child: _PressScale(
+                      child: InkWell(
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                DoctorProfileScreen(doctorId: doc.id),
+                          ),
+                        ),
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          width: 312,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: context.abashyaka.card,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: context.abashyaka.border),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.04),
+                                blurRadius: 10,
+                                offset: const Offset(0, 3),
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      doc.fullName,
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 22,
+                                    backgroundColor:
+                                        context.abashyaka.accentSurface,
+                                    backgroundImage:
+                                        doc.profilePhotoUrl.isNotEmpty
+                                        ? NetworkImage(doc.profilePhotoUrl)
+                                        : null,
+                                    child: doc.profilePhotoUrl.isEmpty
+                                        ? Icon(
+                                            Icons.medical_services_outlined,
+                                            size: 18,
+                                            color: context.abashyaka.accent,
+                                          )
+                                        : null,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          doc.fullName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 15.5,
+                                            fontWeight: FontWeight.w800,
+                                            color:
+                                                context.abashyaka.textPrimary,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${doc.specializationNameEn} · ${doc.qualifications}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: context.abashyaka.textMuted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.local_hospital_outlined,
+                                    size: 14,
+                                    color: context.abashyaka.textMuted,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Expanded(
+                                    child: Text(
+                                      visitingText,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
                                         color: context.abashyaka.textPrimary,
                                       ),
                                     ),
-                                    Text(
-                                      '${doc.specializationNameEn} · ${doc.qualifications}',
+                                  ),
+                                ],
+                              ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      doc.nextSlotLabel != null
+                                          ? 'Next: ${doc.nextSlotLabel}'
+                                          : '${doc.locationCount} consultation location${doc.locationCount == 1 ? '' : 's'}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: context.abashyaka.textMuted,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: context.abashyaka.accent,
                                       ),
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: context.abashyaka.accentSurface,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      'Book',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        color: context.abashyaka.accent,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.local_hospital_outlined,
-                                size: 14,
-                                color: context.abashyaka.textMuted,
-                              ),
-                              const SizedBox(width: 5),
-                              Expanded(
-                                child: Text(
-                                  visitingText,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: context.abashyaka.textPrimary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  doc.nextSlotLabel != null
-                                      ? 'Next: ${doc.nextSlotLabel}'
-                                      : '${doc.locationCount} consultation location${doc.locationCount == 1 ? '' : 's'}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: context.abashyaka.accent,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: context.abashyaka.accentSurface,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  'Book',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color: context.abashyaka.accent,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   );
@@ -1020,70 +1009,73 @@ class _HealthcareNearYouSectionState
               ),
             )
           else
-            InkWell(
-              onTap: widget.onTap,
-              borderRadius: BorderRadius.circular(18),
-              child: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: context.abashyaka.card,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: context.abashyaka.border),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.03),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: context.abashyaka.accentSurface,
-                        borderRadius: BorderRadius.circular(12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: InkWell(
+                onTap: widget.onTap,
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: context.abashyaka.card,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: context.abashyaka.border),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.04),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
                       ),
-                      child: Center(
-                        child: Icon(
-                          Icons.health_and_safety_rounded,
-                          color: context.abashyaka.accent,
-                          size: 24,
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: context.abashyaka.accentSurface,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Center(
+                          child: Icon(
+                            Icons.health_and_safety_rounded,
+                            color: context.abashyaka.accent,
+                            size: 24,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Clinics & health facilities',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: context.abashyaka.textPrimary,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Clinics & health facilities',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: context.abashyaka.textPrimary,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Find registered clinics and healthcare centres',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: context.abashyaka.textMuted,
+                            const SizedBox(height: 2),
+                            Text(
+                              'Find registered clinics and healthcare centres',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: context.abashyaka.textMuted,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      color: context.abashyaka.textMuted,
-                      size: 22,
-                    ),
-                  ],
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: context.abashyaka.textMuted,
+                        size: 22,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1168,6 +1160,228 @@ class _SectionHeading extends StatelessWidget {
       ],
     ),
   );
+}
+
+class _OfferRailSkeleton extends StatelessWidget {
+  const _OfferRailSkeleton();
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 154,
+    child: ListView.separated(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      scrollDirection: Axis.horizontal,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: 2,
+      separatorBuilder: (_, _) => const SizedBox(width: 12),
+      itemBuilder: (_, _) => Container(
+        width: 344,
+        height: 154,
+        decoration: BoxDecoration(
+          color: context.abashyaka.card,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: context.abashyaka.border),
+        ),
+        padding: const EdgeInsets.all(16),
+        child: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SkeletonLoader(width: 180, height: 18, radius: 6),
+            SizedBox(height: 10),
+            SkeletonLoader(width: 240, height: 14, radius: 6),
+            Spacer(),
+            SkeletonLoader(width: 96, height: 28, radius: 999),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _BusinessRailSkeleton extends StatelessWidget {
+  const _BusinessRailSkeleton();
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 118,
+    child: ListView.separated(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+      scrollDirection: Axis.horizontal,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: 2,
+      separatorBuilder: (_, _) => const SizedBox(width: 12),
+      itemBuilder: (_, _) => Container(
+        width: 340,
+        height: 100,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: context.abashyaka.card,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: context.abashyaka.border),
+        ),
+        child: const Row(
+          children: [
+            SkeletonLoader(width: 76, height: 76, radius: 12),
+            SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  SkeletonLoader(width: 150, height: 15, radius: 6),
+                  SizedBox(height: 8),
+                  SkeletonLoader(width: 200, height: 12, radius: 6),
+                  SizedBox(height: 8),
+                  SkeletonLoader(width: 120, height: 12, radius: 6),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _NewArrivalRailSkeleton extends StatelessWidget {
+  const _NewArrivalRailSkeleton();
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 230,
+    child: ListView.separated(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      scrollDirection: Axis.horizontal,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: 2,
+      separatorBuilder: (_, _) => const SizedBox(width: 12),
+      itemBuilder: (_, _) => Container(
+        width: 288,
+        height: 210,
+        decoration: BoxDecoration(
+          color: context.abashyaka.card,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: context.abashyaka.border),
+        ),
+        child: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SkeletonLoader(width: double.infinity, height: 118, radius: 0),
+            Padding(
+              padding: EdgeInsets.fromLTRB(14, 10, 14, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SkeletonLoader(width: 170, height: 15, radius: 6),
+                  SizedBox(height: 8),
+                  SkeletonLoader(width: 210, height: 12, radius: 6),
+                  SizedBox(height: 8),
+                  SkeletonLoader(width: 90, height: 14, radius: 6),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Staggered fade+rise entrance for rail cards. Honors reduced-motion
+/// settings and caps the stagger so late items don't wait long.
+class _StaggeredEntrance extends StatefulWidget {
+  const _StaggeredEntrance({required this.index, required this.child});
+
+  final int index;
+  final Widget child;
+
+  @override
+  State<_StaggeredEntrance> createState() => _StaggeredEntranceState();
+}
+
+class _StaggeredEntranceState extends State<_StaggeredEntrance>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _fade;
+  late final Animation<Offset> _slide;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 380),
+    );
+    final capped = widget.index.clamp(0, 5);
+    final begin = capped * 0.08;
+    final curved = CurvedAnimation(
+      parent: _controller,
+      curve: Interval(
+        begin,
+        (begin + 0.55).clamp(0.0, 1.0),
+        curve: Curves.easeOut,
+      ),
+    );
+    _fade = Tween<double>(begin: 0, end: 1).animate(curved);
+    _slide = Tween<Offset>(
+      begin: const Offset(0, 0.06),
+      end: Offset.zero,
+    ).animate(curved);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _controller.forward();
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return widget.child;
+    }
+    return FadeTransition(
+      opacity: _fade,
+      child: SlideTransition(position: _slide, child: widget.child),
+    );
+  }
+}
+
+/// Subtle press/down-scale feedback without hijacking scroll gestures.
+/// Uses Listener (not GestureDetector) so horizontal rail scrolling is
+/// unaffected; disabled entirely under reduced-motion settings.
+class _PressScale extends StatefulWidget {
+  const _PressScale({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_PressScale> createState() => _PressScaleState();
+}
+
+class _PressScaleState extends State<_PressScale> {
+  double _scale = 1;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Listener(
+      onPointerDown: (_) {
+        if (!reduceMotion) setState(() => _scale = 0.98);
+      },
+      onPointerUp: (_) => setState(() => _scale = 1),
+      onPointerCancel: (_) => setState(() => _scale = 1),
+      child: AnimatedScale(
+        scale: _scale,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        child: widget.child,
+      ),
+    );
+  }
 }
 
 class _OfferCard extends StatelessWidget {
@@ -1354,18 +1568,25 @@ class _BusinessTile extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
       child: Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: context.abashyaka.border),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
         ),
         child: Row(
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
               child: SizedBox(
-                width: serviceStyle ? 88 : 66,
-                height: serviceStyle ? 82 : 66,
+                width: 76,
+                height: 76,
                 child: business.coverPhotoUrl?.isNotEmpty == true
                     ? PremiumNetworkImage(
                         imageUrl: business.coverPhotoUrl!,
@@ -1400,7 +1621,7 @@ class _BusinessTile extends StatelessWidget {
                         serviceStyle || business.isOpenNow
                             ? Icons.circle
                             : Icons.schedule_rounded,
-                        size: 11,
+                        size: 12,
                         color: serviceStyle || business.isOpenNow
                             ? context.abashyaka.success
                             : context.abashyaka.textSecondary,
@@ -1408,8 +1629,11 @@ class _BusinessTile extends StatelessWidget {
                       const SizedBox(width: 5),
                       Text(
                         serviceStyle ? 'Accepting requests' : 'Open now',
-                        style: Theme.of(context).textTheme.labelSmall
-                            ?.copyWith(color: context.abashyaka.textSecondary),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: context.abashyaka.textSecondary,
+                        ),
                       ),
                       if (business.distanceText.isNotEmpty) ...[
                         const SizedBox(width: 10),
@@ -1460,19 +1684,19 @@ class _NewArrivalCard extends StatelessWidget {
     final isProduct = item.type == 'product';
     return Material(
       color: context.abashyaka.card,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(16),
             border: Border.all(color: context.abashyaka.border),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.03),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
               ),
             ],
           ),
@@ -1480,7 +1704,7 @@ class _NewArrivalCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
-                height: 112,
+                height: 118,
                 width: double.infinity,
                 child: Stack(
                   fit: StackFit.expand,
@@ -1491,26 +1715,45 @@ class _NewArrivalCard extends StatelessWidget {
                             imageUrl: image,
                             errorWidget: const _BusinessPlaceholder(),
                           ),
+                    // Soft top scrim keeps the badge legible over bright photos.
                     Positioned(
-                      left: 9,
-                      top: 9,
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      height: 44,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.black.withValues(alpha: 0.18),
+                              Colors.black.withValues(alpha: 0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 10,
+                      top: 10,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
+                          horizontal: 10,
+                          vertical: 5,
                         ),
                         decoration: BoxDecoration(
                           color: isProduct
                               ? context.abashyaka.successSurface
                               : context.abashyaka.warningSurface,
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BorderRadius.circular(999),
                           border: Border.all(
                             color: isProduct
                                 ? context.abashyaka.success.withValues(
-                                    alpha: 0.25,
+                                    alpha: 0.3,
                                   )
                                 : context.abashyaka.warning.withValues(
-                                    alpha: 0.25,
+                                    alpha: 0.3,
                                   ),
                             width: 0.8,
                           ),
@@ -1521,7 +1764,7 @@ class _NewArrivalCard extends StatelessWidget {
                             color: isProduct
                                 ? context.abashyaka.success
                                 : context.abashyaka.warning,
-                            fontSize: 9,
+                            fontSize: 10,
                             fontWeight: FontWeight.w800,
                             letterSpacing: .3,
                           ),
@@ -1532,7 +1775,7 @@ class _NewArrivalCard extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1541,7 +1784,7 @@ class _NewArrivalCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: context.abashyaka.textPrimary,
                       ),
@@ -1552,18 +1795,18 @@ class _NewArrivalCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 12,
                         color: context.abashyaka.textSecondary,
                       ),
                     ),
                     if (price != null) ...[
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 5),
                       Text(
                         price,
                         style: TextStyle(
                           color: context.abashyaka.success,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13.5,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 15,
                         ),
                       ),
                     ],

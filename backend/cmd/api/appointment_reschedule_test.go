@@ -23,3 +23,41 @@ func TestServiceRequestRescheduleUsesDedicatedWorkflow(t *testing.T) {
 		})
 	}
 }
+
+func TestServiceRequestPhase8BLifecycleTransitions(t *testing.T) {
+	allowed := []struct{ from, to string }{
+		{"requested", "scheduled"},
+		{"requested", "rejected"},
+		{"accepted", "scheduled"},
+		{"scheduled", "professional_travelling"},
+		{"professional_travelling", "arrived"},
+		{"arrived", "inspection_completed"},
+		{"inspection_completed", "quotation_submitted"},
+		{"quotation_submitted", "quotation_approved"},
+		{"quotation_submitted", "quotation_rejected"},
+		{"quotation_rejected", "quotation_submitted"},
+		{"quotation_approved", "in_progress"},
+		{"in_progress", "disputed"},
+		{"completed", "disputed"},
+		{"scheduled", "cancelled"},
+	}
+	for _, tc := range allowed {
+		if !validServiceRequestTransition(tc.from, tc.to) {
+			t.Errorf("expected allowed %q -> %q", tc.from, tc.to)
+		}
+	}
+	denied := []struct{ from, to string }{
+		{"requested", "completed"},
+		{"requested", "in_progress"},
+		{"accepted", "completed"},
+		{"completed", "in_progress"},
+		{"cancelled", "requested"},
+		{"rejected", "accepted"},
+		{"quotation_submitted", "completed"},
+	}
+	for _, tc := range denied {
+		if validServiceRequestTransition(tc.from, tc.to) {
+			t.Errorf("expected denied %q -> %q", tc.from, tc.to)
+		}
+	}
+}

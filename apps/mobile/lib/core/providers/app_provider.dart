@@ -1083,6 +1083,12 @@ class MerchantServiceRequest {
   final String status;
   final String createdAt;
   final String updatedAt;
+  final String? referenceCode;
+  final int quotationTotalMinor;
+  final String? quotationStatus;
+  final String? assignedMemberId;
+  final String? assignedMemberName;
+  final List<String> completionEvidenceUrls;
 
   const MerchantServiceRequest({
     required this.id,
@@ -1096,6 +1102,12 @@ class MerchantServiceRequest {
     required this.status,
     required this.createdAt,
     required this.updatedAt,
+    this.referenceCode,
+    this.quotationTotalMinor = 0,
+    this.quotationStatus,
+    this.assignedMemberId,
+    this.assignedMemberName,
+    this.completionEvidenceUrls = const [],
   });
 
   factory MerchantServiceRequest.fromJson(Map<String, dynamic> json) {
@@ -1111,6 +1123,46 @@ class MerchantServiceRequest {
       status: json['status'] as String? ?? 'requested',
       createdAt: json['created_at'] as String? ?? '',
       updatedAt: json['updated_at'] as String? ?? '',
+      referenceCode: json['reference_code'] as String?,
+      quotationTotalMinor: (json['quotation_total_minor'] as num?)?.toInt() ?? 0,
+      quotationStatus: json['quotation_status'] as String?,
+      assignedMemberId: json['assigned_member_id'] as String?,
+      assignedMemberName: json['assigned_member_name'] as String?,
+      completionEvidenceUrls:
+          (json['completion_evidence_urls'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+    );
+  }
+
+  MerchantServiceRequest copyWith({
+    String? status,
+    String? updatedAt,
+    String? assignedMemberId,
+    String? assignedMemberName,
+    List<String>? completionEvidenceUrls,
+    String? quotationStatus,
+    int? quotationTotalMinor,
+  }) {
+    return MerchantServiceRequest(
+      id: id,
+      customerName: customerName,
+      customerPhone: customerPhone,
+      serviceName: serviceName,
+      description: description,
+      requestedFor: requestedFor,
+      requestedLocalDate: requestedLocalDate,
+      slotId: slotId,
+      status: status ?? this.status,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      referenceCode: referenceCode,
+      quotationTotalMinor: quotationTotalMinor ?? this.quotationTotalMinor,
+      quotationStatus: quotationStatus ?? this.quotationStatus,
+      assignedMemberId: assignedMemberId ?? this.assignedMemberId,
+      assignedMemberName: assignedMemberName ?? this.assignedMemberName,
+      completionEvidenceUrls: completionEvidenceUrls ?? this.completionEvidenceUrls,
     );
   }
 }
@@ -1173,17 +1225,8 @@ class MerchantNotifier extends StateNotifier<MerchantRequestState> {
       state = state.copyWith(
         items: state.items.map((r) {
           if (r.id == requestId) {
-            return MerchantServiceRequest(
-              id: r.id,
-              customerName: r.customerName,
-              customerPhone: r.customerPhone,
-              serviceName: r.serviceName,
-              description: r.description,
-              requestedFor: r.requestedFor,
-              requestedLocalDate: r.requestedLocalDate,
-              slotId: r.slotId,
+            return r.copyWith(
               status: status,
-              createdAt: r.createdAt,
               updatedAt: DateTime.now().toIso8601String(),
             );
           }

@@ -203,6 +203,8 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
                     title: Text(entry.serviceName ?? 'Service request'),
                     subtitle: Text(
                       [
+                        if (entry.request.referenceCode?.isNotEmpty == true)
+                          '#${entry.request.referenceCode}',
                         entry.businessName,
                         entry.request.status.replaceAll('_', ' '),
                         if (entry.request.requestedFor case final time?)
@@ -210,7 +212,24 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
                               '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(time.toLocal()))}',
                       ].where((line) => line.isNotEmpty).join(' · '),
                     ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
+                    trailing: entry.request.quotationTotalMinor > 0
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '₹${(entry.request.quotationTotalMinor / 100).toStringAsFixed(0)}',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: palette.textPrimary,
+                                ),
+                              ),
+                              const Icon(
+                                Icons.chevron_right_rounded,
+                              ),
+                            ],
+                          )
+                        : const Icon(Icons.chevron_right_rounded),
                     onTap: () async {
                       await Navigator.of(context).push(
                         MaterialPageRoute<void>(

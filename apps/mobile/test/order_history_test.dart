@@ -308,6 +308,68 @@ void main() {
     );
   });
 
+  testWidgets('service request tiles show reference code and quote total', (
+    tester,
+  ) async {
+    final dio = apiClient.dio;
+    final savedInterceptors = List<Interceptor>.of(dio.interceptors);
+    dio.interceptors
+      ..clear()
+      ..add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            final Object data = options.path == '/customer/requests'
+                ? {
+                    'data': {
+                      'requests': [
+                        {
+                          'id': 'request-ref-1',
+                          'business_id': 'business-2',
+                          'business_name': 'Local repair',
+                          'service_name': 'AC repair',
+                          'status': 'scheduled',
+                          'reference_code': 'GN-HIST1',
+                          'quotation_total_minor': 45000,
+                          'created_at': '2026-11-27T00:00:00Z',
+                        },
+                      ],
+                    },
+                  }
+                : {'data': <dynamic>[]};
+            handler.resolve(
+              Response(requestOptions: options, data: data),
+            );
+          },
+        ),
+      );
+    addTearDown(() {
+      dio.interceptors
+        ..clear()
+        ..addAll(savedInterceptors);
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(
+            const AppUser(
+              id: 'customer-123',
+              phoneE164: '+919876543210',
+              status: 'active',
+              preferredLanguage: 'en',
+              roles: ['customer'],
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: OrderHistoryScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('#GN-HIST1'), findsOneWidget);
+    expect(find.textContaining('AC repair'), findsOneWidget);
+    expect(find.text('₹450'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('order list uses type labels and opens exact order details', (
     tester,
   ) async {
