@@ -187,7 +187,7 @@ function SearchInner() {
       {showProducts && products.length > 0 && (
         <section className="mt-8">
           <h2 className="mb-3 text-base font-extrabold text-slate-900 dark:text-white">Products</h2>
-          <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {products.map((p) => (
               <ItemCard key={p.id} item={p} />
             ))}
@@ -198,7 +198,7 @@ function SearchInner() {
       {showServices && services.length > 0 && (
         <section className="mt-8">
           <h2 className="mb-3 text-base font-extrabold text-slate-900 dark:text-white">Services</h2>
-          <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {services.map((s) => (
               <ItemCard key={s.id} item={s} />
             ))}

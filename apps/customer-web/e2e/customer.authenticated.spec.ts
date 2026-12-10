@@ -48,7 +48,7 @@ test.describe('Customer Website authenticated flows (9A.2)', () => {
     await page.getByLabel('PIN code').fill('754023');
     await page.getByLabel('Contact phone').fill(PHONE);
     await page.getByRole('button', { name: 'Save address' }).click();
-    await expect(page.getByText('Plot 9, Main Road')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Plot 9, Main Road').first()).toBeVisible({ timeout: 15000 });
 
     // Orders list renders (empty state is acceptable for a fresh user).
     await page.goto('orders');

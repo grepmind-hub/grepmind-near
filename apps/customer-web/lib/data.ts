@@ -161,6 +161,65 @@ export async function fetchCityOffers(city: string, locality?: string): Promise<
   return Array.isArray(data) ? data : [];
 }
 
+/**
+ * Live supply counts per curated category for one city, derived from the
+ * same business/product endpoints the pages render — categories with no
+ * supply are hidden instead of linking to dead ends.
+ */
+export async function fetchCategorySupply(
+  slugs: string[],
+  city: string,
+): Promise<Map<string, { businesses: number; products: number; services: number }>> {
+  const out = new Map<string, { businesses: number; products: number; services: number }>();
+  const results = await Promise.allSettled(
+    slugs.map(async (slug) => {
+      const businesses = await fetchBusinesses({ city, category_slug: slug, limit: 50 });
+      let products = 0;
+      let services = 0;
+      await Promise.allSettled(
+        businesses.slice(0, 8).map(async (b) => {
+          const [prods, detail] = await Promise.allSettled([
+            fetchBusinessProducts(b.id),
+            fetchBusinessDetail(b.id),
+          ]);
+          if (prods.status === 'fulfilled') products += prods.value.length;
+          if (detail.status === 'fulfilled') services += (detail.value.services ?? []).length;
+        }),
+      );
+      return { slug, businesses: businesses.length, products, services };
+    }),
+  );
+  for (const r of results) {
+    if (r.status === 'fulfilled') out.set(r.value.slug, r.value);
+  }
+  return out;
+}
+
+/** Published products across a city's businesses (for the products rail). */
+export async function fetchCityProducts(
+  city: string,
+  perBusinessLimit = 6,
+  maxBusinesses = 8,
+): Promise<Product[]> {
+  const businesses = await fetchBusinesses({ city, limit: 24 });
+  const shopMix = businesses.filter((b) => b.delivery_enabled || b.category_slug !== 'services');
+  const picked = (shopMix.length > 0 ? shopMix : businesses).slice(0, maxBusinesses);
+  const lists = await Promise.allSettled(picked.map((b) => fetchBusinessProducts(b.id)));
+  const seen = new Set<string>();
+  const out: Product[] = [];
+  for (const r of lists) {
+    if (r.status !== 'fulfilled') continue;
+    for (const p of r.value) {
+      if (p.is_published === false || p.price == null || p.stock_status === 'out_of_stock') continue;
+      if (seen.has(p.id)) continue;
+      seen.add(p.id);
+      out.push(p);
+      if (out.length >= perBusinessLimit * picked.length) break;
+    }
+  }
+  return out;
+}
+
 // --- Auth (OTP, mirrors mobile) ---
 
 export async function requestOtp(phone: string): Promise<{ challenge_id?: string }> {

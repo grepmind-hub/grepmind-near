@@ -9,6 +9,8 @@ import {
   Tag,
   History,
   BadgeCheck,
+  ChevronLeft,
+  ChevronRight,
   UtensilsCrossed,
   ShoppingCart,
   Stethoscope,
@@ -43,14 +45,22 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import {
+  fetchBusinessDetail,
+  fetchBusinesses,
+  fetchBusinessProducts,
   fetchCategories,
+  fetchCategorySupply,
+  fetchCityProducts,
   fetchExplore,
   fetchHomeConfiguration,
   fetchHomeFeed,
   fetchSuggestions,
   getLocation,
 } from '@/lib/data';
-import type { Category, CatalogItem, ExploreFeed, HomeFeed, HomeSlide } from '@/lib/types';
+import { ALL_CURATED, SHOP_CATEGORIES, PRO_CATEGORIES, curatedBySlug, type CuratedCategory } from '@/lib/categories';
+import { ProductCard } from './ProductCard';
+import { formatINR } from '@/lib/store';
+import type { Business, Category, CatalogItem, ExploreFeed, HomeFeed, HomeSlide, Product, Service } from '@/lib/types';
 import { BusinessCard, ItemCard, OfferCard, Rail, SectionHeading } from './cards';
 import BannerCarousel from './BannerCarousel';
 
@@ -63,77 +73,9 @@ const FALLBACK_CATEGORIES: Category[] = [
   { slug: 'medicines', name: 'Pharmacy' },
 ];
 
-const SHOP_SLUGS = new Set([
-  'food',
-  'restaurant',
-  'cafe',
-  'bakery',
-  'grocery',
-  'kirana',
-  'supermarket',
-  'shops',
-  'retail',
-  'general',
-  'tailor',
-  'tailoring',
-  'stationery',
-  'gifting',
-  'electronics',
-  'fashion',
-  'home_furniture',
-  'furniture',
-  'hotels_stays',
-  'hotel',
-  'stays',
-  'medicines',
-  'medical',
-  'pharmacy',
-]);
 
-const PRO_SLUGS = new Set([
-  'doctors',
-  'doctor',
-  'clinic',
-  'hospital',
-  'services',
-  'service',
-  'electrician',
-  'plumber',
-  'carpenter',
-  'home_painting_decor',
-  'painting',
-  'ac_mechanic',
-  'ac_repair',
-  'refrigerator_repair',
-  'washing_machine_repair',
-  'tv_electronics_repair',
-  'ro_water_purifier',
-  'computer_laptop_repair',
-  'mobile_repair',
-  'cleaning',
-  'home_cleaning',
-  'pest_control',
-  'mason_construction',
-  'welder_fabrication',
-  'laundry',
-  'cctv_installation',
-  'inverter_battery',
-  'solar_installation',
-  'vehicle_repair',
-  'gardening',
-  'packers_movers',
-  'cab_auto',
-  'transport',
-  'fitness_wellness',
-  'beauty_salon',
-  'salon',
-  'automobile',
-  'construction',
-  'education',
-  'events',
-  'events_catering',
-  'agriculture',
-]);
+
+
 
 const categoryIcons: Record<string, LucideIcon> = {
   food: UtensilsCrossed,
@@ -192,19 +134,21 @@ const categoryIcons: Record<string, LucideIcon> = {
   general: Store,
 };
 
-function isProfessional(slug: string): boolean {
-  return PRO_SLUGS.has(slug);
-}
-
-function isShop(slug: string): boolean {
-  return SHOP_SLUGS.has(slug);
-}
-
 export default function HomeView() {
   const [feed, setFeed] = useState<HomeFeed | null>(null);
   const [explore, setExplore] = useState<ExploreFeed | null>(null);
   const [slides, setSlides] = useState<HomeSlide[]>([]);
   const [categories, setCategories] = useState<Category[]>(FALLBACK_CATEGORIES);
+  const [supply, setSupply] = useState<Map<string, { businesses: number; products: number; services: number }>>(new Map());
+  const [cityProducts, setCityProducts] = useState<Product[]>([]);
+  const [openSlug, setOpenSlug] = useState<string | null>(null);
+  const [openData, setOpenData] = useState<{
+    products: Product[];
+    services: (Service & { businessName: string })[];
+    businesses: Business[];
+  } | null>(null);
+  const [openLoading, setOpenLoading] = useState(false);
+  const [openError, setOpenError] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
@@ -232,6 +176,26 @@ export default function HomeView() {
         if (home.status === 'rejected' && cats.status === 'rejected') {
           setError('Could not load nearby content. Please retry.');
         }
+        // Phase 9A.4: live supply counts gate category tiles; products rail.
+        void (async () => {
+          try {
+            const counts = await fetchCategorySupply(ALL_CURATED.map((c) => c.slug), city);
+            if (!cancelled) setSupply(counts);
+          } catch {
+            // tiles fall back to uncounted rendering
+          }
+          try {
+            const prods = await fetchCityProducts(city);
+            if (!cancelled) setCityProducts(prods);
+          } catch {
+            // rail simply hides
+          }
+          try {
+            await fetchBusinesses({ city, limit: 1 });
+          } catch {
+            // no-op warmup kept minimal
+          }
+        })();
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -300,18 +264,56 @@ export default function HomeView() {
     return { ...feed, sponsored };
   }, [feed]);
 
-  const shopCategories = useMemo(
-    () => categories.filter((c) => isShop(c.slug)),
-    [categories],
-  );
-  const proCategories = useMemo(
-    () => categories.filter((c) => isProfessional(c.slug)),
-    [categories],
-  );
-  const otherCategories = useMemo(
-    () => categories.filter((c) => !isShop(c.slug) && !isProfessional(c.slug)),
-    [categories],
-  );
+  // Phase 9A.4b: curated taxonomy always renders (founder direction);
+  // live counts appear when supply data lands, empty ones stay tappable
+  // and land on the category page's recovery empty state.
+
+
+  async function toggleCategory(cat: CuratedCategory) {
+    if (openSlug === cat.slug) {
+      setOpenSlug(null);
+      setOpenData(null);
+      setOpenError('');
+      return;
+    }
+    setOpenSlug(cat.slug);
+    setOpenLoading(true);
+    setOpenError('');
+    setOpenData(null);
+    const { city: c } = getLocation();
+    try {
+      const businesses = await fetchBusinesses({ city: c, category_slug: cat.slug, limit: 24 });
+      const top = businesses.slice(0, 8);
+      const [prodResults, detailResults] = await Promise.all([
+        Promise.allSettled(top.map((b) => fetchBusinessProducts(b.id))),
+        Promise.allSettled(top.map((b) => fetchBusinessDetail(b.id))),
+      ]);
+      const prods: Product[] = [];
+      const seen = new Set<string>();
+      for (const r of prodResults) {
+        if (r.status !== 'fulfilled') continue;
+        for (const p of r.value) {
+          if (p.is_published === false || p.price == null || p.stock_status === 'out_of_stock') continue;
+          if (seen.has(p.id)) continue;
+          seen.add(p.id);
+          prods.push(p);
+        }
+      }
+      const svcs: (Service & { businessName: string })[] = [];
+      detailResults.forEach((r, i) => {
+        if (r.status !== 'fulfilled') return;
+        for (const svc of r.value.services ?? []) {
+          if (svc.is_active === false) continue;
+          svcs.push({ ...svc, businessName: top[i]?.name ?? '' });
+        }
+      });
+      setOpenData({ products: prods, services: svcs, businesses });
+    } catch {
+      setOpenError('Could not load this category. Please retry.');
+    } finally {
+      setOpenLoading(false);
+    }
+  }
 
   const { city, locality } = getLocation();
 
@@ -370,42 +372,35 @@ export default function HomeView() {
           </section>
         )}
 
-        {/* Categories: Shops (products) vs Professionals (services) */}
-        {(shopCategories.length > 0 || proCategories.length > 0) && (
-          <div className="space-y-8">
-            {shopCategories.length > 0 && (
-              <section data-reveal aria-label="Shop by category">
-                <div className="mb-3 flex items-end justify-between gap-3">
-                  <div>
-                    <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Shop by category</h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">Products from stores near you</p>
-                  </div>
-                  <Link href="/search?category=shops" className="shrink-0 text-sm font-bold text-teal hover:underline">
-                    See all →
-                  </Link>
-                </div>
-                <CategoryGrid items={shopCategories} tone="shop" />
-              </section>
-            )}
-            {proCategories.length > 0 && (
-              <section data-reveal aria-label="Book a professional">
-                <div className="mb-3 flex items-end justify-between gap-3">
-                  <div>
-                    <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Book a professional</h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">Verified local pros &amp; doctors, at your doorstep</p>
-                  </div>
-                  <Link href="/search?category=services" className="shrink-0 text-sm font-bold text-teal hover:underline">
-                    See all →
-                  </Link>
-                </div>
-                <CategoryGrid items={proCategories} tone="pro" />
-              </section>
-            )}
-            {otherCategories.length > 0 && (shopCategories.length > 0 || proCategories.length > 0) && (
-              <CategoryGrid items={otherCategories} tone="shop" />
+        {/* All categories — horizontal slider directly below the banner */}
+        <section data-reveal aria-label="All categories" className="mt-4">
+          <CategorySlider supply={supply} openSlug={openSlug} onToggle={(c) => void toggleCategory(c)} />
+        </section>
+
+        {/* Inline category expansion (same page, smooth reveal) */}
+        <div
+          className={`grid transition-all duration-700 ease-out motion-reduce:transition-none ${
+            openSlug ? 'mt-6 grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+          }`}
+          aria-hidden={!openSlug}
+        >
+          <div className="overflow-hidden">
+            {openSlug && (
+              <CategoryInlinePanel
+                slug={openSlug}
+                loading={openLoading}
+                error={openError}
+                data={openData}
+                onClose={() => {
+                  setOpenSlug(null);
+                  setOpenData(null);
+                  setOpenError('');
+                }}
+              />
             )}
           </div>
-        )}
+        </div>
+
 
         {loading && !feed && (
           <div className="mt-8 space-y-3" aria-label="Loading">
@@ -426,22 +421,12 @@ export default function HomeView() {
 
         {deduped && (
           <div className="mt-8 space-y-10">
-            {explore && explore.collections.length > 0 && (
+            {cityProducts.length > 0 && (
               <section data-reveal>
-                <SectionHeading title="Collections" subtitle="Curated for your neighborhood" />
+                <SectionHeading title="Popular products" subtitle="Real products, current prices — add in one tap" href="/search" />
                 <Rail>
-                  {explore.collections.map((c) => (
-                    <Link
-                      key={c.id}
-                      href={`/search?category=${encodeURIComponent(c.category_slug)}`}
-                      className="group w-52 shrink-0 rounded-card bg-gradient-to-br from-teal-50 to-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:from-[#12323B] dark:to-[#152232]"
-                    >
-                      <p className="font-extrabold text-slate-900 group-hover:text-teal dark:text-white">{c.title}</p>
-                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-500 dark:text-slate-300">{c.subtitle}</p>
-                      <p className="mt-3 text-xs font-bold text-teal">
-                        {c.item_count} {c.item_count === 1 ? 'place' : 'places'} →
-                      </p>
-                    </Link>
+                  {cityProducts.map((p) => (
+                    <ProductCard key={`prod-${p.id}`} product={p} />
                   ))}
                 </Rail>
               </section>
@@ -543,37 +528,101 @@ export default function HomeView() {
   );
 }
 
-function CategoryGrid({ items, tone }: { items: Category[]; tone: 'shop' | 'pro' }) {
+function CategorySlider({
+  supply,
+  openSlug,
+  onToggle,
+}: {
+  supply: Map<string, { businesses: number; products: number; services: number }>;
+  openSlug: string | null;
+  onToggle: (cat: CuratedCategory) => void;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const scrollBy = (dir: 1 | -1) =>
+    trackRef.current?.scrollBy({ left: dir * 320, behavior: 'smooth' });
   return (
-    <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-      {items.slice(0, 12).map((c) => {
-        const Icon = categoryIcons[c.slug] ?? (tone === 'pro' ? Wrench : Store);
-        return (
-          <Link
-            key={c.slug}
-            href={`/search?category=${encodeURIComponent(c.slug)}`}
-            className="group flex flex-col items-center gap-2 rounded-card border border-teal-100 bg-white p-4 text-center shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-teal hover:shadow-md active:scale-95 dark:border-slate-800 dark:bg-[#152232]"
+    <div>
+      <div className="mb-3 flex items-end justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">All categories</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Browse everything near you</p>
+        </div>
+        <div className="hidden gap-1.5 sm:flex">
+          <button
+            aria-label="Scroll categories left"
+            onClick={() => scrollBy(-1)}
+            className="rounded-full border border-teal-100 bg-white p-2 text-teal-deep shadow-sm transition hover:bg-teal-50 active:scale-95 dark:border-slate-700 dark:text-teal-100"
           >
-            <span
-              className={`flex h-12 w-12 items-center justify-center rounded-full transition group-hover:scale-110 ${
-                tone === 'pro'
-                  ? 'bg-teal-50 text-teal-deep dark:bg-[#12323B] dark:text-teal-200'
-                  : 'bg-teal-50 text-teal dark:bg-[#12323B] dark:text-teal-200'
+            <ChevronLeft size={16} />
+          </button>
+          <button
+            aria-label="Scroll categories right"
+            onClick={() => scrollBy(1)}
+            className="rounded-full border border-teal-100 bg-white p-2 text-teal-deep shadow-sm transition hover:bg-teal-50 active:scale-95 dark:border-slate-700 dark:text-teal-100"
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      </div>
+      <div
+        ref={trackRef}
+        className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1"
+        aria-label="All categories"
+      >
+        {ALL_CURATED.map((c) => {
+          const Icon = categoryIcons[c.slug] ?? (c.tone === 'pro' ? Wrench : Store);
+          const sup = supply.get(c.slug);
+          const countLabel =
+            sup == null
+              ? null
+              : c.tone === 'pro'
+                ? sup.services > 0
+                  ? `${sup.services} services`
+                  : sup.businesses > 0
+                    ? `${sup.businesses} pros`
+                    : 'New'
+                : sup.products > 0
+                  ? `${sup.products} products`
+                  : sup.businesses > 0
+                    ? `${sup.businesses} stores`
+                    : 'New';
+          const isOpen = openSlug === c.slug;
+          return (
+            <button
+              key={c.slug}
+              type="button"
+              aria-expanded={isOpen}
+              aria-label={c.name}
+              onClick={() => onToggle(c)}
+              className={`group flex w-32 shrink-0 snap-start flex-col items-center gap-1.5 rounded-card border p-3.5 text-center shadow-sm transition duration-300 hover:-translate-y-0.5 active:scale-95 ${
+                isOpen
+                  ? 'border-teal bg-teal-50 shadow-md dark:bg-[#12323B]'
+                  : 'border-teal-100 bg-white hover:border-teal hover:shadow-md dark:border-slate-800 dark:bg-[#152232]'
               }`}
             >
-              <Icon size={22} />
-            </span>
-            <span className="text-xs font-bold leading-tight text-slate-800 group-hover:text-teal dark:text-slate-100">{c.name}</span>
-            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-              {tone === 'pro' ? 'Book now' : 'Shop now'}
-            </span>
-          </Link>
-        );
-      })}
+              <span
+                className={`flex h-12 w-12 items-center justify-center rounded-full transition group-hover:scale-110 ${
+                  c.tone === 'pro'
+                    ? 'bg-teal-50 text-teal-deep dark:bg-[#12323B] dark:text-teal-200'
+                    : 'bg-teal-50 text-teal dark:bg-[#12323B] dark:text-teal-200'
+                }`}
+              >
+                <Icon size={22} />
+              </span>
+              <span className="text-xs font-bold leading-tight text-slate-800 group-hover:text-teal dark:text-slate-100">
+                {c.name}
+              </span>
+              {countLabel && <span className="text-[11px] font-semibold text-slate-400">{countLabel}</span>}
+              <span className="text-[10px] font-bold uppercase tracking-wide text-teal">
+                {isOpen ? 'Showing ↓' : c.tone === 'pro' ? 'Book now' : 'Shop now'}
+              </span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
-
 
 function QuickLinks() {
   const links = [
@@ -607,6 +656,167 @@ function QuickLinks() {
         <History size={14} className="hidden" />
         <BadgeCheck size={14} className="hidden" />
       </p>
+    </section>
+  );
+}
+
+function CategoryInlinePanel({
+  slug,
+  loading,
+  error,
+  data,
+  onClose,
+}: {
+  slug: string;
+  loading: boolean;
+  error: string;
+  data: {
+    products: Product[];
+    services: (Service & { businessName: string })[];
+    businesses: Business[];
+  } | null;
+  onClose: () => void;
+}) {
+  const cat = curatedBySlug(slug);
+  const { city } = getLocation();
+  const otherCity = city === 'Jajpur' ? 'Cuttack' : 'Jajpur';
+  const Icon = categoryIcons[slug] ?? Store;
+  const empty = !loading && (!data || (data.products.length === 0 && data.services.length === 0 && data.businesses.length === 0));
+
+  return (
+    <section
+      aria-label={cat ? `${cat.name} listings` : slug}
+      className="rounded-3xl border border-teal-100 bg-gradient-to-b from-teal-50/70 to-white p-4 shadow-sm dark:border-slate-800 dark:from-[#0F2233] dark:to-[#152232] sm:p-5"
+    >
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-teal shadow-sm dark:bg-[#12323B] dark:text-teal-100">
+            <Icon size={20} />
+          </span>
+          <div>
+            <h2 className="text-lg font-extrabold leading-tight text-slate-900 dark:text-white">
+              {cat?.name ?? slug}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {cat?.blurb ?? 'Local listings'} · {city}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close category"
+          className="shrink-0 rounded-full border border-teal-100 bg-white px-3 py-1.5 text-xs font-bold text-teal-deep shadow-sm transition hover:bg-teal-50 active:scale-95 dark:border-slate-700 dark:bg-[#152232] dark:text-teal-100"
+        >
+          Close ✕
+        </button>
+      </div>
+
+      {loading && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5" aria-label="Loading category">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-48 animate-pulse rounded-card bg-teal-50 dark:bg-slate-800" />
+          ))}
+        </div>
+      )}
+
+      {!loading && error && (
+        <p className="rounded-card border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{error}</p>
+      )}
+
+      {!loading && !error && empty && (
+        <div className="rounded-card border border-dashed border-teal-200 bg-white/70 p-6 text-center dark:border-slate-700 dark:bg-white/5">
+          <p className="text-3xl">🌱</p>
+          <p className="mt-2 font-extrabold text-slate-900 dark:text-white">Nothing here in {city} yet</p>
+          <p className="mx-auto mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">
+            New businesses join {cat?.name ?? 'this category'} every week. In the meantime, explore
+            what is live nearby.
+          </p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <Link
+              href="/search"
+              className="rounded-full bg-teal px-4 py-2 text-xs font-bold text-white transition hover:bg-teal-deep active:scale-95"
+            >
+              Browse {otherCity} instead
+            </Link>
+            <Link
+              href="/"
+              className="rounded-full border border-teal-200 px-4 py-2 text-xs font-bold text-teal-deep dark:border-slate-700 dark:text-teal-100"
+            >
+              Back to top categories
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {!loading && !error && data && !empty && (
+        <div className="space-y-6">
+          {data.products.length > 0 && (
+            <div>
+              <h3 className="mb-2.5 text-sm font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+                Products you can order now
+              </h3>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                {data.products.map((p) => (
+                  <ProductCard
+                    key={p.id}
+                    product={p}
+                    businessName={data.businesses.find((b) => b.id === p.business_id)?.name}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {data.services.length > 0 && (
+            <div>
+              <h3 className="mb-2.5 text-sm font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+                Services you can book
+              </h3>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {data.services.map((s) => (
+                  <article
+                    key={s.id}
+                    className="rounded-card border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#152232]"
+                  >
+                    <p className="font-bold text-slate-900 dark:text-white">{s.name}</p>
+                    <p className="text-xs text-slate-500">{s.businessName}</p>
+                    {s.description && (
+                      <p className="mt-1 line-clamp-2 text-sm text-slate-500 dark:text-slate-400">{s.description}</p>
+                    )}
+                    <div className="mt-3 flex items-center justify-between">
+                      <span className="text-sm font-extrabold text-teal">
+                        {s.indicative_price_min != null
+                          ? `${formatINR(s.indicative_price_min)}${s.indicative_price_max != null && s.indicative_price_max !== s.indicative_price_min ? `–${formatINR(s.indicative_price_max)}` : ''}`
+                          : 'Price on request'}
+                      </span>
+                      <Link
+                        href={`/businesses/${s.business_id}/book?service=${s.id}`}
+                        className="rounded-full bg-teal px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-teal-deep active:scale-95"
+                      >
+                        Book service
+                      </Link>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {data.businesses.length > 0 && (
+            <div>
+              <h3 className="mb-2.5 text-sm font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+                Places in {city}
+              </h3>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {data.businesses.map((b) => (
+                  <BusinessCard key={b.id} business={b} />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

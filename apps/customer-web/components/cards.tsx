@@ -28,7 +28,7 @@ export function ItemCard({ item }: { item: CatalogItem }) {
   return (
     <Link
       href={href}
-      className="group w-56 shrink-0 overflow-hidden rounded-card border border-teal-100 bg-white shadow-sm transition duration-200 hover:-translate-y-1 hover:border-teal/40 hover:shadow-lg active:scale-[0.98] dark:border-slate-800 dark:bg-[#152232]"
+      className="group overflow-hidden rounded-card border border-teal-100 bg-white shadow-sm transition duration-200 hover:-translate-y-1 hover:border-teal/40 hover:shadow-lg active:scale-[0.98] dark:border-slate-800 dark:bg-[#152232]"
     >
       <div className="relative h-32 bg-teal-50 dark:bg-slate-800">
         {img ? (
@@ -109,7 +109,7 @@ export function OfferCard({ offer }: { offer: Offer }) {
   return (
     <Link
       href={`/businesses/${offer.business_id}`}
-      className="group flex w-72 shrink-0 items-center gap-3 rounded-card border border-amber-200 bg-gradient-to-br from-amber-50 to-white p-3 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98] dark:border-amber-900/50 dark:from-[#2A2110] dark:to-[#152232]"
+      className="group flex items-center gap-3 rounded-card border border-amber-200 bg-gradient-to-br from-amber-50 to-white p-3 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98] dark:border-amber-900/50 dark:from-[#2A2110] dark:to-[#152232]"
     >
       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 text-slate-900">
         <Tag size={20} />
@@ -155,10 +155,12 @@ export function SectionHeading({
 }
 
 export function Rail({ children, labelledBy }: { children: React.ReactNode; labelledBy?: string }) {
+  // Phase 9A.4b: inventory grids, not horizontal sliders — everything is
+  // visible at a glance like premium e-commerce (2 cols mobile → 5 desktop).
   return (
     <div
       aria-labelledby={labelledBy}
-      className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-2"
+      className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
     >
       {children}
     </div>
