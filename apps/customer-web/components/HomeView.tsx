@@ -318,15 +318,7 @@ export default function HomeView() {
   return (
     <div className="mx-auto max-w-6xl px-4 pb-16">
       {/* Fluid-wave hero (brand art + pearl overlay waves) */}
-      <section className="relative left-1/2 mb-0 w-screen -translate-x-1/2 overflow-hidden px-4 pb-24 pt-8 text-white">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/customer/home_background.webp"
-          alt=""
-          aria-hidden
-          className="absolute inset-0 h-full w-full object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-teal-deep/70 via-teal-deep/40 to-teal-deep/20" />
+      <section className="relative left-1/2 mb-0 w-screen -translate-x-1/2 overflow-hidden bg-gradient-to-br from-teal-ocean via-teal-deep to-teal px-4 pb-24 pt-8 text-white">
         <WaveDivider className="absolute bottom-0 left-0 text-surface dark:text-deep" />
         <div className="relative mx-auto max-w-3xl text-center">
           <p className="text-xs font-bold uppercase tracking-widest text-teal-100">
