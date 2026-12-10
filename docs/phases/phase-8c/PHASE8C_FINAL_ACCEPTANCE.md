@@ -92,6 +92,7 @@ Reusable CX APIs for the future Next.js Customer Website (all documented in `api
 
 ## 10. Git release record
 
-- Commit: *(recorded at freeze — see §10 addendum below once pushed)*
-- Branch: `abashyaka-dev-11-experience` → `origin/abashyaka-dev-11-experience`
-- Excluded from the commit by design: `Customer_Experience/` and `LocalServices/` (founder reference-image folders, intentionally untracked since 8B), Playwright/e2e run artifacts, generated build files.
+- Commit: `fcb5e47` — feat(experience): complete phase 8c personalized customer experience (107 files, +14,603/−536 vs baseline `77faf06`)
+- Branch: `abashyaka-dev-11-experience` → `origin/abashyaka-dev-11-experience` — **verified identical** (`git ls-remote` == local HEAD `fcb5e4715b800c8093191d48c3cfc25e6375771a`); no force-push; baseline branches untouched.
+- Working tree clean after commit except the two intentionally untracked founder reference folders (`Customer_Experience/`, `LocalServices/`).
+- Excluded from the commit by design: `Customer_Experience/` and `LocalServices/` (founder reference-image folders, intentionally untracked since 8B), Playwright/e2e run artifacts, generated build files (reverted before staging).
