@@ -317,21 +317,11 @@ export default function HomeView() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-16">
-      {/* Fluid-wave hero (brand art + pearl overlay waves) */}
-      <section className="relative left-1/2 mb-0 w-screen -translate-x-1/2 overflow-hidden bg-gradient-to-br from-teal-ocean via-teal-deep to-teal px-4 pb-24 pt-8 text-white">
-        <WaveDivider className="absolute bottom-0 left-0 text-surface dark:text-deep" />
-        <div className="relative mx-auto max-w-3xl text-center">
-          <p className="text-xs font-bold uppercase tracking-widest text-teal-100">
-            {locality}, {city}
-          </p>
-          <h1 className="mt-2 text-3xl font-extrabold leading-tight sm:text-4xl">
-            Everything nearby, one tap away
-          </h1>
-          <p className="mt-2 text-sm text-teal-100">
-            Shops, services, doctors and offers around you — discover and book locally.
-          </p>
+      {/* Slim search strip (the image banner below is the visual hero) */}
+      <section className="relative pt-4">
+        <div className="relative mx-auto max-w-2xl">
           <form
-            className="relative mx-auto mt-6 flex max-w-xl items-center rounded-full bg-white p-1.5 shadow-lg"
+            className="relative flex items-center rounded-full border border-teal-100 bg-white p-1.5 shadow-sm dark:border-slate-700 dark:bg-[#152232]"
             onSubmit={(e) => e.preventDefault()}
           >
             <input
@@ -369,24 +359,13 @@ export default function HomeView() {
               </ul>
             )}
           </form>
-          <div className="mt-3 flex flex-wrap justify-center gap-2 text-xs">
-            {['Electrician', 'Doctor', 'Grocery', 'AC repair'].map((term) => (
-              <Link
-                key={term}
-                href={`/search?q=${encodeURIComponent(term)}`}
-                className="rounded-full border border-white/50 bg-white/10 px-3 py-1 font-semibold text-white backdrop-blur transition hover:bg-white/25 active:scale-95"
-              >
-                {term}
-              </Link>
-            ))}
-          </div>
         </div>
       </section>
 
       <div ref={revealRef}>
-        {/* Banner carousel (admin-published slides) */}
+        {/* Banner carousel (admin-published slides) — the visual hero */}
         {slides.length > 0 && (
-          <section data-reveal className="mt-6">
+          <section data-reveal className="mt-4">
             <BannerCarousel slides={slides} />
           </section>
         )}
@@ -595,25 +574,6 @@ function CategoryGrid({ items, tone }: { items: Category[]; tone: 'shop' | 'pro'
   );
 }
 
-function WaveDivider({ className = '' }: { className?: string }) {
-  const wave =
-    'M0,64 C240,96 480,32 720,64 C960,96 1200,32 1440,64 L1440,128 L0,128 Z';
-  const doubled = `${wave} ${wave.replaceAll('1440', '2880')}`;
-  return (
-    <svg
-      aria-hidden
-      viewBox="0 0 2880 128"
-      preserveAspectRatio="none"
-      className={`pointer-events-none block h-16 w-[200%] ${className}`}
-      style={{ transform: 'translateX(-50%)' }}
-    >
-      <g className="wave-track">
-        <path d={doubled} fill="currentColor" opacity="0.35" transform="translate(0,-8)" />
-        <path d={doubled} fill="currentColor" />
-      </g>
-    </svg>
-  );
-}
 
 function QuickLinks() {
   const links = [

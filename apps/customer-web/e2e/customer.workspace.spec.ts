@@ -6,7 +6,8 @@ test.describe('Customer Website entry', () => {
   test('home renders search, categories and discovery rails', async ({ page }) => {
     await page.goto('');
     await expect(page.getByLabel('Search products, services and places').first()).toBeVisible();
-    await expect(page.getByText('Everything nearby, one tap away')).toBeVisible();
+    // Image banner carousel is the visual hero (admin-published slides).
+    await expect(page.getByLabel('Featured banners')).toBeVisible();
     // At least one category tile renders (live data or fallback set).
     await expect(page.getByText(/Grocery|Food|Doctors|Services/).first()).toBeVisible();
   });
