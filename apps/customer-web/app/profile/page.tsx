@@ -81,6 +81,16 @@ export default function ProfilePage() {
           <p className="mt-1 font-bold text-slate-900 dark:text-white">My Activity</p>
           <p className="text-xs text-slate-500">Buy again, book again &amp; timeline</p>
         </Link>
+        <Link href="/orders" className="rounded-card border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#152232]">
+          <p className="text-2xl">📦</p>
+          <p className="mt-1 font-bold text-slate-900 dark:text-white">My Orders</p>
+          <p className="text-xs text-slate-500">Track, invoices &amp; support</p>
+        </Link>
+        <Link href="/addresses" className="rounded-card border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#152232]">
+          <p className="text-2xl">📍</p>
+          <p className="mt-1 font-bold text-slate-900 dark:text-white">Saved addresses</p>
+          <p className="text-xs text-slate-500">Delivery &amp; service locations</p>
+        </Link>
         <Link href="/saved" className="rounded-card border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#152232]">
           <p className="text-2xl">🔖</p>
           <p className="mt-1 font-bold text-slate-900 dark:text-white">Saved places</p>

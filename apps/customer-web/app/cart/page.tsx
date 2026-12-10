@@ -6,6 +6,8 @@ import { Minus, Plus, ShoppingCart, Trash2 } from 'lucide-react';
 import { api, apiErrorMessage, envelopeData, getAccessToken } from '@/lib/api';
 import { fetchBusinessProducts } from '@/lib/data';
 import { formatINR, useCart } from '@/lib/store';
+import { AddressForm } from '@/app/addresses/page';
+import { emptyAddressForm, type CustomerAddress } from '@/lib/address';
 
 type Quote = {
   quote_id?: string;
@@ -29,32 +31,27 @@ export default function CartPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [placed, setPlaced] = useState<string | null>(null);
-  const [addresses, setAddresses] = useState<{ id: string; label?: string; address_text?: string; city?: string }[]>([]);
+  const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
+  const [showAddressForm, setShowAddressForm] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState('');
+
+  async function loadAddresses() {
+    try {
+      const res = await api.get('/customer/addresses');
+      const data = envelopeData<CustomerAddress[]>(res as never);
+      if (Array.isArray(data)) {
+        setAddresses(data);
+        setAddressId((prev) => prev || data.find((a) => a.is_default)?.id || data[0]?.id || '');
+      }
+    } catch {
+      // Addresses are optional for takeaway; delivery needs one (surfaced in UI).
+    }
+  }
 
   useEffect(() => {
     if (!getAccessToken()) return;
-    (async () => {
-      try {
-        const res = await api.get('/customer/addresses');
-        const data = envelopeData<unknown[]>(res as never);
-        if (Array.isArray(data)) {
-          setAddresses(
-            data.map((row) => {
-              const r = row as Record<string, unknown>;
-              return {
-                id: String(r.id ?? ''),
-                label: typeof r.label === 'string' ? r.label : undefined,
-                address_text: typeof r.address_text === 'string' ? r.address_text : undefined,
-                city: typeof r.city === 'string' ? r.city : undefined,
-              };
-            }),
-          );
-        }
-      } catch {
-        // Addresses are optional for takeaway; delivery needs one (surfaced in UI).
-      }
-    })();
+    const t = setTimeout(() => void loadAddresses(), 0);
+    return () => clearTimeout(t);
   }, []);
 
   async function refreshQuote() {
@@ -240,7 +237,7 @@ export default function CartPage() {
           ))}
         </div>
         {fulfillment === 'delivery' && (
-          <label className="mt-3 block">
+          <div className="mt-3">
             <span className="mb-1 block text-xs font-semibold text-slate-500">Delivery address</span>
             {addresses.length > 0 ? (
               <select
@@ -254,14 +251,32 @@ export default function CartPage() {
                 <option value="">Select an address…</option>
                 {addresses.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {[a.label, a.address_text, a.city].filter(Boolean).join(' · ')}
+                    {[a.label, a.address_line1, a.locality, a.city].filter(Boolean).join(' · ')}
                   </option>
                 ))}
               </select>
             ) : (
-              <p className="text-sm text-slate-500">No saved address found — sign in on the mobile app to add one, or choose Takeaway.</p>
+              <p className="text-sm text-slate-500">No saved address yet — add one below, or choose Takeaway.</p>
             )}
-          </label>
+            <button
+              type="button"
+              className="mt-2 text-sm font-bold text-teal hover:underline"
+              onClick={() => setShowAddressForm((v) => !v)}
+            >
+              {showAddressForm ? 'Hide address form' : '+ Add a new address'}
+            </button>
+            {showAddressForm && (
+              <AddressForm
+                initial={emptyAddressForm}
+                onCancel={() => setShowAddressForm(false)}
+                onSaved={() => {
+                  setShowAddressForm(false);
+                  setQuote(null);
+                  void loadAddresses();
+                }}
+              />
+            )}
+          </div>
         )}
         <label className="mt-3 block">
           <span className="mb-1 block text-xs font-semibold text-slate-500">Notes for the store (optional)</span>

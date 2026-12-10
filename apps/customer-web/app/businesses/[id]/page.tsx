@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { BadgeCheck, Clock3, MapPin, Phone, Star } from 'lucide-react';
 import { fetchBusinessDetail } from '@/lib/data';
@@ -289,18 +290,19 @@ function BusinessInner() {
         ? `${formatINR(service.indicative_price_min)}–${formatINR(service.indicative_price_max)}`
         : formatINR(service.indicative_price_min)
       : null;
+    const businessId = business?.id ?? '';
     return (
       <article className="rounded-card border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#152232]">
         <p className="font-bold text-slate-900 dark:text-white">{service.name}</p>
         {service.description && <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{service.description}</p>}
         <div className="mt-3 flex items-center justify-between">
           <span className="text-sm font-extrabold text-teal">{price ?? 'Price on request'}</span>
-          <a
-            href={`/search?q=${encodeURIComponent(service.name)}`}
-            className="rounded-full bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-deep hover:bg-teal-100 dark:bg-[#12323B] dark:text-teal-100"
+          <Link
+            href={`/businesses/${businessId}/book?service=${service.id}`}
+            className="rounded-full bg-teal px-3.5 py-1.5 text-xs font-bold text-white hover:bg-teal-deep"
           >
-            Enquire
-          </a>
+            Book service
+          </Link>
         </div>
       </article>
     );
