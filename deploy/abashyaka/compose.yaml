@@ -65,8 +65,9 @@ services:
       DB_USER: abashyaka_api
       DB_PASSWORD: ${DB_APP_PASSWORD:?Set the restricted PostgreSQL application password}
       JWT_SECRET: ${JWT_SECRET:?Set a unique JWT signing secret}
-      SMS_PROVIDER: stub
-      QA_OTP_DELIVERY_ENABLED: "false"
+      SMS_PROVIDER: qa_http
+      QA_OTP_DELIVERY_ENABLED: "true"
+      QA_OTP_DELIVERY_URL: http://qa-otp-inbox:8090
       RIDER_DISPATCH_ENABLED: "true"
       RIDER_EARNINGS_ALLOW_SYNTHETIC: "false"
       RIDER_EARNINGS_POSTING_ENABLED: "false"
@@ -107,8 +108,41 @@ services:
       retries: 10
     # Existing edge bridge supplies the outbound gateway for Firebase OAuth.
     # PostgreSQL and MinIO remain attached only to the internal data network.
-    networks: [data, app, edge]
+    networks: [data, app, edge, qaotp]
     mem_limit: 768m
+
+  # Isolated QA OTP inbox helper (AUTH-OTP-01/02 pattern): root-owned
+  # tmpfs inbox, writer endpoint for the API, capability-scoped reader on
+  # host loopback only. Not routed through public Nginx.
+  qa-otp-inbox:
+    <<: *service
+    container_name: abashyaka-qa-otp-inbox
+    profiles: [qaotp]
+    build:
+      context: ../../backend
+      target: qa-otp-inbox
+    user: "0:0"
+    tmpfs:
+      - /run/qa-otp:rw,noexec,nosuid,nodev,size=1m,mode=0700,uid=0,gid=0
+    environment:
+      APP_ENV: qa
+      QA_OTP_READER_ENABLED: "true"
+      QA_OTP_INBOX_DIR: /run/qa-otp
+      QA_OTP_LISTEN_ADDR: ":8090"
+      QA_OTP_RUN_ID: ${QA_OTP_RUN_ID:?Set the QA OTP run ID}
+      QA_OTP_RUNNER_ID: ${QA_OTP_RUNNER_ID:-qa-runner-dev}
+      QA_OTP_RUNNER_SECRET: ${QA_OTP_RUNNER_SECRET:?Set the QA OTP runner secret}
+      QA_OTP_WRITER_SECRET: ${QA_OTP_WRITER_TOKEN:?Set the QA OTP writer token}
+      QA_OTP_ALLOWLIST: ${QA_OTP_ALLOWLIST:?Set the QA OTP allowlist}
+    ports:
+      - "127.0.0.1:18085:8090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [qaotp]
+    mem_limit: 128m
 
   admin:
     <<: *service
@@ -207,6 +241,10 @@ networks:
   app:
     internal: true
   edge:
+  # Phase 9A.2 Option A: isolated QA OTP inbox segment. Only api +
+  # qa-otp-inbox attach; the reader port is published to host loopback only.
+  qaotp:
+    internal: true
 
 volumes:
   postgres:

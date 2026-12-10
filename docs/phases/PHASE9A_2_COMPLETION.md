@@ -48,6 +48,18 @@ Authenticated end-to-end (login → address create → order placement → track
 - Invoice links use the existing customer PDF route in a new tab (session-held token may require re-auth in some browsers — noted in UI).
 - No Cloudflare/DNS changes executed (remotely managed + approval-gated by repo policy).
 
+## Option A executed (10 Dec 2026) — authenticated pass complete
+
+Per founder approval, scoped QA OTP was enabled on the **dev stack only** using the existing AUTH-OTP-01/02 design (no auth weakening):
+
+- Restored the QA inbox helper (`backend/cmd/qa-otp-inbox`, existing reviewed code) as compose service `qa-otp-inbox` (profile `qaotp`): root-owned mode-0700 tmpfs `/run/qa-otp`, writer endpoint for the API, capability-scoped single-use reader published to host loopback `127.0.0.1:18085` only. Private `qaotp` network segment contains just api + inbox.
+- API env: `SMS_PROVIDER=qa_http`, `QA_OTP_DELIVERY_ENABLED=true`, `QA_OTP_DELIVERY_URL=http://qa-otp-inbox:8090`; existing allowlist/run-id/writer token reused; runner secret generated into the secrets file (never logged).
+- **Bug found & fixed during wiring:** startup `FCM_TEST_OTP_ENABLED=true` unconditionally overrode the qa_http provider (`SetOTPProvider` after `NewService`), causing 503s. Now qa_http takes precedence when explicitly enabled; FCM test path unchanged otherwise.
+- **OTP round-trip proven:** request 202 (no code in response) → scoped read 200 → replay 404 (single-use) → verify 200 with tokens → authenticated `/customer/activity|saved|preferences` 200.
+- **Browser pass (Playwright, real UI):** login via normal OTP form (code retrieved once through the scoped reader, never printed) → Profile renders → **address created through the real form** (validation requires 6-digit PIN — spec fixed) → Orders + My Activity render. Full suite **9/9 PASS** vs live container (one rerun hit the server's hourly OTP request cap on the probe phone — rate limiting working as designed; confirmed green on a second synthetic identity).
+- Apex: nginx vhost for `abashyaka.com`/`www` added (`/` → 302 `/customer/`, verified 302+title via Host header). Public activation still needs the dashboard route (below).
+- The temporary host loopback relay used for the reader during verification was stopped afterwards; the inbox container itself stays healthy for future QA runs (start with `--profile qaotp`).
+
 ## Recommended next task
 
-**9A.3 / operations:** founder-approved Cloudflare hostname activation (above), then healthy-network device/browser pass for authenticated checkout (needs QA OTP), address-on-web verification included.
+**9A.3 / operations:** founder-approved Cloudflare hostname activation (above), then healthy-network device captures for the deferred 8C.7/8C.8 populated screens (now unblocked by the same QA OTP path on mobile via FCM-test or qa_http).

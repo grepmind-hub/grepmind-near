@@ -38,7 +38,7 @@ export default function LoginPage() {
     try {
       const res = await api.post('/auth/otp/verify', {
         phone_e164: phone.trim(),
-        otp: otp.trim(),
+        otp_code: otp.trim(),
         challenge_id: challengeId,
       });
       const data = envelopeData<{ access_token: string; refresh_token: string }>(res as never);
