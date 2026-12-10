@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import './wave-animations.css';
 import { CartProvider } from '@/lib/store';
 import { SiteHeader } from '@/components/SiteHeader';
 import { SiteFooter } from '@/components/SiteFooter';

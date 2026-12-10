@@ -5,6 +5,7 @@ import type {
   Category,
   CatalogItem,
   ExploreFeed,
+  HomeConfiguration,
   HomeFeed,
   Offer,
   Product,
@@ -34,6 +35,18 @@ export async function fetchCategories(): Promise<Category[]> {
   const res = await api.get('/categories');
   const data = envelopeData<Category[]>(res as never);
   return Array.isArray(data) ? data : [];
+}
+
+/** Admin-published home configuration incl. banner slides (server-filtered). */
+export async function fetchHomeConfiguration(): Promise<HomeConfiguration> {
+  const res = await api.get('/app-ui/home');
+  const data = envelopeData<HomeConfiguration>(res as never);
+  return {
+    slides: Array.isArray(data?.slides) ? data.slides : [],
+    categories: data?.categories,
+    sections: data?.sections,
+    autoplay_seconds: data?.autoplay_seconds,
+  };
 }
 
 export async function fetchBusinesses(params: {

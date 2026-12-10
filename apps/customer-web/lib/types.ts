@@ -159,3 +159,26 @@ export type LocationPref = {
   city: string;
   locality: string;
 };
+
+// GET /app-ui/home published slide (homeSlide in app_home.go; server already
+// window/locality/eligibility-filters these).
+export type HomeSlide = {
+  id: string;
+  image_url: string;
+  alt: string;
+  size?: string;
+  fit?: string;
+  placement?: string;
+  target_kind: string;
+  target_id: string;
+  business_id?: string;
+  grocery_product?: boolean;
+  sponsored: boolean;
+};
+
+export type HomeConfiguration = {
+  sections?: { key: string; visible: boolean; limit: number; hide_empty: boolean }[];
+  categories?: { key: string; label: string }[];
+  slides: HomeSlide[];
+  autoplay_seconds?: number;
+};
