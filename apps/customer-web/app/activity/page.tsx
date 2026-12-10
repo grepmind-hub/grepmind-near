@@ -1,0 +1,216 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { api, apiErrorMessage, envelopeData, getAccessToken } from '@/lib/api';
+import { fetchBusinessProducts } from '@/lib/data';
+import { formatINR, useCart } from '@/lib/store';
+import type { CatalogItem } from '@/lib/types';
+
+type Activity = {
+  kind: string;
+  id: string;
+  reference_code?: string;
+  title: string;
+  subtitle?: string;
+  business_name?: string;
+  status: string;
+  amount?: number;
+  occurred_at: string;
+  has_invoice?: boolean;
+};
+
+type BuyAgain = CatalogItem;
+type BookAgain = CatalogItem & { price_min?: number; price_max?: number };
+
+export default function ActivityPage() {
+  const router = useRouter();
+  const cart = useCart();
+  const [buyAgain, setBuyAgain] = useState<BuyAgain[]>([]);
+  const [bookAgain, setBookAgain] = useState<BookAgain[]>([]);
+  const [timeline, setTimeline] = useState<Activity[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
+
+  useEffect(() => {
+    if (!getAccessToken()) {
+      router.replace('/login');
+      return;
+    }
+    const t = setTimeout(() => {
+    void (async () => {
+      setLoading(true);
+      try {
+        const [buy, book, act] = await Promise.all([
+          api.get('/customer/buy-again'),
+          api.get('/customer/book-again'),
+          api.get('/customer/activity', { params: { limit: 50 } }),
+        ]);
+        setBuyAgain(envelopeData<BuyAgain[]>(buy as never) ?? []);
+        setBookAgain(envelopeData<BookAgain[]>(book as never) ?? []);
+        setTimeline(envelopeData<Activity[]>(act as never) ?? []);
+      } catch (err) {
+        setError(apiErrorMessage(err, 'Could not load your activity.'));
+      } finally {
+        setLoading(false);
+      }
+    })();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [router]);
+
+  async function readd(item: BuyAgain) {
+    setMsg('');
+    try {
+      const fresh = await fetchBusinessProducts(item.business_id);
+      const product = fresh.find((p) => p.id === item.id);
+      if (!product || product.price == null || product.is_published === false || product.stock_status === 'out_of_stock') {
+        setMsg('That item is no longer available at its current price or stock.');
+        return;
+      }
+      cart.add({
+        productId: product.id,
+        productName: product.name,
+        businessId: product.business_id,
+        businessName: item.business_name,
+        unitPrice: product.price,
+        imageUrl: product.image_url,
+      });
+      setMsg(`Added ${product.name} to cart at ${formatINR(product.price)}.`);
+    } catch {
+      setMsg('Could not refresh that product. Please try again.');
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-4xl space-y-3 px-4 py-8" aria-label="Loading">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="h-24 animate-pulse rounded-card bg-teal-50 dark:bg-slate-800" />
+        ))}
+      </div>
+    );
+  }
+
+  const empty = buyAgain.length === 0 && bookAgain.length === 0 && timeline.length === 0;
+
+  return (
+    <div className="mx-auto max-w-4xl px-4 py-6">
+      <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">My Activity</h1>
+      {error && <p className="mt-4 rounded-card border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+      {msg && <p className="mt-4 rounded-card border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{msg}</p>}
+
+      {empty && (
+        <div className="mt-10 text-center">
+          <p className="text-4xl">🧾</p>
+          <p className="mt-3 font-bold text-slate-800 dark:text-white">No activity yet</p>
+          <p className="mt-1 text-sm text-slate-500">Your orders, service bookings and appointments will appear here.</p>
+        </div>
+      )}
+
+      {buyAgain.length > 0 && (
+        <section className="mt-8">
+          <h2 className="text-base font-extrabold text-slate-900 dark:text-white">Buy again</h2>
+          <p className="text-xs text-slate-500">At current prices — confirm before adding</p>
+          <div className="mt-3 divide-y divide-slate-100 rounded-card border border-teal-100 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-[#152232]">
+            {buyAgain.map((item) => (
+              <div key={item.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-slate-900 dark:text-white">{item.name}</p>
+                  <p className="text-xs text-slate-500">{item.business_name}</p>
+                </div>
+                <span className="shrink-0 text-sm font-extrabold text-teal">{item.price != null ? formatINR(item.price) : ''}</span>
+                <button
+                  className="shrink-0 rounded-full bg-teal px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-deep"
+                  onClick={() => void readd(item)}
+                >
+                  Add to cart
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {bookAgain.length > 0 && (
+        <section className="mt-8">
+          <h2 className="text-base font-extrabold text-slate-900 dark:text-white">Book again</h2>
+          <p className="text-xs text-slate-500">Repeat a service you completed before</p>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {bookAgain.map((item) => (
+              <div key={item.id} className="rounded-card border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#152232]">
+                <p className="font-bold text-slate-900 dark:text-white">{item.name}</p>
+                <p className="text-xs text-slate-500">{item.business_name}</p>
+                <p className="mt-2 text-sm font-extrabold text-teal">
+                  {item.price_min != null
+                    ? `${formatINR(item.price_min)}${item.price_max != null && item.price_max !== item.price_min ? `–${formatINR(item.price_max)}` : ''}`
+                    : 'Price on request'}
+                </p>
+                <Link
+                  href={`/businesses/${item.business_id}`}
+                  className="mt-3 inline-block rounded-full bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-deep hover:bg-teal-100 dark:bg-[#12323B] dark:text-teal-100"
+                >
+                  View &amp; book fresh quotation
+                </Link>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {timeline.length > 0 && (
+        <section className="mt-8">
+          <h2 className="text-base font-extrabold text-slate-900 dark:text-white">Recent activity</h2>
+          <div className="mt-3 space-y-2">
+            {timeline.map((a) => (
+              <article
+                key={`${a.kind}-${a.id}`}
+                className="rounded-card border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#152232]"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-slate-900 dark:text-white">{a.title}</p>
+                    <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                      {[kindLabel(a.kind), a.business_name, a.reference_code, fmtDate(a.occurred_at)]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-deep dark:bg-[#12323B] dark:text-teal-100">
+                    {humanStatus(a.status)}
+                  </span>
+                </div>
+                <div className="mt-2 flex items-center gap-3">
+                  {a.amount != null && <span className="text-sm font-extrabold text-slate-800 dark:text-white">{formatINR(a.amount)}</span>}
+                  {a.has_invoice && (
+                    <span className="text-xs font-semibold text-teal">Invoice available</span>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function kindLabel(kind: string): string {
+  if (kind === 'order') return 'Order';
+  if (kind === 'appointment') return 'Appointment';
+  return 'Service';
+}
+
+function humanStatus(status: string): string {
+  const cleaned = status.replaceAll('_', ' ').trim();
+  return cleaned ? cleaned[0].toUpperCase() + cleaned.slice(1) : status;
+}
+
+function fmtDate(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? iso
+    : d.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+}
