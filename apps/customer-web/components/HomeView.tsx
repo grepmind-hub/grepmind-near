@@ -22,7 +22,7 @@ const FALLBACK_CATEGORIES: Category[] = [
   { slug: 'medicines', name: 'Pharmacy' },
 ];
 
-const categoryEmoji: Record<string, string> = {
+const categoryIcons: Record<string, string> = {
   food: '🍽️',
   restaurant: '🍽️',
   grocery: '🛒',
@@ -47,6 +47,35 @@ const categoryEmoji: Record<string, string> = {
   construction: '🏗️',
   automobile: '🚗',
   education: '🎓',
+  electrician: '⚡',
+  carpenter: '🪚',
+  tailor: '✂️',
+  general: '🧺',
+  plumber: '🔩',
+  painting: '🎨',
+  home_painting_decor: '🎨',
+  home_decor: '🪔',
+  cleaning: '🧹',
+  home_cleaning: '🧹',
+  ac_mechanic: '❄️',
+  ac_repair: '❄️',
+  events: '🎉',
+  events_catering: '🎉',
+  agriculture: '🌾',
+  furniture: '🛋️',
+  home_furniture: '🛋️',
+  mobile_repair: '📱',
+  computer_laptop_repair: '💻',
+  pest_control: '🐜',
+  packers_movers: '🚚',
+  laundry: '👕',
+  cctv_installation: '📹',
+  solar_installation: '☀️',
+  inverter_battery: '🔋',
+  vehicle_repair: '🔧',
+  gardening: '🌱',
+  welder_fabrication: '🔥',
+  mason_construction: '🧱',
 };
 
 export default function HomeView() {
@@ -118,7 +147,7 @@ export default function HomeView() {
   return (
     <div className="mx-auto max-w-6xl px-4 pb-16">
       {/* Hero search */}
-      <section className="relative -mx-4 mb-6 overflow-hidden bg-gradient-to-br from-teal-ocean via-teal-deep to-primary px-4 pb-28 pt-8 text-white">
+      <section className="relative left-1/2 mb-6 w-screen -translate-x-1/2 overflow-hidden bg-gradient-to-br from-teal-ocean via-teal-deep to-primary px-4 pb-10 pt-8 text-white">
         <div className="mx-auto max-w-3xl text-center">
           <p className="text-xs font-bold uppercase tracking-widest text-teal-200">
             {locality}, {city}
@@ -183,7 +212,7 @@ export default function HomeView() {
       </section>
 
       {/* Categories */}
-      <section aria-label="Categories" className="-mt-20 mb-8">
+      <section aria-label="Categories" className="mb-8">
         <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
           {categories.slice(0, 12).map((c) => (
             <Link
@@ -191,7 +220,7 @@ export default function HomeView() {
               href={`/search?category=${encodeURIComponent(c.slug)}`}
               className="flex flex-col items-center gap-1.5 rounded-card border border-teal-100 bg-white p-4 text-center shadow-sm transition hover:shadow-md dark:border-slate-800 dark:bg-[#152232]"
             >
-              <span className="text-2xl">{categoryEmoji[c.slug] ?? '🏪'}</span>
+              <span className="text-[28px] leading-none">{categoryIcons[c.slug] ?? '🏪'}</span>
               <span className="text-xs font-bold text-slate-800 dark:text-slate-100">{c.name}</span>
             </Link>
           ))}
