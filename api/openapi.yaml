@@ -1362,6 +1362,576 @@ paths:
         '200':
           description: professional profiles
 
+  /search:
+    get:
+      summary: Universal grouped search across businesses, products, services and doctors
+      description: >
+        Phase 8C.2. Optional authentication: signed-in users get recent
+        searches and engagement recording; anonymous cold-start is supported.
+        Eligibility gates (approved/published/coverage) mirror discovery.
+      tags: [search]
+      parameters:
+        - name: q
+          in: query
+          schema: {type: string, maxLength: 100}
+        - name: city
+          in: query
+          schema: {type: string}
+        - name: locality
+          in: query
+          schema: {type: string}
+        - name: category
+          in: query
+          schema: {type: string}
+        - name: lat
+          in: query
+          schema: {type: number}
+        - name: lng
+          in: query
+          schema: {type: number}
+        - name: radius_m
+          in: query
+          schema: {type: integer, minimum: 100, maximum: 50000, default: 5000}
+        - name: open_now
+          in: query
+          schema: {type: boolean}
+        - name: available_now
+          in: query
+          schema: {type: boolean}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 50, default: 20}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        '200':
+          description: grouped results by entity type
+  /search/suggestions:
+    get:
+      summary: Autocomplete suggestions (prefix/trigram) plus signed-in recents
+      tags: [search]
+      parameters:
+        - name: q
+          in: query
+          schema: {type: string, maxLength: 100}
+      responses:
+        '200':
+          description: suggestions
+  /customer/preferences:
+    get:
+      summary: Customer personalization preferences with lazy defaults
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: preferences
+    patch:
+      summary: Update personalization preferences (present fields only)
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                favorite_categories: {type: array, items: {type: string}, maxItems: 32}
+                personalization_opt_out: {type: boolean}
+                marketing_opt_in: {type: boolean}
+                quiet_hours: {type: object}
+                preferred_language: {type: string, enum: [en, or]}
+                notification_preferences: {type: object}
+      responses:
+        '200':
+          description: updated preferences
+        '400':
+          description: validation error
+  /experience/events:
+    post:
+      summary: Record a validated engagement event (rate-limited, taxonomy-enforced)
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event_type]
+              properties:
+                event_type: {type: string}
+                entity_type: {type: string}
+                entity_id: {type: string, maxLength: 80}
+                locality_id: {type: string, format: uuid}
+      responses:
+        '201':
+          description: recorded
+        '400':
+          description: validation error
+        '429':
+          description: rate limited
+
+  /admin/search/aliases:
+    get:
+      summary: List search aliases (admin)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: aliases
+    post:
+      summary: Create a search alias (admin)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [term, locale, canonical]
+              properties:
+                term: {type: string, maxLength: 80}
+                locale: {type: string, enum: [en, or, romanized]}
+                canonical: {type: string, maxLength: 80}
+                weight: {type: integer, minimum: 1, maximum: 200}
+                is_active: {type: boolean}
+      responses:
+        '201':
+          description: created
+        '400':
+          description: validation error
+        '409':
+          description: duplicate alias
+  /admin/search/aliases/{id}:
+    patch:
+      summary: Update a search alias (admin)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                term: {type: string, maxLength: 80}
+                locale: {type: string, enum: [en, or, romanized]}
+                canonical: {type: string, maxLength: 80}
+                weight: {type: integer, minimum: 1, maximum: 200}
+                is_active: {type: boolean}
+      responses:
+        '200':
+          description: updated
+        '404':
+          description: alias not found
+
+  /experience/recommendations:
+    get:
+      summary: Ranked organic recommendations plus separately-labeled sponsored placements
+      description: >
+        Phase 8C.5 deterministic scorer (preference/distance/popularity/
+        affinity/review weights from recommendation_settings). Optional
+        auth; opted-out users get preference-neutral ranking. Sponsored
+        items are returned in their own array and flagged — never blended
+        into organic results.
+      tags: [experience]
+      parameters:
+        - name: city
+          in: query
+          schema: {type: string}
+        - name: locality
+          in: query
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 50, default: 10}
+      responses:
+        '200':
+          description: organic + sponsored recommendations
+  /experience/explore:
+    get:
+      summary: Explore discovery feed (trending, new businesses, offers, collections)
+      description: >
+        Phase 8C.6 aggregate, non-personalized Explore sections. Trending
+        mirrors the Home engagement source; new businesses are approved
+        listings added within 60 days; offers are published and inside
+        their window; collections are admin-curated category groupings
+        whose items are resolved against currently eligible businesses
+        (count zero collections are omitted).
+      tags: [experience]
+      parameters:
+        - name: city
+          in: query
+          schema: {type: string}
+        - name: locality
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: explore feed sections
+  /customer/saved:
+    get:
+      summary: Typed saved items grouped by entity type (auth)
+      description: >
+        Phase 8C.7. Returns the signed-in customer's saved businesses,
+        products, services and doctors, each resolved against current
+        eligibility (gone/ineligible entities are omitted).
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: grouped saved items
+    post:
+      summary: Save an entity (auth)
+      description: >
+        Validates current eligibility first (404 when unavailable).
+        Business saves dual-write the legacy favorites table.
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entity_type, entity_id]
+              properties:
+                entity_type: {type: string, enum: [business, product, service, doctor]}
+                entity_id: {type: string}
+      responses:
+        '201':
+          description: saved
+        '404':
+          description: entity unavailable
+  /customer/saved/{entityType}/{entityId}:
+    delete:
+      summary: Remove a saved entity (auth)
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: entityType, in: path, required: true, schema: {type: string}}
+        - {name: entityId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: removed
+  /customer/follows:
+    get:
+      summary: Followed businesses (auth)
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: followed businesses
+  /customer/follows/{businessId}:
+    post:
+      summary: Toggle follow for a business (auth)
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: businessId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: new follow state
+        '404':
+          description: business unavailable
+  /experience/recently-viewed:
+    get:
+      summary: Recently viewed items (auth)
+      description: >
+        Most recent viewed listings/products/services resolved against
+        current eligibility. Empty when the customer opted out of
+        personalization.
+      tags: [experience]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: recently viewed items
+    delete:
+      summary: Clear viewing history (auth)
+      tags: [experience]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: history cleared
+  /experience/recently-viewed/{entityType}/{entityId}:
+    delete:
+      summary: Remove one recently-viewed item (auth)
+      tags: [experience]
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: entityType, in: path, required: true, schema: {type: string}}
+        - {name: entityId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: removed
+  /customer/activity:
+    get:
+      summary: Unified customer activity timeline (auth)
+      description: >
+        Phase 8C.8. Orders, service requests and doctor appointments for
+        the signed-in customer, newest first. Order rows flagged
+        has_invoice when a generated billing PDF exists.
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 30}}
+      responses:
+        '200':
+          description: activity timeline
+  /customer/buy-again:
+    get:
+      summary: Revalidated buy-again products (auth)
+      description: >
+        Phase 8C.8. Products from completed orders, revalidated against
+        current price, publication, stock and partner eligibility.
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: buy-again items
+  /customer/book-again:
+    get:
+      summary: Revalidated book-again services (auth)
+      description: >
+        Phase 8C.8. Services from completed requests where the service is
+        still active and the professional still accepts requests.
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: book-again items
+  /admin/experience/overview:
+    get:
+      summary: Experience overview aggregates (admin)
+      description: >
+        Phase 8C.9 aggregate-only CX counts (saved items, follows,
+        collections, sponsored active, aliases, preferences/opt-outs,
+        7-day engagement totals). No per-customer rows.
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: overview aggregates
+  /admin/experience/analytics:
+    get:
+      summary: Engagement analytics (admin)
+      description: >
+        Phase 8C.9 aggregate-only engagement analytics: daily series,
+        totals by event type, and top search terms for the window.
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: days, in: query, schema: {type: integer, minimum: 1, maximum: 30, default: 7}}
+      responses:
+        '200':
+          description: engagement analytics
+        '400':
+          description: invalid days window
+  /admin/experience/collections:
+    get:
+      summary: List featured collections (admin)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: collections
+    post:
+      summary: Create a featured collection (admin)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: created collection
+  /admin/experience/collections/{id}:
+    patch:
+      summary: Update a featured collection (admin)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: updated collection
+    delete:
+      summary: Delete a featured collection (admin)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: deleted
+  /customer/price-alerts:
+    get:
+      summary: Active price alerts with current prices (auth)
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: active price alerts
+    post:
+      summary: Watch a product for price drops (auth)
+      description: >
+        Phase 8C.10. Baseline is the product's current price at
+        subscription time; a notification fires when the merchant price
+        drops below it.
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [product_id]
+              properties:
+                product_id: {type: string}
+      responses:
+        '201':
+          description: alert created
+        '404':
+          description: product unavailable
+  /customer/price-alerts/{productId}:
+    delete:
+      summary: Deactivate a price alert (auth)
+      tags: [customer]
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: productId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: deactivated
+  /admin/experience/recommendation-settings:
+    get:
+      summary: Read recommendation weights (admin)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: settings
+    patch:
+      summary: Update recommendation weights/enabled (admin)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                weights:
+                  type: object
+                  properties:
+                    preference: {type: number, minimum: 0, maximum: 100}
+                    distance: {type: number, minimum: 0, maximum: 100}
+                    popularity: {type: number, minimum: 0, maximum: 100}
+                    affinity: {type: number, minimum: 0, maximum: 100}
+                    review: {type: number, minimum: 0, maximum: 100}
+                enabled: {type: boolean}
+      responses:
+        '200':
+          description: updated settings
+  /admin/experience/sponsored:
+    get:
+      summary: List sponsored placements (admin)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: placements
+    post:
+      summary: Create a draft sponsored placement (maker-checker; activator must differ)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entity_type, entity_id, starts_at, ends_at]
+              properties:
+                entity_type: {type: string, enum: [business, product, service]}
+                entity_id: {type: string, maxLength: 80}
+                business_id: {type: string, format: uuid}
+                starts_at: {type: string, format: date-time}
+                ends_at: {type: string, format: date-time}
+      responses:
+        '201':
+          description: draft created
+  /admin/experience/sponsored/{id}:
+    patch:
+      summary: Approve/activate or edit a sponsored placement (maker-checker enforced)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                approve: {type: boolean}
+                is_active: {type: boolean}
+                starts_at: {type: string, format: date-time}
+                ends_at: {type: string, format: date-time}
+      responses:
+        '200':
+          description: updated
+        '404':
+          description: placement not found
+        '409':
+          description: creator cannot approve own placement
+
   /admin/businesses/{id}/listing-visibility:
     get:
       tags: [admin]
@@ -1818,6 +2388,29 @@ paths:
                       $ref: '#/components/schemas/Business'
                   meta:
                     $ref: '#/components/schemas/Meta'
+
+  /nearby/doctors:
+    get:
+      summary: Verified doctors at approved consultation locations near a point
+      description: >
+        Phase 8C.6 Nearby consultation layer. Returns consultation
+        locations (doctor at a clinic/hospital/pharmacy premises) ordered
+        by real PostGIS distance. Only verified, publicly approved
+        doctors with approved, active locations at approved businesses
+        are included; coordinates come from the public premises only.
+      tags: [discovery]
+      parameters:
+        - in: query
+          name: city
+          description: Exact selected-city filter.
+          schema: {type: string, maxLength: 120}
+        - $ref: '#/components/parameters/Lat'
+        - $ref: '#/components/parameters/Lng'
+        - $ref: '#/components/parameters/RadiusM'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Nearby doctor consultation locations
 
   # ---------------------------------------------------------------
   # Favourites

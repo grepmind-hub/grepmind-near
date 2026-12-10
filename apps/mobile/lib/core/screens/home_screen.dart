@@ -11,7 +11,7 @@ import 'package:grepmind_mobile/core/screens/explore_screen.dart';
 import 'package:grepmind_mobile/core/screens/doctor_directory_screen.dart';
 import 'package:grepmind_mobile/core/screens/doctor_profile_screen.dart';
 import 'package:grepmind_mobile/core/screens/search_results_screen.dart';
-import 'package:grepmind_mobile/core/screens/local_listing_search_screen.dart';
+import 'package:grepmind_mobile/core/screens/universal_search_screen.dart';
 import 'package:grepmind_mobile/core/screens/home_new_near_you_screen.dart';
 import 'package:grepmind_mobile/core/screens/category_destination.dart';
 import 'package:grepmind_mobile/core/screens/grocery_shopping_screen.dart';
@@ -60,6 +60,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           (key: 'doctors', visible: true, limit: 20, hideEmpty: false),
           (key: 'offers', visible: true, limit: 20, hideEmpty: true),
           (key: 'new', visible: true, limit: 20, hideEmpty: false),
+          (key: 'recommended', visible: true, limit: 10, hideEmpty: true),
+          (key: 'trending', visible: true, limit: 10, hideEmpty: true),
+          (key: 'buy_again', visible: true, limit: 10, hideEmpty: true),
+          (key: 'book_again', visible: true, limit: 10, hideEmpty: true),
+          (key: 'recently_viewed', visible: true, limit: 10, hideEmpty: true),
+          (key: 'sponsored', visible: true, limit: 10, hideEmpty: true),
           (key: 'open', visible: true, limit: 20, hideEmpty: false),
           (key: 'services', visible: true, limit: 20, hideEmpty: false),
         ];
@@ -78,6 +84,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     };
     final serviceBusinesses = (feedData?.services ?? const <Business>[])
         .where((business) => !usedBusinessIds.contains(business.id))
+        .toList(growable: false);
+    // Personalized sections (8C.4): drop businesses already shown above so
+    // rails never repeat the same shop.
+    List<HomeCatalogItem> dedupCatalog(List<HomeCatalogItem> items) => items
+        .where((item) => !usedBusinessIds.contains(item.businessId))
+        .toList(growable: false);
+    final recommendedItems = dedupCatalog(feedData?.recommended ?? const []);
+    final trendingItems = dedupCatalog(feedData?.trending ?? const []);
+    // Sponsored items already shown organically (e.g. just viewed) are
+    // dropped so the same shop never appears twice on Home; the Sponsored
+    // badge/pill still marks every promoted card that remains.
+    final recentBusinessIds = (feedData?.recentlyViewed ?? const [])
+        .map((item) => item.businessId)
+        .toSet();
+    final sponsoredItems = (feedData?.sponsored ?? const [])
+        .where((item) => !recentBusinessIds.contains(item.businessId))
         .toList(growable: false);
     return Scaffold(
       backgroundColor: context.abashyaka.canvas,
@@ -102,7 +124,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       context,
                       MaterialPageRoute(
                         builder: (_) =>
-                            LocalListingSearchScreen(initialQuery: trimmed),
+                            UniversalSearchScreen(initialQuery: trimmed),
                       ),
                     );
                   },
@@ -236,6 +258,100 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         context,
                       ),
                     ],
+                  'recommended'
+                      when !feed.hasValue || recommendedItems.isNotEmpty =>
+                    [
+                      SliverToBoxAdapter(
+                        child: _SectionHeading(
+                          title: 'Recommended for you',
+                          subtitle: 'Picked for your locality and interests',
+                          action: 'See all',
+                          onAction: () => _openExplore(context),
+                        ),
+                      ),
+                      _newArrivalsRail(
+                        feed,
+                        recommendedItems.take(section.limit).toList(),
+                        context,
+                      ),
+                    ],
+                  'trending' when !feed.hasValue || trendingItems.isNotEmpty =>
+                    [
+                      SliverToBoxAdapter(
+                        child: _SectionHeading(
+                          title: 'Trending nearby',
+                          subtitle: 'Popular with neighbours this week',
+                          action: 'See all',
+                          onAction: () => _openExplore(context),
+                        ),
+                      ),
+                      _newArrivalsRail(
+                        feed,
+                        trendingItems.take(section.limit).toList(),
+                        context,
+                      ),
+                    ],
+                  'buy_again' when (feedData?.buyAgain.isNotEmpty ?? false) => [
+                    SliverToBoxAdapter(
+                      child: _SectionHeading(
+                        title: 'Buy again',
+                        subtitle: 'Your previous orders, at current prices',
+                      ),
+                    ),
+                    _newArrivalsRail(
+                      feed,
+                      (feedData?.buyAgain ?? const <HomeCatalogItem>[])
+                          .take(section.limit)
+                          .toList(),
+                      context,
+                    ),
+                  ],
+                  'book_again' when (feedData?.bookAgain.isNotEmpty ?? false) =>
+                    [
+                      SliverToBoxAdapter(
+                        child: _SectionHeading(
+                          title: 'Book again',
+                          subtitle: 'Repeat a service you completed before',
+                        ),
+                      ),
+                      _newArrivalsRail(
+                        feed,
+                        (feedData?.bookAgain ?? const <HomeCatalogItem>[])
+                            .take(section.limit)
+                            .toList(),
+                        context,
+                      ),
+                    ],
+                  'recently_viewed'
+                      when (feedData?.recentlyViewed.isNotEmpty ?? false) =>
+                    [
+                      SliverToBoxAdapter(
+                        child: _SectionHeading(
+                          title: 'Recently viewed',
+                          subtitle: 'Continue exploring',
+                        ),
+                      ),
+                      _newArrivalsRail(
+                        feed,
+                        (feedData?.recentlyViewed ?? const <HomeCatalogItem>[])
+                            .take(section.limit)
+                            .toList(),
+                        context,
+                      ),
+                    ],
+                  'sponsored' when sponsoredItems.isNotEmpty => [
+                    SliverToBoxAdapter(
+                      child: _SectionHeading(
+                        title: 'Sponsored',
+                        subtitle: 'Promoted by local businesses',
+                      ),
+                    ),
+                    _newArrivalsRail(
+                      feed,
+                      sponsoredItems.take(section.limit).toList(),
+                      context,
+                    ),
+                  ],
                   'open'
                       when !section.hideEmpty ||
                           !feed.hasValue ||
@@ -406,16 +522,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ),
     data: (_) => SliverToBoxAdapter(
       child: items.isEmpty
-          ? const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 20),
-              child: _InlineState(
-                icon: Icons.auto_awesome_outlined,
-                title: 'New discoveries are on the way',
-                message: 'Recently published products and services from approved Cuttack and Jajpur businesses will appear here.',
+          ? Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.auto_awesome_outlined,
+                    size: 18,
+                    color: context.abashyaka.accent,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'New discoveries are on the way — recently published items from approved Cuttack and Jajpur businesses will appear here.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: context.abashyaka.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             )
           : SizedBox(
-              height: 230,
+              height: scaledRailHeight(context, 230),
               child: ListView.separated(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                 scrollDirection: Axis.horizontal,
@@ -433,12 +563,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           onTap: () => Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => BusinessDetailScreen(
-                                businessId: item.businessId,
-                                catalogProductId: item.type == 'product'
-                                    ? item.id
-                                    : null,
-                              ),
+                              builder: (_) => item.type == 'doctor'
+                                  ? DoctorProfileScreen(doctorId: item.id)
+                                  : BusinessDetailScreen(
+                                      businessId: item.businessId,
+                                      catalogProductId: item.type == 'product'
+                                          ? item.id
+                                          : null,
+                                    ),
                             ),
                           ),
                         ),
@@ -1743,12 +1875,16 @@ class _NewArrivalCard extends StatelessWidget {
                           vertical: 5,
                         ),
                         decoration: BoxDecoration(
-                          color: isProduct
+                          color: item.sponsored
+                              ? context.abashyaka.card.withValues(alpha: 0.92)
+                              : isProduct
                               ? context.abashyaka.successSurface
                               : context.abashyaka.warningSurface,
                           borderRadius: BorderRadius.circular(999),
                           border: Border.all(
-                            color: isProduct
+                            color: item.sponsored
+                                ? context.abashyaka.border
+                                : isProduct
                                 ? context.abashyaka.success.withValues(
                                     alpha: 0.3,
                                   )
@@ -1759,9 +1895,15 @@ class _NewArrivalCard extends StatelessWidget {
                           ),
                         ),
                         child: Text(
-                          isProduct ? 'NEW PRODUCT' : 'NEW SERVICE',
+                          item.sponsored
+                              ? 'Sponsored'
+                              : isProduct
+                              ? 'NEW PRODUCT'
+                              : 'NEW SERVICE',
                           style: TextStyle(
-                            color: isProduct
+                            color: item.sponsored
+                                ? context.abashyaka.textSecondary
+                                : isProduct
                                 ? context.abashyaka.success
                                 : context.abashyaka.warning,
                             fontSize: 10,

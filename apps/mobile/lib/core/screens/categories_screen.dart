@@ -239,10 +239,19 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
 
 /// The 18 categories remain available even when their live listings are empty.
 class CategoryDirectory extends ConsumerWidget {
-  const CategoryDirectory({super.key, this.query = '', this.grid = false});
+  const CategoryDirectory({
+    super.key,
+    this.query = '',
+    this.grid = false,
+    this.header,
+  });
 
   final String query;
   final bool grid;
+
+  /// Optional content rendered above the category list inside the same
+  /// scroll view (Phase 8C.6 Explore rails). Null in other usages.
+  final Widget? header;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -288,6 +297,7 @@ class CategoryDirectory extends ConsumerWidget {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
+          ?header,
           if (listings.hasError)
             ListTile(
               title: const Text('Live listings could not be loaded.'),

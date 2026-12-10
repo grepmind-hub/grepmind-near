@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:grepmind_mobile/core/l10n/customer_preferences.dart';
 import 'package:grepmind_mobile/core/l10n/service_strings.dart';
 import 'package:grepmind_mobile/core/models/business.dart';
 import 'package:grepmind_mobile/core/network/api_client.dart';
 import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/screens/search_results_screen.dart';
+import 'package:grepmind_mobile/core/screens/universal_search_screen.dart';
 import 'package:grepmind_mobile/core/screens/service_detail_screen.dart';
 import 'package:grepmind_mobile/core/screens/service_pro_screen.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
@@ -75,17 +79,25 @@ class _LocalServicesHubScreenState
   }
 
   void _openSearch({String? query, String? categorySlug}) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => SearchResultsScreen(
-          initialQuery: query,
-          initialCategory: categorySlug ?? 'services',
-          categoryName: 'Services',
-          selectedLocalityOnly: true,
+    if (query != null && query.trim().isNotEmpty) {
+      unawaited(
+        EngagementRecorder.record(
+          'search_submitted',
+          entityType: 'category',
+          entityId: query.trim(),
         ),
-      ),
-    );
+      );
+    }
+    // Trade taps stay category-scoped; free-text search is unified.
+    final destination = categorySlug != null
+        ? SearchResultsScreen(
+            initialQuery: query,
+            initialCategory: categorySlug,
+            categoryName: 'Services',
+            selectedLocalityOnly: true,
+          )
+        : UniversalSearchScreen(initialQuery: query);
+    Navigator.push(context, MaterialPageRoute(builder: (_) => destination));
   }
 
   void _openTrade(Map<String, dynamic> category) {

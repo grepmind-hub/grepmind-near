@@ -342,6 +342,62 @@ void main() {
     expect(find.text('Bijay Electric Service'), findsOneWidget);
   });
 
+  testWidgets('NearbyMapScreen Doctors layer chip shows honest empty state', (
+    WidgetTester tester,
+  ) async {
+    final businesses = _TestMapFilterNotifier();
+    final location = LocationNotifier()
+      ..setLocation(
+        const AppLocation(
+          cityName: 'Cuttack',
+          latitude: 20.46575,
+          longitude: 85.879,
+        ),
+      );
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appLocationProvider.overrideWith((ref) => location),
+          mapBusinessesProvider.overrideWith((ref) => businesses),
+          categoriesProvider.overrideWith((ref) => FixtureCategories()),
+        ],
+        child: const MaterialApp(home: NearbyMapScreen(initialRadarView: true)),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // Phase 8C.6: Doctors layer chip exists alongside the other types.
+    expect(
+      find.byKey(const ValueKey('nearby_filter_doctors')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('nearby_filter_doctors')));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // No doctors endpoint data in tests -> honest empty state, and the
+    // business listings are replaced by the (empty) consultation layer.
+    expect(
+      find.text('No verified doctors found within 5 km.'),
+      findsOneWidget,
+    );
+    expect(find.text('Maa Mangala Hardware'), findsNothing);
+
+    // Back to All restores business listings (open the list to see them;
+    // radar mode only surfaces the selected place).
+    await tester.tap(find.byKey(const ValueKey('nearby_filter_all')));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byKey(const ValueKey('nearby_list_view_toggle')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Maa Mangala Hardware'), findsOneWidget);
+  });
+
   test('Business model correctly returns category nature and contextual action label', () {
     const cab = Business(
       id: 'c1',

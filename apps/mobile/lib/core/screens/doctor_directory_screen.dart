@@ -7,6 +7,7 @@ import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/screens/appointment_history_screen.dart';
 import 'package:grepmind_mobile/core/screens/doctor_profile_screen.dart';
 import 'package:grepmind_mobile/core/theme/abashyaka_colors.dart';
+import 'package:grepmind_mobile/core/theme/abashyaka_palette.dart';
 
 class DoctorDirectoryScreen extends ConsumerStatefulWidget {
   const DoctorDirectoryScreen({super.key});
@@ -46,11 +47,15 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
     });
     try {
       final specRes = await apiClient.get('/healthcare/specializations');
-      final specList = ((specRes.data as Map<String, dynamic>)['data']
-                  as List<dynamic>? ??
-              const [])
-          .map((e) => HealthcareSpecialization.fromJson(e as Map<String, dynamic>))
-          .toList();
+      final specList =
+          ((specRes.data as Map<String, dynamic>)['data'] as List<dynamic>? ??
+                  const [])
+              .map(
+                (e) => HealthcareSpecialization.fromJson(
+                  e as Map<String, dynamic>,
+                ),
+              )
+              .toList();
       if (mounted) {
         setState(() => _specializations = specList);
       }
@@ -76,10 +81,10 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
               'locality': location.localityName,
           },
         );
-        final rows = ((campRes.data as Map<String, dynamic>)['data']
-                    as List<dynamic>? ??
-                const [])
-            .cast<Map<String, dynamic>>();
+        final rows =
+            ((campRes.data as Map<String, dynamic>)['data'] as List<dynamic>? ??
+                    const [])
+                .cast<Map<String, dynamic>>();
         if (!mounted) return;
         setState(() {
           _camps = rows;
@@ -100,11 +105,11 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
             'locality': location.localityName,
         },
       );
-      final rows = ((res.data as Map<String, dynamic>)['data']
-                  as List<dynamic>? ??
-              const [])
-          .map((e) => DoctorSummary.fromJson(e as Map<String, dynamic>))
-          .toList();
+      final rows =
+          ((res.data as Map<String, dynamic>)['data'] as List<dynamic>? ??
+                  const [])
+              .map((e) => DoctorSummary.fromJson(e as Map<String, dynamic>))
+              .toList();
       if (!mounted) return;
       setState(() {
         _doctors = rows;
@@ -149,9 +154,10 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
   @override
   Widget build(BuildContext context) {
     final locale = ref.watch(healthcareLocaleProvider);
+    final palette = context.abashyaka;
 
     return Scaffold(
-      backgroundColor: AbashyakaColors.pearlWhite,
+      backgroundColor: palette.canvas,
       body: Column(
         children: [
           Container(
@@ -227,12 +233,9 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
                   onSubmitted: (_) => _loadDoctors(),
                   decoration: InputDecoration(
                     hintText: HealthcareStrings.t(locale, 'search_doctors'),
-                    prefixIcon: const Icon(
-                      Icons.search,
-                      color: AbashyakaColors.metallicTeal,
-                    ),
+                    prefixIcon: Icon(Icons.search, color: palette.accent),
                     filled: true,
-                    fillColor: AbashyakaColors.pureWhite,
+                    fillColor: palette.card,
                     contentPadding: const EdgeInsets.symmetric(vertical: 10),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
@@ -245,6 +248,8 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
           ),
           Expanded(
             child: RefreshIndicator(
+              color: palette.accent,
+              backgroundColor: palette.card,
               onRefresh: _loadDoctors,
               child: ListView(
                 padding: const EdgeInsets.all(16),
@@ -312,10 +317,10 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
                     const SizedBox(height: 16),
                     Text(
                       HealthcareStrings.t(locale, 'specializations'),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
-                        color: Color(0xFF102A33),
+                        color: palette.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -325,11 +330,11 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
                       itemCount: _specializations.length,
                       gridDelegate:
                           const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        mainAxisSpacing: 8,
-                        crossAxisSpacing: 8,
-                        childAspectRatio: 1.25,
-                      ),
+                            crossAxisCount: 3,
+                            mainAxisSpacing: 8,
+                            crossAxisSpacing: 8,
+                            childAspectRatio: 1.25,
+                          ),
                       itemBuilder: (_, idx) {
                         final sp = _specializations[idx];
                         final selected = _selectedSpecSlug == sp.slug;
@@ -346,12 +351,12 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
                             decoration: BoxDecoration(
                               color: selected
                                   ? AbashyakaColors.signatureTeal
-                                  : AbashyakaColors.pureWhite,
+                                  : palette.card,
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: selected
                                     ? AbashyakaColors.signatureTeal
-                                    : const Color(0xFFDCE8E8),
+                                    : palette.border,
                               ),
                             ),
                             child: Column(
@@ -362,7 +367,7 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
                                   size: 22,
                                   color: selected
                                       ? AbashyakaColors.pureWhite
-                                      : AbashyakaColors.metallicTeal,
+                                      : palette.accent,
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
@@ -375,7 +380,7 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
                                     fontWeight: FontWeight.w600,
                                     color: selected
                                         ? AbashyakaColors.pureWhite
-                                        : const Color(0xFF102A33),
+                                        : palette.textPrimary,
                                   ),
                                 ),
                               ],
@@ -396,42 +401,48 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
                       ),
                     )
                   else if (_error != null)
-                    Center(child: Text(_error!))
+                    Center(
+                      child: Text(
+                        _error!,
+                        style: TextStyle(color: palette.textPrimary),
+                      ),
+                    )
                   else if (_showCamps)
                     ..._camps.map(
                       (c) => Container(
                         margin: const EdgeInsets.only(bottom: 12),
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: AbashyakaColors.pureWhite,
+                          color: palette.card,
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFFDCE8E8)),
+                          border: Border.all(color: palette.border),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               (c['title'] ?? '').toString(),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 15.5,
                                 fontWeight: FontWeight.w700,
+                                color: palette.textPrimary,
                               ),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               '${c['address_text'] ?? ''} · ${c['locality'] ?? ''}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13,
-                                color: Color(0xFF607680),
+                                color: palette.textSecondary,
                               ),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               (c['local_date_label'] ?? '').toString(),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: AbashyakaColors.metallicTeal,
+                                color: palette.accent,
                               ),
                             ),
                           ],
@@ -445,6 +456,7 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
                         child: Text(
                           HealthcareStrings.t(locale, 'no_doctors_found'),
                           textAlign: TextAlign.center,
+                          style: TextStyle(color: palette.textSecondary),
                         ),
                       ),
                     )
@@ -464,18 +476,18 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
                           margin: const EdgeInsets.only(bottom: 12),
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
-                            color: AbashyakaColors.pureWhite,
+                            color: palette.card,
                             borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: const Color(0xFFDCE8E8)),
+                            border: Border.all(color: palette.border),
                           ),
                           child: Row(
                             children: [
-                              const CircleAvatar(
+                              CircleAvatar(
                                 radius: 26,
-                                backgroundColor: Color(0xFFEAF7F7),
+                                backgroundColor: palette.accentSurface,
                                 child: Icon(
                                   Icons.medical_services_outlined,
-                                  color: AbashyakaColors.signatureTeal,
+                                  color: palette.accent,
                                 ),
                               ),
                               const SizedBox(width: 12),
@@ -485,17 +497,17 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
                                   children: [
                                     Text(
                                       doc.fullName,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 15.5,
                                         fontWeight: FontWeight.w700,
-                                        color: Color(0xFF102A33),
+                                        color: palette.textPrimary,
                                       ),
                                     ),
                                     Text(
                                       '${doc.specializationNameEn} · ${doc.qualifications}',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 12.5,
-                                        color: Color(0xFF607680),
+                                        color: palette.textSecondary,
                                       ),
                                     ),
                                     if (doc.nextSlotLabel != null)
@@ -503,20 +515,17 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
                                         padding: const EdgeInsets.only(top: 4),
                                         child: Text(
                                           'Next: ${doc.nextSlotLabel}',
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 12.5,
                                             fontWeight: FontWeight.w600,
-                                            color: AbashyakaColors.metallicTeal,
+                                            color: palette.accent,
                                           ),
                                         ),
                                       ),
                                   ],
                                 ),
                               ),
-                              const Icon(
-                                Icons.chevron_right,
-                                color: AbashyakaColors.metallicTeal,
-                              ),
+                              Icon(Icons.chevron_right, color: palette.accent),
                             ],
                           ),
                         ),
@@ -532,20 +541,19 @@ class _DoctorDirectoryScreenState extends ConsumerState<DoctorDirectoryScreen> {
   }
 
   Widget _filterChip(String label, bool selected, VoidCallback onTap) {
+    final palette = context.abashyaka;
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: ChoiceChip(
         label: Text(label),
         selected: selected,
         selectedColor: AbashyakaColors.signatureTeal,
-        backgroundColor: AbashyakaColors.pureWhite,
+        backgroundColor: palette.card,
         labelStyle: TextStyle(
-          color: selected
-              ? AbashyakaColors.pureWhite
-              : AbashyakaColors.metallicTeal,
+          color: selected ? AbashyakaColors.pureWhite : palette.accent,
           fontWeight: FontWeight.w600,
         ),
-        side: const BorderSide(color: Color(0xFFDCE8E8)),
+        side: BorderSide(color: palette.border),
         onSelected: (_) => onTap(),
       ),
     );

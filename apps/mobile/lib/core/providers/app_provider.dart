@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -8,6 +9,7 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grepmind_mobile/core/constants/app_constants.dart';
+import 'package:grepmind_mobile/core/l10n/customer_preferences.dart';
 import 'package:grepmind_mobile/core/models/business.dart';
 import 'package:grepmind_mobile/core/data/category_listings_data.dart';
 import 'package:grepmind_mobile/core/network/api_client.dart';
@@ -554,9 +556,15 @@ class BusinessesNotifier extends StateNotifier<BusinessesState> {
               ?.map((e) => Business.fromJson(e as Map<String, dynamic>))
               .toList() ??
           const [];
-      final matchingItems = items.where((item) => CategoryListingsData.matchesCategory(item.categorySlug, categorySlug)).toList();
+      final matchingItems = items
+          .where(
+            (item) => CategoryListingsData.matchesCategory(
+              item.categorySlug,
+              categorySlug,
+            ),
+          )
+          .toList();
       final meta = data['meta'] as Map<String, dynamic>?;
-
 
       state = state.copyWith(
         items: reset ? matchingItems : [...state.items, ...matchingItems],
@@ -607,7 +615,6 @@ class BusinessesNotifier extends StateNotifier<BusinessesState> {
               .toList() ??
           const [];
       final meta = data['meta'] as Map<String, dynamic>?;
-
 
       state = state.copyWith(
         items: reset ? items : [...state.items, ...items],
@@ -819,6 +826,13 @@ class FavoritesNotifier extends StateNotifier<FavoritesState> {
           items: state.items.where((b) => b.id != businessId).toList(),
         );
       }
+      unawaited(
+        EngagementRecorder.record(
+          favorited ? 'favorite_added' : 'favorite_removed',
+          entityType: 'business',
+          entityId: businessId,
+        ),
+      );
       return favorited;
     } catch (_) {
       return null;
@@ -1025,7 +1039,10 @@ class CategoriesNotifier extends StateNotifier<CategoriesState> {
           authoritative[cat.slug] = cat;
         }
       }
-      state = state.copyWith(items: authoritative.values.toList(), isLoading: false);
+      state = state.copyWith(
+        items: authoritative.values.toList(),
+        isLoading: false,
+      );
     } catch (e) {
       state = state.copyWith(
         items: state.items.isNotEmpty ? state.items : defaultCategories,
@@ -1124,7 +1141,8 @@ class MerchantServiceRequest {
       createdAt: json['created_at'] as String? ?? '',
       updatedAt: json['updated_at'] as String? ?? '',
       referenceCode: json['reference_code'] as String?,
-      quotationTotalMinor: (json['quotation_total_minor'] as num?)?.toInt() ?? 0,
+      quotationTotalMinor:
+          (json['quotation_total_minor'] as num?)?.toInt() ?? 0,
       quotationStatus: json['quotation_status'] as String?,
       assignedMemberId: json['assigned_member_id'] as String?,
       assignedMemberName: json['assigned_member_name'] as String?,
@@ -1162,7 +1180,8 @@ class MerchantServiceRequest {
       quotationStatus: quotationStatus ?? this.quotationStatus,
       assignedMemberId: assignedMemberId ?? this.assignedMemberId,
       assignedMemberName: assignedMemberName ?? this.assignedMemberName,
-      completionEvidenceUrls: completionEvidenceUrls ?? this.completionEvidenceUrls,
+      completionEvidenceUrls:
+          completionEvidenceUrls ?? this.completionEvidenceUrls,
     );
   }
 }
@@ -1501,7 +1520,9 @@ class MerchantCatalogNotifier extends StateNotifier<MerchantCatalogState> {
                 as Map<String, dynamic>?)?['supports_catalog_gst'] ==
             true,
         supportsPacks:
-            (prodsData['meta'] as Map<String, dynamic>?)?['supports_catalog_packs'] == true,
+            (prodsData['meta']
+                as Map<String, dynamic>?)?['supports_catalog_packs'] ==
+            true,
         isLoading: false,
       );
     } catch (e) {

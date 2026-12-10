@@ -112,6 +112,92 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Home hides empty recommended/trending and dedupes sponsored vs recent',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      HomeCatalogItem item(
+        String id,
+        String businessId, {
+        bool sponsored = false,
+      }) => HomeCatalogItem(
+        id: id,
+        type: 'business',
+        businessId: businessId,
+        businessName: 'Shop $businessId',
+        city: 'Cuttack',
+        categoryName: 'Shops',
+        name: 'Shop $businessId',
+        currency: 'INR',
+        publishedAt: DateTime.utc(2026, 11, 4),
+        sponsored: sponsored,
+      );
+
+      // Sponsored business was also recently viewed -> Sponsored rail hides.
+      await tester.pumpWidget(
+        _buildHomeTestApp(
+          HomeFeed(
+            sponsored: [item('s1', 'b1', sponsored: true)],
+            recentlyViewed: [item('r1', 'b1')],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Recommended for you'), findsNothing);
+      expect(find.text('Trending nearby'), findsNothing);
+      expect(find.text('Sponsored'), findsNothing);
+      expect(find.text('Recently viewed'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Home renders Sponsored rail for a distinct business', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    HomeCatalogItem item(
+      String id,
+      String businessId, {
+      bool sponsored = false,
+    }) => HomeCatalogItem(
+      id: id,
+      type: 'business',
+      businessId: businessId,
+      businessName: 'Shop $businessId',
+      city: 'Cuttack',
+      categoryName: 'Shops',
+      name: 'Shop $businessId',
+      currency: 'INR',
+      publishedAt: DateTime.utc(2026, 11, 4),
+      sponsored: sponsored,
+    );
+
+    await tester.pumpWidget(
+      _buildHomeTestApp(
+        HomeFeed(
+          sponsored: [item('s2', 'b2', sponsored: true)],
+          recentlyViewed: [item('r1', 'b1')],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    for (var i = 0; i < 25 && find.text('Sponsored').evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -700));
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+    expect(find.text('Sponsored'), findsWidgets);
+    expect(find.text('Shop b2'), findsWidgets);
+  });
+
   testWidgets('Home renders an offer returned by the city feed', (
     tester,
   ) async {

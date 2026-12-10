@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:grepmind_mobile/core/l10n/customer_preferences.dart';
 import 'package:grepmind_mobile/core/models/business.dart';
 import 'package:grepmind_mobile/core/network/api_client.dart';
+import 'package:grepmind_mobile/core/providers/app_provider.dart';
+import 'package:grepmind_mobile/core/providers/saved_items_provider.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
 import 'package:grepmind_mobile/core/widgets/screen_illustration_card.dart';
 import 'package:grepmind_mobile/core/screens/service_request_screen.dart';
@@ -20,7 +23,6 @@ class ServiceProScreen extends ConsumerStatefulWidget {
 }
 
 class _ServiceProScreenState extends ConsumerState<ServiceProScreen> {
-  bool _isSaved = false;
   List<Service> _services = [];
   bool _loadingServices = true;
   String? _selectedServiceId;
@@ -33,6 +35,18 @@ class _ServiceProScreenState extends ConsumerState<ServiceProScreen> {
     super.initState();
     _fetchServices();
     _fetchReviews();
+    // Phase 8C.7: recently-viewed emission + saved-state loads.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(favoritesProvider.notifier).load();
+      ref.read(savedExperienceProvider.notifier).load();
+      if (ref.read(authProvider).user != null) {
+        EngagementRecorder.record(
+          'listing_viewed',
+          entityType: 'business',
+          entityId: widget.business.id,
+        );
+      }
+    });
   }
 
   Future<void> _fetchReviews() async {
@@ -111,6 +125,11 @@ class _ServiceProScreenState extends ConsumerState<ServiceProScreen> {
     final biz = _detail ?? widget.business;
     final detail = _detail;
     final isVerified = biz.verificationStatus == 'verified';
+    // Phase 8C.7: business bookmark reflects the shared favorites store.
+    final proFavorited = ref
+        .watch(favoritesProvider)
+        .items
+        .any((business) => business.id == biz.id);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -193,22 +212,27 @@ class _ServiceProScreenState extends ConsumerState<ServiceProScreen> {
                                   radius: 20,
                                   child: IconButton(
                                     icon: Icon(
-                                      _isSaved
+                                      proFavorited
                                           ? Icons.bookmark_rounded
                                           : Icons.bookmark_outline_rounded,
-                                      color: _isSaved
+                                      color: proFavorited
                                           ? AppTheme.primary
                                           : AppTheme.mainText,
                                       size: 20,
                                     ),
-                                    onPressed: () {
-                                      setState(() => _isSaved = !_isSaved);
+                                    onPressed: () async {
+                                      final result = await ref
+                                          .read(favoritesProvider.notifier)
+                                          .toggle(biz.id);
+                                      if (!context.mounted) return;
                                       ScaffoldMessenger.of(
                                         context,
                                       ).showSnackBar(
                                         SnackBar(
                                           content: Text(
-                                            _isSaved
+                                            result == null
+                                                ? 'Could not update bookmarks. Please try again.'
+                                                : result
                                                 ? 'Saved to bookmarks'
                                                 : 'Removed from bookmarks',
                                           ),
@@ -588,6 +612,13 @@ class _ServiceProScreenState extends ConsumerState<ServiceProScreen> {
                                             color: AppTheme.emerald,
                                           ),
                                         ),
+                                        // Phase 8C.7 typed service save.
+                                        SavedToggleButton(
+                                          entityType: 'service',
+                                          entityId: svc.id,
+                                          iconColor: AppTheme.mainText,
+                                          savedColor: AppTheme.emerald,
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -901,9 +932,8 @@ class _ServiceProScreenState extends ConsumerState<ServiceProScreen> {
                       ),
                     const SizedBox(width: 8),
                     Text(
-                      (DateTime.tryParse(
-                            review['created_at'] as String? ?? '',
-                          )?.toLocal()
+                      (DateTime.tryParse(review['created_at'] as String? ?? '')
+                              ?.toLocal()
                               .toString()
                               .substring(0, 10)) ??
                           '',

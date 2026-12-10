@@ -1,6 +1,7 @@
 'use client';
 
 import { AppUIControlView } from './AppUIControlView';
+import { ExperienceAdminView } from '@/components/ExperienceAdminView';
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
@@ -444,6 +445,7 @@ export function AdminPortalClient({ initialTab = 'overview', initialPaymentOrder
           )}
 
           {currentTab === 'app-ui-control' && <AppUIControlView />}
+          {currentTab === 'experience' && <ExperienceAdminView />}
           {currentTab === 'offers' && (
             <OffersModerationView
               offers={offers}

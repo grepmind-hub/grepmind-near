@@ -8,6 +8,8 @@ import 'package:grepmind_mobile/core/providers/home_feed_provider.dart';
 import 'package:grepmind_mobile/core/screens/doctor_directory_screen.dart';
 import 'package:grepmind_mobile/core/screens/home_screen.dart';
 import 'package:grepmind_mobile/core/screens/local_transport_screen.dart';
+import 'package:grepmind_mobile/core/theme/abashyaka_palette.dart';
+import 'package:grepmind_mobile/core/theme/app_theme.dart';
 
 class _QuietCategoriesNotifier extends CategoriesNotifier {
   @override
@@ -130,6 +132,85 @@ void main() {
         expect(find.text('Dr. Visiting Consultant'), findsNothing);
       },
     );
+
+    testWidgets('DoctorDirectoryScreen honors dark mode surfaces', (
+      tester,
+    ) async {
+      apiClient.dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            if (request.path == '/healthcare/specializations') {
+              handler.resolve(
+                Response(
+                  requestOptions: request,
+                  statusCode: 200,
+                  data: {
+                    'data': [
+                      {
+                        'id': 'spec-1',
+                        'slug': 'general_physician',
+                        'name_en': 'General Physician',
+                        'name_or': 'ସାଧାରଣ ଚିକିତ୍ସକ',
+                        'icon_key': 'general',
+                      },
+                    ],
+                  },
+                ),
+              );
+              return;
+            }
+            if (request.path == '/healthcare/doctors') {
+              handler.resolve(
+                Response(
+                  requestOptions: request,
+                  statusCode: 200,
+                  data: {
+                    'data': [
+                      {
+                        'id': '11111111-1111-1111-1111-111111111111',
+                        'full_name': 'Dr. A. Mohanty',
+                        'qualifications': 'MBBS, MD',
+                        'specialization_name_en': 'General Physician',
+                        'specialization_name_or': 'ସାଧାରଣ ଚିକିତ୍ସକ',
+                        'location_count': 1,
+                        'next_slot_local_label': 'Mon 7 Dec, 5:00 PM',
+                      },
+                    ],
+                  },
+                ),
+              );
+              return;
+            }
+            handler.next(request);
+          },
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: Builder(
+            builder: (context) => MaterialApp(
+              theme: AppTheme.lightTheme(context),
+              darkTheme: AppTheme.darkTheme(context),
+              themeMode: ThemeMode.dark,
+              home: const DoctorDirectoryScreen(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      expect(scaffold.backgroundColor, AbashyakaPalette.dark.canvas);
+      expect(find.text('Dr. A. Mohanty'), findsOneWidget);
+      // Doctor name renders in the dark palette's primary text color.
+      final nameWidget = tester.widget<Text>(find.text('Dr. A. Mohanty'));
+      expect(
+        nameWidget.style?.color,
+        AbashyakaPalette.dark.textPrimary,
+      );
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('Local Transport Integrity Tests (Phase 01F.1)', () {

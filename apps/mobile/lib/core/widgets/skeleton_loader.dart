@@ -21,17 +21,22 @@ class SkeletonLoader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final placeholder = Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: baseColor,
+        borderRadius: BorderRadius.circular(radius),
+      ),
+    );
+    // Phase 8C.11: honor reduced-motion — static placeholder, no shimmer.
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return placeholder;
+    }
     return Shimmer.fromColors(
       baseColor: baseColor,
       highlightColor: highlightColor,
-      child: Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          color: baseColor,
-          borderRadius: BorderRadius.circular(radius),
-        ),
-      ),
+      child: placeholder,
     );
   }
 }

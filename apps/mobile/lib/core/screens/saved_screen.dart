@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:grepmind_mobile/core/models/business.dart';
+import 'package:grepmind_mobile/core/l10n/experience_strings.dart';
+import 'package:grepmind_mobile/core/network/api_client.dart';
 import 'package:grepmind_mobile/core/providers/app_provider.dart';
+import 'package:grepmind_mobile/core/providers/home_feed_provider.dart';
+import 'package:grepmind_mobile/core/providers/saved_items_provider.dart';
 import 'package:grepmind_mobile/core/screens/business_detail_screen.dart';
+import 'package:grepmind_mobile/core/screens/doctor_profile_screen.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
 import 'package:grepmind_mobile/core/widgets/fluid_wave_background.dart';
 import 'package:grepmind_mobile/core/widgets/fluid_wave_painter.dart';
+import 'package:grepmind_mobile/core/widgets/premium_network_image.dart';
 import 'package:grepmind_mobile/core/widgets/skeleton_loader.dart';
 
 /// Screen 16: Saved / Bookmarked Businesses.
@@ -27,19 +33,31 @@ class SavedScreen extends ConsumerStatefulWidget {
 
 class _SavedScreenState extends ConsumerState<SavedScreen> {
   String _selectedFilter = 'all';
+  String _locale = 'en';
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(favoritesProvider.notifier).load();
+      // Phase 8C.7: typed saves, follows, recently viewed.
+      ref.read(savedExperienceProvider.notifier).load();
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    _locale = resolveExperienceLocale(ref);
     final state = ref.watch(favoritesProvider);
+    final exp = ref.watch(savedExperienceProvider);
     final filteredItems = _filterItems(state.items);
+    final typedCount =
+        exp.products.length + exp.services.length + exp.doctors.length;
+    final combinedEmpty =
+        state.items.isEmpty &&
+        typedCount == 0 &&
+        exp.recentlyViewed.isEmpty &&
+        exp.follows.isEmpty;
 
     final palette = context.abashyaka;
     return Scaffold(
@@ -74,9 +92,9 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
             ),
             const SizedBox(height: 2),
             Text(
-              state.items.isEmpty
+              combinedEmpty
                   ? 'Chhatia, Kuanpal & nearby'
-                  : '${state.items.length} ${state.items.length == 1 ? 'place' : 'places'} bookmarked',
+                  : '${state.items.length + typedCount} saved',
               style: AbashyakaTypography.supportingText(
                 color: AbashyakaColors.pureWhite.withValues(alpha: 0.88),
                 fontSize: 12,
@@ -96,7 +114,7 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
             ),
         ],
       ),
-      body: state.isLoading
+      body: (state.isLoading || exp.isLoading) && combinedEmpty
           ? ListView.separated(
               padding: const EdgeInsets.all(16),
               itemCount: 4,
@@ -107,12 +125,15 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
           : RefreshIndicator(
               color: AbashyakaColors.metallicTeal,
               backgroundColor: context.abashyaka.card,
-              onRefresh: () => ref.read(favoritesProvider.notifier).load(),
+              onRefresh: () async {
+                await ref.read(favoritesProvider.notifier).load();
+                await ref.read(savedExperienceProvider.notifier).load();
+              },
               child: state.error != null
                   ? _buildError(state.error!)
-                  : state.items.isEmpty
+                  : combinedEmpty
                   ? _buildEmpty()
-                  : _buildList(filteredItems, state.items.length),
+                  : _buildComposed(filteredItems, state.items.length, exp),
             ),
     );
   }
@@ -149,64 +170,461 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
     }).toList();
   }
 
-  Widget _buildList(List<Business> items, int totalSavedCount) {
-    return Column(
+  /// Phase 8C.7 composed saved view: recently viewed, saved businesses
+  /// (existing filter + cards), typed saved products/services/doctors,
+  /// and followed businesses. Sections render only when non-empty.
+  Widget _buildComposed(
+    List<Business> items,
+    int totalSavedCount,
+    SavedExperienceState exp,
+  ) {
+    final palette = context.abashyaka;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
-        // Filter tabs carousel
+        if (exp.recentlyViewed.isNotEmpty) ...[
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  ExperienceStrings.t(_locale, 'recently_viewed'),
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: _confirmClearHistory,
+                child: Text(ExperienceStrings.t(_locale, 'clear')),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          SizedBox(
+            height: scaledRailHeight(context, 158),
+            child: ListView.separated(
+              key: const ValueKey('saved_recently_viewed_rail'),
+              scrollDirection: Axis.horizontal,
+              itemCount: exp.recentlyViewed.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (context, index) =>
+                  _recentlyViewedCard(exp.recentlyViewed[index]),
+            ),
+          ),
+          const SizedBox(height: 18),
+        ],
         _buildFilterBar(totalSavedCount),
-        // Results list
-        Expanded(
-          child: items.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.filter_list_off_rounded,
-                          size: 40,
-                          color: context.abashyaka.textMuted,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'No saved places in this category',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: context.abashyaka.textPrimary,
+        const SizedBox(height: 8),
+        if (items.isEmpty && totalSavedCount > 0)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.filter_list_off_rounded,
+                  size: 36,
+                  color: palette.textMuted,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'No saved places in this category',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => setState(() => _selectedFilter = 'all'),
+                  child: const Text('Show all saved places'),
+                ),
+              ],
+            ),
+          )
+        else
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(height: 12),
+            _SavedBusinessCard(
+              business: items[i],
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => BusinessDetailScreen(businessId: items[i].id),
+                ),
+              ),
+              onFavoriteToggle: () => _removeSavedBusiness(items[i]),
+            ),
+          ],
+        if (exp.products.isNotEmpty) ...[
+          const SizedBox(height: 22),
+          _sectionHeading(ExperienceStrings.t(_locale, 'saved_products')),
+          for (var i = 0; i < exp.products.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _typedSavedCard(
+              exp.products[i],
+              subtitle: exp.products[i].businessName,
+              priceText: exp.products[i].price != null
+                  ? '₹${exp.products[i].price!.toStringAsFixed(0)}'
+                  : null,
+              onTap: () => _openTypedItem(exp.products[i]),
+              onRemove: () => _toggleTypedSave(exp.products[i]),
+            ),
+          ],
+        ],
+        if (exp.services.isNotEmpty) ...[
+          const SizedBox(height: 22),
+          _sectionHeading(ExperienceStrings.t(_locale, 'saved_services')),
+          for (var i = 0; i < exp.services.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _typedSavedCard(
+              exp.services[i],
+              subtitle: exp.services[i].businessName,
+              priceText: _servicePriceText(exp.services[i]),
+              onTap: () => _openTypedItem(exp.services[i]),
+              onRemove: () => _toggleTypedSave(exp.services[i]),
+            ),
+          ],
+        ],
+        if (exp.doctors.isNotEmpty) ...[
+          const SizedBox(height: 22),
+          _sectionHeading(ExperienceStrings.t(_locale, 'saved_doctors')),
+          for (var i = 0; i < exp.doctors.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _typedSavedCard(
+              exp.doctors[i],
+              subtitle: exp.doctors[i].categoryName,
+              priceText: null,
+              onTap: () => _openTypedItem(exp.doctors[i]),
+              onRemove: () => _toggleTypedSave(exp.doctors[i]),
+            ),
+          ],
+        ],
+        if (exp.follows.isNotEmpty) ...[
+          const SizedBox(height: 22),
+          _sectionHeading(ExperienceStrings.t(_locale, 'following')),
+          SizedBox(
+            height: scaledRailHeight(context, 104),
+            child: ListView.separated(
+              key: const ValueKey('saved_following_rail'),
+              scrollDirection: Axis.horizontal,
+              itemCount: exp.follows.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (context, index) =>
+                  _followingCard(exp.follows[index]),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _sectionHeading(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Text(
+        title,
+        style: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w800,
+          color: context.abashyaka.textPrimary,
+        ),
+      ),
+    );
+  }
+
+  void _openTypedItem(HomeCatalogItem item) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => item.type == 'doctor'
+            ? DoctorProfileScreen(doctorId: item.id)
+            : BusinessDetailScreen(
+                businessId: item.businessId,
+                catalogProductId: item.type == 'product' ? item.id : null,
+              ),
+      ),
+    );
+  }
+
+  String? _servicePriceText(HomeCatalogItem item) {
+    if (item.price == null) return null;
+    final min = '₹${item.price!.toStringAsFixed(0)}';
+    if (item.priceMax != null && item.priceMax != item.price) {
+      return '$min–₹${item.priceMax!.toStringAsFixed(0)}';
+    }
+    return min;
+  }
+
+  Future<void> _toggleTypedSave(HomeCatalogItem item) async {
+    final result = await ref
+        .read(savedExperienceProvider.notifier)
+        .toggleSave(item.type, item.id);
+    if (!mounted) return;
+    if (result == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(ExperienceStrings.t(_locale, 'could_not_update_saved')),
+        ),
+      );
+    }
+  }
+
+  Widget _recentlyViewedCard(HomeCatalogItem item) {
+    final palette = context.abashyaka;
+    final imageUrl = item.imageUrl?.trim() ?? '';
+    return SizedBox(
+      width: 150,
+      child: Card(
+        margin: EdgeInsets.zero,
+        color: palette.card,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _openTypedItem(item),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Stack(
+                children: [
+                  SizedBox(
+                    height: 84,
+                    width: double.infinity,
+                    child: imageUrl.isEmpty
+                        ? ColoredBox(
+                            color: palette.accentSurface,
+                            child: Icon(
+                              _typedFallbackIcon(item.type),
+                              size: 30,
+                              color: palette.accent,
+                            ),
+                          )
+                        : PremiumNetworkImage(
+                            imageUrl: apiClient.resolveMediaUrl(imageUrl),
+                            errorWidget: ColoredBox(
+                              color: palette.accentSurface,
+                              child: Center(
+                                child: Icon(
+                                  _typedFallbackIcon(item.type),
+                                  size: 30,
+                                  color: palette.accent,
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        TextButton(
-                          onPressed: () =>
-                              setState(() => _selectedFilter = 'all'),
-                          child: const Text('Show all saved places'),
-                        ),
-                      ],
+                  ),
+                  Positioned(
+                    top: 2,
+                    right: 2,
+                    child: IconButton(
+                      tooltip: ExperienceStrings.t(
+                        _locale,
+                        'remove_from_history',
+                      ),
+                      iconSize: 18,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                      icon: Icon(
+                        Icons.close_rounded,
+                        color: palette.textSecondary,
+                      ),
+                      onPressed: () => ref
+                          .read(savedExperienceProvider.notifier)
+                          .removeRecentlyViewed(item.type, item.id),
                     ),
                   ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                  itemCount: items.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final biz = items[index];
-                    return _SavedBusinessCard(
-                      business: biz,
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              BusinessDetailScreen(businessId: biz.id),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+                child: Text(
+                  item.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _typedSavedCard(
+    HomeCatalogItem item, {
+    required String subtitle,
+    required String? priceText,
+    required VoidCallback onTap,
+    required VoidCallback onRemove,
+  }) {
+    final palette = context.abashyaka;
+    final imageUrl = item.imageUrl?.trim() ?? '';
+    return Card(
+      margin: EdgeInsets.zero,
+      color: palette.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: palette.border),
+      ),
+      child: ListTile(
+        onTap: onTap,
+        leading: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: SizedBox(
+            width: 52,
+            height: 52,
+            child: imageUrl.isEmpty
+                ? ColoredBox(
+                    color: palette.accentSurface,
+                    child: Icon(
+                      _typedFallbackIcon(item.type),
+                      color: palette.accent,
+                    ),
+                  )
+                : PremiumNetworkImage(
+                    imageUrl: apiClient.resolveMediaUrl(imageUrl),
+                    errorWidget: ColoredBox(
+                      color: palette.accentSurface,
+                      child: Center(
+                        child: Icon(
+                          _typedFallbackIcon(item.type),
+                          color: palette.accent,
                         ),
                       ),
-                      onFavoriteToggle: () => _removeSavedBusiness(biz),
-                    );
-                  },
-                ),
+                    ),
+                  ),
+          ),
         ),
-      ],
+        title: Text(
+          item.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            color: palette.textPrimary,
+          ),
+        ),
+        subtitle: Text(
+          [if (subtitle.isNotEmpty) subtitle, ?priceText].join(' · '),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12, color: palette.textSecondary),
+        ),
+        trailing: IconButton(
+          tooltip: ExperienceStrings.t(_locale, 'remove_from_saved'),
+          icon: Icon(Icons.bookmark_rounded, color: palette.accent),
+          onPressed: onRemove,
+        ),
+      ),
+    );
+  }
+
+  Widget _followingCard(HomeCatalogItem item) {
+    final palette = context.abashyaka;
+    return SizedBox(
+      width: 170,
+      child: Card(
+        margin: EdgeInsets.zero,
+        color: palette.card,
+        child: InkWell(
+          onTap: () => _openTypedItem(item),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: () => ref
+                      .read(savedExperienceProvider.notifier)
+                      .toggleFollow(
+                        item.businessId.isEmpty ? item.id : item.businessId,
+                      ),
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    ExperienceStrings.t(_locale, 'following_unfollow'),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: palette.accent,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  IconData _typedFallbackIcon(String type) => switch (type) {
+    'doctor' => Icons.medical_services_outlined,
+    'product' => Icons.shopping_bag_outlined,
+    'service' => Icons.handyman_outlined,
+    _ => Icons.storefront_outlined,
+  };
+
+  Future<void> _confirmClearHistory() async {
+    final palette = context.abashyaka;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: palette.card,
+        title: Text(
+          ExperienceStrings.t(_locale, 'clear_history_title'),
+          style: TextStyle(color: palette.textPrimary),
+        ),
+        content: Text(
+          ExperienceStrings.t(_locale, 'clear_history_body'),
+          style: TextStyle(color: palette.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(ExperienceStrings.t(_locale, 'cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(ExperienceStrings.t(_locale, 'clear')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final ok = await ref
+        .read(savedExperienceProvider.notifier)
+        .clearRecentlyViewed();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ExperienceStrings.t(
+            _locale,
+            ok ? 'history_cleared' : 'history_clear_failed',
+          ),
+        ),
+      ),
     );
   }
 
@@ -225,7 +643,8 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
       margin: const EdgeInsets.symmetric(vertical: 4),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        // Phase 8C.7: parent list provides the 16dp inset.
+        padding: const EdgeInsets.symmetric(vertical: 6),
         itemCount: filters.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, index) {

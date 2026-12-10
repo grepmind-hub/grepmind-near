@@ -20,7 +20,7 @@ import (
 
 const appHomeID = "a6b4ffbb-3f61-414b-96bf-77229724c68a"
 
-var homeSections = []string{"slides", "doctors", "offers", "new", "open", "services"}
+var homeSections = []string{"slides", "doctors", "offers", "new", "open", "services", "recommended", "trending", "buy_again", "book_again", "recently_viewed", "sponsored"}
 var homeCategories = []string{"food", "grocery", "medicines", "doctors", "cab_auto", "services", "electronics", "shops", "fashion", "hotels_stays", "fitness_wellness", "beauty_salon", "automobile", "education", "home_furniture", "events_catering", "agriculture", "construction"}
 var bannerPath = regexp.MustCompile(`^/api/v1/home-banner-images/([0-9]{8}_[a-f0-9]{16}\.(jpg|png|webp))$`)
 
@@ -71,6 +71,21 @@ func defaultHomeConfiguration() homeConfiguration {
 		config.Sections = append(config.Sections, homeSection{Key: key, Visible: true, Limit: 10, HideEmpty: key == "offers"})
 	}
 	return config
+}
+
+// fillMissingHomeSections appends defaults for any section keys added after
+// the config was published (8C.4), keeping older stored configurations
+// valid and renderable without an admin re-save.
+func fillMissingHomeSections(cfg *homeConfiguration) {
+	present := map[string]bool{}
+	for _, s := range cfg.Sections {
+		present[s.Key] = true
+	}
+	for _, key := range homeSections {
+		if !present[key] {
+			cfg.Sections = append(cfg.Sections, homeSection{Key: key, Visible: true, Limit: 10, HideEmpty: key == "offers"})
+		}
+	}
 }
 
 func validateHomeConfiguration(cfg homeConfiguration) error {
@@ -174,6 +189,9 @@ func updateAdminHome(_ *auth.Service, db *database.DB, w http.ResponseWriter, r 
 		return
 	}
 	if input.Action != "restore" {
+		// Older admin clients may send pre-8C.4 configs; fill new sections
+		// with defaults before validating so publishing never breaks.
+		fillMissingHomeSections(&input.Config)
 		if err := validateHomeConfiguration(input.Config); err != nil {
 			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 			return
@@ -316,6 +334,7 @@ func getPublicHome(db *database.DB, w http.ResponseWriter, r *http.Request, synt
 		writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "Home settings are unavailable.")
 		return
 	}
+	fillMissingHomeSections(&cfg)
 	localityID := r.URL.Query().Get("locality_id")
 	var area struct {
 		City string `db:"city"`

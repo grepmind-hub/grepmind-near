@@ -116,17 +116,17 @@ class AppTheme {
       jakartaBase = baseTheme.apply(fontFamily: 'sans-serif');
     }
     return jakartaBase.copyWith(
-          displayLarge: AbashyakaTypography.displayHeading(fontSize: 32),
-          displayMedium: AbashyakaTypography.displayHeading(),
-          headlineLarge: AbashyakaTypography.pageTitle(),
-          headlineMedium: AbashyakaTypography.sectionTitle(),
-          headlineSmall: AbashyakaTypography.cardTitle(fontSize: 18),
-          titleLarge: AbashyakaTypography.cardTitle(),
-          titleMedium: AbashyakaTypography.cardTitle(fontSize: 14),
-          bodyLarge: AbashyakaTypography.bodyLarge(),
-          bodyMedium: AbashyakaTypography.bodyMedium(),
-          bodySmall: AbashyakaTypography.supportingText(),
-        );
+      displayLarge: AbashyakaTypography.displayHeading(fontSize: 32),
+      displayMedium: AbashyakaTypography.displayHeading(),
+      headlineLarge: AbashyakaTypography.pageTitle(),
+      headlineMedium: AbashyakaTypography.sectionTitle(),
+      headlineSmall: AbashyakaTypography.cardTitle(fontSize: 18),
+      titleLarge: AbashyakaTypography.cardTitle(),
+      titleMedium: AbashyakaTypography.cardTitle(fontSize: 14),
+      bodyLarge: AbashyakaTypography.bodyLarge(),
+      bodyMedium: AbashyakaTypography.bodyMedium(),
+      bodySmall: AbashyakaTypography.supportingText(),
+    );
   }
 
   static ThemeData lightTheme(BuildContext context) {
@@ -275,9 +275,7 @@ class AppTheme {
         scrolledUnderElevation: 0,
         systemOverlayStyle: SystemUiOverlayStyle.dark,
         iconTheme: const IconThemeData(color: mainText),
-        titleTextStyle: AbashyakaTypography.pageTitle(
-          fontSize: 18,
-        ),
+        titleTextStyle: AbashyakaTypography.pageTitle(fontSize: 18),
       ),
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
         backgroundColor: secondary,
@@ -291,10 +289,8 @@ class AppTheme {
   /// Option 2: Midnight Slate & Luminous Aqua Dark Mode theme.
   static ThemeData darkTheme(BuildContext context) {
     const p = AbashyakaPalette.dark;
-    final baseText = _textTheme(context).apply(
-      bodyColor: p.textPrimary,
-      displayColor: p.textPrimary,
-    );
+    final baseText = _textTheme(context)
+        .apply(bodyColor: p.textPrimary, displayColor: p.textPrimary);
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
@@ -319,11 +315,7 @@ class AppTheme {
       ),
       textTheme: baseText,
       primaryColor: p.accent,
-      dividerTheme: DividerThemeData(
-        color: p.border,
-        space: 1,
-        thickness: 1,
-      ),
+      dividerTheme: DividerThemeData(color: p.border, space: 1, thickness: 1),
       cardTheme: CardThemeData(
         color: p.card,
         elevation: 0,
@@ -460,3 +452,10 @@ const double kScreenPadding = 16.0;
 const double kCardRadius = 18.0;
 const double kInputHeight = 56.0;
 const double kMinTouchTarget = 48.0;
+
+/// Phase 8C.11: height for fixed-height horizontal rails that grows with
+/// the user's text scale (clamped) so cards never overflow at large text.
+double scaledRailHeight(BuildContext context, double baseHeight) {
+  final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+  return baseHeight * scale.clamp(1.0, 1.8);
+}

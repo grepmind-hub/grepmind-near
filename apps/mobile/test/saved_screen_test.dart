@@ -100,7 +100,7 @@ void main() {
 
       // 1. Verify header title & bookmark count
       expect(find.text('Saved Places'), findsOneWidget);
-      expect(find.text('3 places bookmarked'), findsOneWidget);
+      expect(find.text('3 saved'), findsOneWidget);
 
       // 2. Verify filter chips
       expect(find.text('All (3)'), findsOneWidget);

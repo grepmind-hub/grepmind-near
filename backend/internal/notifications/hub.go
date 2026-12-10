@@ -31,6 +31,9 @@ type Event struct {
 	FCMChannel string `json:"-"`
 	// SendFCM controls whether this event is also delivered via FCM.
 	SendFCM bool `json:"-"`
+	// DedupKey, when set, is persisted on the notifications row (unique per
+	// user) for restart-safe dedup of engagement fanout/reminders.
+	DedupKey string `json:"-"`
 }
 
 // Client represents an active SSE subscriber
@@ -218,11 +221,11 @@ func (h *Hub) deliverFCM(event Event) {
 
 	for _, reg := range regs {
 		msg := fcm.Message{
-			Token:           reg.FCMToken,
-			Title:           event.Title,
-			Body:            event.Body,
-			Data:            data,
-			AndroidChannel:  channel,
+			Token:          reg.FCMToken,
+			Title:          event.Title,
+			Body:           event.Body,
+			Data:           data,
+			AndroidChannel: channel,
 		}
 		if _, err := h.fcmSvc.Send(ctx, msg); err != nil {
 			if fcm.IsInvalidToken(err) {
@@ -266,12 +269,25 @@ func (h *Hub) Publish(ctx context.Context, event Event) {
 			refID = &event.RequestID
 		}
 
+		var dedupKey *string
+		if event.DedupKey != "" {
+			dedupKey = &event.DedupKey
+		}
 		_, err := h.db.ExecContext(ctx, `
-			INSERT INTO notifications (user_id, business_id, title, body, event_type, reference_id, payload, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, now())
-		`, uid, bid, event.Title, event.Body, event.Type, refID, payloadJSON)
+			INSERT INTO notifications (user_id, business_id, title, body, event_type, reference_id, payload, dedup_key, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
+			ON CONFLICT (user_id, dedup_key) WHERE dedup_key IS NOT NULL DO NOTHING
+		`, uid, bid, event.Title, event.Body, event.Type, refID, payloadJSON, dedupKey)
 		if err != nil {
-			log.Printf("[notifications/hub] Failed to persist notification: %v", err)
+			// Pre-107 schemas lack dedup_key; fall back to the plain insert
+			// so notification persistence never regresses during rollout.
+			_, fallbackErr := h.db.ExecContext(ctx, `
+				INSERT INTO notifications (user_id, business_id, title, body, event_type, reference_id, payload, created_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+			`, uid, bid, event.Title, event.Body, event.Type, refID, payloadJSON)
+			if fallbackErr != nil {
+				log.Printf("[notifications/hub] Failed to persist notification: %v", fallbackErr)
+			}
 		}
 	}
 

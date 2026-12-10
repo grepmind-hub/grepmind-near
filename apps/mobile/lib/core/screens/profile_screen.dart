@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:grepmind_mobile/core/notifications/notification_permission_card.dart';
+import 'package:grepmind_mobile/core/l10n/customer_preferences.dart';
 import 'package:grepmind_mobile/core/models/business.dart';
 import 'package:grepmind_mobile/core/models/customer_address.dart';
 import 'package:grepmind_mobile/core/network/api_client.dart';
@@ -20,6 +21,7 @@ import 'package:grepmind_mobile/core/screens/merchant_registration_screen.dart';
 import 'package:grepmind_mobile/core/screens/role_selection_screen.dart';
 import 'package:grepmind_mobile/core/screens/admin_portal_screen.dart';
 import 'package:grepmind_mobile/core/screens/order_history_screen.dart';
+import 'package:grepmind_mobile/core/screens/my_activity_screen.dart';
 import 'package:grepmind_mobile/core/screens/saved_screen.dart';
 import 'package:grepmind_mobile/core/screens/customer_addresses_screen.dart';
 import 'package:grepmind_mobile/core/screens/rider_application_screen.dart';
@@ -843,6 +845,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         onTap: () => Navigator.of(
           context,
         ).push(MaterialPageRoute(builder: (_) => const OrderHistoryScreen())),
+      ),
+      const Divider(),
+      _buildAccountOption(
+        key: const ValueKey('profile_my_activity'),
+        icon: Icons.history_rounded,
+        title: 'My Activity',
+        subtitle: 'Buy again, book again & your full activity timeline',
+        iconColor: AbashyakaColors.signatureTeal,
+        iconBgColor: AbashyakaColors.iceAquaWhite,
+        onTap: () => Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const MyActivityScreen())),
       ),
       const Divider(),
       _buildAccountOption(
@@ -1905,74 +1918,247 @@ class NotificationSettingsScreen extends ConsumerWidget {
   }
 }
 
-class PrivacySettingsScreen extends StatelessWidget {
+class PrivacySettingsScreen extends ConsumerStatefulWidget {
   const PrivacySettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: context.abashyaka.canvas,
-    appBar: AppBar(title: const Text('Privacy & data')),
-    body: ListView(
-      padding: const EdgeInsets.all(kScreenPadding),
-      children: [
-        const PremiumCard(
-          padding: EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Your account information',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.mainText,
-                ),
-              ),
-              SizedBox(height: 10),
-              Text(
-                'Your phone number and profile details are tied to your signed-in account. Your location is used to find nearby businesses when you grant location access. You can also choose a city manually.',
-                style: TextStyle(color: AppTheme.secondaryText, height: 1.5),
-              ),
-            ],
-          ),
+  ConsumerState<PrivacySettingsScreen> createState() =>
+      _PrivacySettingsScreenState();
+}
+
+class _PrivacySettingsScreenState extends ConsumerState<PrivacySettingsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(customerPreferencesProvider.notifier).load();
+      ref.read(categoriesProvider.notifier).load();
+    });
+  }
+
+  Future<void> _save(Map<String, dynamic> patch) async {
+    final ok = await ref
+        .read(customerPreferencesProvider.notifier)
+        .patch(patch);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok ? 'Preference saved.' : 'Could not save preference. Please retry.',
         ),
-        const SizedBox(height: 12),
-        Material(
-          color: AppTheme.surface,
-          borderRadius: BorderRadius.circular(16),
-          child: ListTile(
-            leading: const Icon(
-              Icons.location_on_outlined,
-              color: AppTheme.emerald,
-            ),
-            title: const Text('Location permission'),
-            subtitle: const Text(
-              'Review Abashyaka permissions in Android settings',
-            ),
-            trailing: const Icon(Icons.open_in_new, size: 18),
-            onTap: () async {
-              final opened = await Geolocator.openAppSettings();
-              if (!opened && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Open Android Settings to review app permissions.',
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.abashyaka;
+    final prefs = ref.watch(customerPreferencesProvider);
+    final categories = ref.watch(categoriesProvider).items;
+    final quietStart = prefs.quietHours['start']?.toString();
+    final quietEnd = prefs.quietHours['end']?.toString();
+    final quietLabel = (quietStart != null && quietEnd != null)
+        ? '$quietStart – $quietEnd'
+        : 'Not set';
+    return Scaffold(
+      backgroundColor: palette.canvas,
+      appBar: AppBar(title: const Text('Privacy & data')),
+      body: ListView(
+        padding: const EdgeInsets.all(kScreenPadding),
+        children: [
+          PremiumCard(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Personalization',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Control how Abashyaka uses your activity to personalize Home and recommendations.',
+                  style: TextStyle(color: palette.textSecondary, height: 1.45),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  value: !prefs.personalizationOptOut,
+                  activeTrackColor: palette.accent,
+                  title: Text(
+                    'Personalized recommendations',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
                     ),
                   ),
-                );
-              }
-            },
+                  subtitle: Text(
+                    'When off, Home uses popular nearby content only.',
+                    style: TextStyle(color: palette.textSecondary),
+                  ),
+                  onChanged: (enabled) =>
+                      _save({'personalization_opt_out': !enabled}),
+                ),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  value: prefs.marketingOptIn,
+                  activeTrackColor: palette.accent,
+                  title: Text(
+                    'Offers and updates',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Optional local offers and new-business updates. Essential order and booking alerts are unaffected.',
+                    style: TextStyle(color: palette.textSecondary),
+                  ),
+                  onChanged: (enabled) => _save({'marketing_opt_in': enabled}),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    Icons.do_not_disturb_on_outlined,
+                    color: palette.textSecondary,
+                  ),
+                  title: Text(
+                    'Quiet hours',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    quietLabel,
+                    style: TextStyle(color: palette.textSecondary),
+                  ),
+                  trailing: TextButton(
+                    onPressed: () => _save({
+                      'quiet_hours': {'start': '22:00', 'end': '07:00'},
+                    }),
+                    child: const Text('22:00–07:00'),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-        const PremiumCard(
-          padding: EdgeInsets.all(18),
-          child: Text(
-            'Self-service account deletion is not available yet. This screen does not change or delete your account. The published privacy notice should provide the account deletion process before public launch.',
-            style: TextStyle(color: AppTheme.secondaryText, height: 1.5),
+          const SizedBox(height: 12),
+          PremiumCard(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Favorite categories',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Used to rank Home sections and recommendations near you.',
+                  style: TextStyle(color: palette.textSecondary, height: 1.45),
+                ),
+                const SizedBox(height: 12),
+                if (categories.isEmpty)
+                  Text(
+                    'Categories will appear here once loaded.',
+                    style: TextStyle(color: palette.textSecondary),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: categories.map((category) {
+                      final selected = prefs.favoriteCategories.contains(
+                        category.slug,
+                      );
+                      return FilterChip(
+                        key: Key('fav_category_${category.slug}'),
+                        label: Text(category.name),
+                        selected: selected,
+                        onSelected: (value) {
+                          final next = [...prefs.favoriteCategories];
+                          if (value) {
+                            next.add(category.slug);
+                          } else {
+                            next.remove(category.slug);
+                          }
+                          _save({'favorite_categories': next});
+                        },
+                      );
+                    }).toList(),
+                  ),
+              ],
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+          const SizedBox(height: 12),
+          const PremiumCard(
+            padding: EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Your account information',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.mainText,
+                  ),
+                ),
+                SizedBox(height: 10),
+                Text(
+                  'Your phone number and profile details are tied to your signed-in account. Your location is used to find nearby businesses when you grant location access. You can also choose a city manually.',
+                  style: TextStyle(color: AppTheme.secondaryText, height: 1.5),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Material(
+            color: AppTheme.surface,
+            borderRadius: BorderRadius.circular(16),
+            child: ListTile(
+              leading: const Icon(
+                Icons.location_on_outlined,
+                color: AppTheme.emerald,
+              ),
+              title: const Text('Location permission'),
+              subtitle: const Text(
+                'Review Abashyaka permissions in Android settings',
+              ),
+              trailing: const Icon(Icons.open_in_new, size: 18),
+              onTap: () async {
+                final opened = await Geolocator.openAppSettings();
+                if (!opened && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Open Android Settings to review app permissions.',
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+          const PremiumCard(
+            padding: EdgeInsets.all(18),
+            child: Text(
+              'Self-service account deletion is not available yet. This screen does not change or delete your account. The published privacy notice should provide the account deletion process before public launch.',
+              style: TextStyle(color: AppTheme.secondaryText, height: 1.5),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

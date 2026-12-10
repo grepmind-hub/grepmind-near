@@ -1241,6 +1241,11 @@ func (s *Service) ToggleFavorite(authSvc *auth.Service, db *database.DB, w http.
 			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to remove favorite.")
 			return
 		}
+		// Phase 8C.7: mirror into typed saved items (best-effort; the
+		// table may not exist in older test schemas).
+		_, _ = s.db.ExecContext(r.Context(), `
+			DELETE FROM customer_saved_items WHERE user_id = $1 AND entity_type = 'business' AND entity_id = $2
+		`, userID, id)
 		writeJSON(w, http.StatusOK, envelope{
 			"data": map[string]bool{"favorited": false},
 			"meta": map[string]string{"request_id": "favorite-toggle"},
@@ -1255,6 +1260,12 @@ func (s *Service) ToggleFavorite(authSvc *auth.Service, db *database.DB, w http.
 			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to add favorite.")
 			return
 		}
+		// Phase 8C.7: mirror into typed saved items (best-effort).
+		_, _ = s.db.ExecContext(r.Context(), `
+			INSERT INTO customer_saved_items (user_id, entity_type, entity_id, business_id)
+			VALUES ($1, 'business', $2::text, $2::uuid)
+			ON CONFLICT (user_id, entity_type, entity_id) DO NOTHING
+		`, userID, id)
 		writeJSON(w, http.StatusOK, envelope{
 			"data": map[string]bool{"favorited": true},
 			"meta": map[string]string{"request_id": "favorite-toggle"},

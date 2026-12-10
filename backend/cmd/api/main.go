@@ -95,6 +95,13 @@ func main() {
 	// Wire FCM and device services into the notification hub for push delivery (Phase F7).
 	notifHub.SetPushServices(fcmSvc, deviceSvc)
 
+	// Phase 8C.10 engagement notifications: offer fanout + reminder ticker.
+	engagementNotifHub = notifHub
+	modSvc.SetOfferPublishedPublisher(func(ctx context.Context, businessID, offerID, title string) {
+		fanoutOfferPublished(ctx, db, notifHub, businessID, offerID, title)
+	})
+	startEngagementReminders(context.Background(), db, notifHub)
+
 	// FCM test OTP provider (Phase F4) - QA only, fail-closed in production.
 	var fcmOTPProvider auth.OTPDeliveryProvider
 	if cfg.FCMTestOTPEnabled || strings.EqualFold(os.Getenv("FCM_TEST_OTP_ENABLED"), "true") {
@@ -860,6 +867,56 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 
 	mux.HandleFunc("GET /api/v1/me", requireAuth(authSvc, authMe))
 	mux.HandleFunc("PATCH /api/v1/me", requireAuth(authSvc, authUpdateMe))
+	mux.HandleFunc("GET /api/v1/customer/preferences", requireAuth(authSvc, getCustomerPreferences))
+	mux.HandleFunc("PATCH /api/v1/customer/preferences", requireAuth(authSvc, patchCustomerPreferences))
+	mux.HandleFunc("POST /api/v1/experience/events", requireAuth(authSvc, postEngagementEvent))
+	// Phase 8C.7 typed saved items, follows, recently-viewed management.
+	mux.HandleFunc("GET /api/v1/customer/saved", requireAuth(authSvc, handleListSavedItems))
+	mux.HandleFunc("POST /api/v1/customer/saved", requireAuth(authSvc, handleSaveItem))
+	mux.HandleFunc("DELETE /api/v1/customer/saved/{entityType}/{entityId}", requireAuth(authSvc, handleDeleteSavedItem))
+	mux.HandleFunc("GET /api/v1/customer/follows", requireAuth(authSvc, handleListFollows))
+	mux.HandleFunc("POST /api/v1/customer/follows/{businessId}", requireAuth(authSvc, handleToggleFollow))
+	mux.HandleFunc("GET /api/v1/experience/recently-viewed", requireAuth(authSvc, handleListRecentlyViewed))
+	mux.HandleFunc("DELETE /api/v1/experience/recently-viewed", requireAuth(authSvc, handleClearRecentlyViewed))
+	mux.HandleFunc("DELETE /api/v1/experience/recently-viewed/{entityType}/{entityId}", requireAuth(authSvc, handleDeleteRecentlyViewed))
+	// Phase 8C.8 customer convenience: buy/book again + unified activity.
+	mux.HandleFunc("GET /api/v1/customer/buy-again", requireAuth(authSvc, handleBuyAgain))
+	mux.HandleFunc("GET /api/v1/customer/book-again", requireAuth(authSvc, handleBookAgain))
+	mux.HandleFunc("GET /api/v1/customer/activity", requireAuth(authSvc, handleCustomerActivity))
+	// Phase 8C.10 price alerts.
+	mux.HandleFunc("GET /api/v1/customer/price-alerts", requireAuth(authSvc, handleListPriceAlerts))
+	mux.HandleFunc("POST /api/v1/customer/price-alerts", requireAuth(authSvc, handleCreatePriceAlert))
+	mux.HandleFunc("DELETE /api/v1/customer/price-alerts/{productId}", requireAuth(authSvc, handleDeletePriceAlert))
+	mux.HandleFunc("GET /api/v1/experience/home", func(w http.ResponseWriter, r *http.Request) {
+		handleExperienceHome(authSvc, authSvc.DB(), w, r)
+	})
+	mux.HandleFunc("GET /api/v1/experience/recommendations", func(w http.ResponseWriter, r *http.Request) {
+		handleRecommendations(authSvc, authSvc.DB(), w, r)
+	})
+	mux.HandleFunc("GET /api/v1/experience/explore", func(w http.ResponseWriter, r *http.Request) {
+		handleExperienceExplore(authSvc.DB(), w, r)
+	})
+	mux.HandleFunc("GET /api/v1/admin/experience/recommendation-settings", requireAdmin(authSvc, adminGetRecommendationSettings))
+	mux.HandleFunc("PATCH /api/v1/admin/experience/recommendation-settings", requireAdmin(authSvc, adminPatchRecommendationSettings))
+	mux.HandleFunc("GET /api/v1/admin/experience/sponsored", requireAdmin(authSvc, adminListSponsored))
+	mux.HandleFunc("POST /api/v1/admin/experience/sponsored", requireAdmin(authSvc, adminCreateSponsored))
+	mux.HandleFunc("PATCH /api/v1/admin/experience/sponsored/{id}", requireAdmin(authSvc, adminPatchSponsored))
+	// Phase 8C.9 experience overview/analytics + featured collections.
+	mux.HandleFunc("GET /api/v1/admin/experience/overview", requireAdmin(authSvc, adminExperienceOverview))
+	mux.HandleFunc("GET /api/v1/admin/experience/analytics", requireAdmin(authSvc, adminExperienceAnalytics))
+	mux.HandleFunc("GET /api/v1/admin/experience/collections", requireAdmin(authSvc, adminListCollections))
+	mux.HandleFunc("POST /api/v1/admin/experience/collections", requireAdmin(authSvc, adminCreateCollection))
+	mux.HandleFunc("PATCH /api/v1/admin/experience/collections/{id}", requireAdmin(authSvc, adminPatchCollection))
+	mux.HandleFunc("DELETE /api/v1/admin/experience/collections/{id}", requireAdmin(authSvc, adminDeleteCollection))
+	mux.HandleFunc("GET /api/v1/search", func(w http.ResponseWriter, r *http.Request) {
+		handleUniversalSearch(authSvc, authSvc.DB(), w, r)
+	})
+	mux.HandleFunc("GET /api/v1/search/suggestions", func(w http.ResponseWriter, r *http.Request) {
+		handleSearchSuggestions(authSvc, authSvc.DB(), w, r)
+	})
+	mux.HandleFunc("GET /api/v1/admin/search/aliases", requireAdmin(authSvc, adminListSearchAliases))
+	mux.HandleFunc("POST /api/v1/admin/search/aliases", requireAdmin(authSvc, adminCreateSearchAlias))
+	mux.HandleFunc("PATCH /api/v1/admin/search/aliases/{id}", requireAdmin(authSvc, adminUpdateSearchAlias))
 
 	mux.HandleFunc("GET /api/v1/categories", discSvc.ListCategories)
 	mux.HandleFunc("GET /api/v1/services/categories", func(w http.ResponseWriter, r *http.Request) {
@@ -1355,6 +1412,7 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 		opsSvc.UpsertAvailabilityException(w, r, userID)
 	}))
 	mux.HandleFunc("GET /api/v1/nearby", discSvc.Nearby)
+	mux.HandleFunc("GET /api/v1/nearby/doctors", discSvc.NearbyDoctors)
 	mux.HandleFunc("POST /api/v1/businesses/{id}/orders", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
 		opsSvc.CreateOrder(w, r, userID)
 	}))
@@ -2168,23 +2226,23 @@ func merchantRequests(authSvc *auth.Service, db *database.DB, w http.ResponseWri
 
 	// Get service requests for this business
 	type reqItem struct {
-		ID                     string          `json:"id"`
-		CustomerName           string          `json:"customer_name"`
-		CustomerPhone          string          `json:"customer_phone"`
-		ServiceName            *string         `json:"service_name"`
-		Description            string          `json:"description"`
-		RequestedFor           *string         `json:"requested_for"`
-		RequestedLocalDate     *string         `json:"requested_local_date"`
-		SlotID                 *string         `json:"slot_id"`
-		Status                 string          `json:"status"`
-		CreatedAt              string          `json:"created_at"`
-		UpdatedAt              string          `json:"updated_at"`
-		ReferenceCode          *string         `json:"reference_code"`
-		QuotationTotalMinor    int64           `json:"quotation_total_minor"`
-		QuotationStatus        *string         `json:"quotation_status"`
-		AssignedMemberID       *string         `json:"assigned_member_id"`
-		AssignedMemberName     *string         `json:"assigned_member_name"`
-		CompletionEvidenceURLs []string        `json:"completion_evidence_urls"`
+		ID                     string   `json:"id"`
+		CustomerName           string   `json:"customer_name"`
+		CustomerPhone          string   `json:"customer_phone"`
+		ServiceName            *string  `json:"service_name"`
+		Description            string   `json:"description"`
+		RequestedFor           *string  `json:"requested_for"`
+		RequestedLocalDate     *string  `json:"requested_local_date"`
+		SlotID                 *string  `json:"slot_id"`
+		Status                 string   `json:"status"`
+		CreatedAt              string   `json:"created_at"`
+		UpdatedAt              string   `json:"updated_at"`
+		ReferenceCode          *string  `json:"reference_code"`
+		QuotationTotalMinor    int64    `json:"quotation_total_minor"`
+		QuotationStatus        *string  `json:"quotation_status"`
+		AssignedMemberID       *string  `json:"assigned_member_id"`
+		AssignedMemberName     *string  `json:"assigned_member_name"`
+		CompletionEvidenceURLs []string `json:"completion_evidence_urls"`
 	}
 	var requests []reqItem
 	rRows, err := db.QueryxContext(r.Context(), `
@@ -2821,6 +2879,10 @@ func merchantUpdateProduct(authSvc *auth.Service, db *database.DB, w http.Respon
 	if tx.Commit() != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to update product.")
 		return
+	}
+	// Phase 8C.10: price-drop alerts for user-requested watches.
+	if req.Price != nil && engagementNotifHub != nil {
+		checkPriceDropAlerts(r.Context(), db, engagementNotifHub, prodID, *req.Price)
 	}
 	writeJSON(w, http.StatusOK, envelope{
 		"data": map[string]string{"status": "updated"},
@@ -3927,23 +3989,23 @@ func handleGetServiceRequest(authSvc *auth.Service, db *database.DB, w http.Resp
 
 	writeJSON(w, http.StatusOK, envelope{
 		"data": map[string]interface{}{
-			"id":                     id,
-			"reference_code":         referenceCode,
-			"business_id":            bizID,
-			"business_name":          bizName,
-			"service_id":             svcID,
-			"service_name":           svcName,
-			"description":            desc,
-			"requested_for":          requestedFor,
-			"slot_id":                slotID,
-			"status":                 status,
-			"customer_name":          customerName,
-			"customer_phone":         phone,
-			"problem_media_urls":     problemMediaParsed,
-			"service_address":        serviceAddressParsed,
+			"id":                      id,
+			"reference_code":          referenceCode,
+			"business_id":             bizID,
+			"business_name":           bizName,
+			"service_id":              svcID,
+			"service_name":            svcName,
+			"description":             desc,
+			"requested_for":           requestedFor,
+			"slot_id":                 slotID,
+			"status":                  status,
+			"customer_name":           customerName,
+			"customer_phone":          phone,
+			"problem_media_urls":      problemMediaParsed,
+			"service_address":         serviceAddressParsed,
 			"reschedule_initiated_by": rescheduleInitiatedBy,
-			"created_at":             createdAt.Format(time.RFC3339),
-			"updated_at":             updatedAt.Format(time.RFC3339),
+			"created_at":              createdAt.Format(time.RFC3339),
+			"updated_at":              updatedAt.Format(time.RFC3339),
 		},
 		"meta": map[string]string{"request_id": "get-service-request"},
 	})
@@ -4014,17 +4076,17 @@ func handleCancelServiceRequest(_ *auth.Service, db *database.DB, w http.Respons
 
 func handleListCustomerRequests(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, customerUserID string) {
 	type reqItem struct {
-		ID                   string  `json:"id"`
-		BusinessID           string  `json:"business_id"`
-		BusinessName         string  `json:"business_name"`
-		ServiceName          *string `json:"service_name"`
-		Description          string  `json:"description"`
-		RequestedFor         *string `json:"requested_for"`
-		SlotID               *string `json:"slot_id"`
-		Status               string  `json:"status"`
-		ReferenceCode        string  `json:"reference_code"`
-		QuotationTotalMinor  int64   `json:"quotation_total_minor"`
-		CreatedAt            string  `json:"created_at"`
+		ID                  string  `json:"id"`
+		BusinessID          string  `json:"business_id"`
+		BusinessName        string  `json:"business_name"`
+		ServiceName         *string `json:"service_name"`
+		Description         string  `json:"description"`
+		RequestedFor        *string `json:"requested_for"`
+		SlotID              *string `json:"slot_id"`
+		Status              string  `json:"status"`
+		ReferenceCode       string  `json:"reference_code"`
+		QuotationTotalMinor int64   `json:"quotation_total_minor"`
+		CreatedAt           string  `json:"created_at"`
 	}
 
 	var requests []reqItem

@@ -24,6 +24,7 @@ import {
   CalendarClock,
   FileText,
   Star,
+  Sparkles,
 } from 'lucide-react';
 
 export type AdminTab =
@@ -35,6 +36,7 @@ export type AdminTab =
   | 'reports'
   | 'offers'
   | 'app-ui-control'
+  | 'experience'
   | 'audit-logs'
   | 'listing-activity'
   | 'admin-users'
@@ -150,6 +152,13 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       label: 'App UI Control',
       description: 'Customer Home and scheduled slides',
       icon: PanelsTopLeft,
+      badge: null,
+    },
+    {
+      id: 'experience' as AdminTab,
+      label: 'Customer Experience',
+      description: 'Recommendations, collections & engagement',
+      icon: Sparkles,
       badge: null,
     },
     {

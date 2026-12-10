@@ -8,6 +8,8 @@ import 'package:grepmind_mobile/core/network/api_client.dart';
 import 'package:grepmind_mobile/core/screens/service_request_screen.dart';
 import 'package:grepmind_mobile/core/screens/booking_scheduler_screen.dart';
 import 'package:grepmind_mobile/core/providers/customer_orders_provider.dart';
+import 'package:grepmind_mobile/core/l10n/customer_preferences.dart';
+import 'package:grepmind_mobile/core/providers/saved_items_provider.dart';
 import 'package:grepmind_mobile/core/providers/cart_provider.dart';
 import 'package:grepmind_mobile/core/screens/customer_cart_screen.dart';
 import 'package:grepmind_mobile/core/screens/grocery_shopping_screen.dart';
@@ -104,6 +106,15 @@ class _BusinessDetailScreenState extends ConsumerState<BusinessDetailScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(businessDetailProvider.notifier).load(widget.businessId);
       ref.read(favoritesProvider.notifier).load();
+      // Phase 8C.7: follow state + recently-viewed history feed.
+      ref.read(savedExperienceProvider.notifier).load();
+      if (ref.read(authProvider).user != null) {
+        EngagementRecorder.record(
+          'listing_viewed',
+          entityType: 'business',
+          entityId: widget.businessId,
+        );
+      }
     });
   }
 
@@ -280,6 +291,10 @@ class _BusinessDetailScreenState extends ConsumerState<BusinessDetailScreen>
         .watch(favoritesProvider)
         .items
         .any((business) => business.id == biz.id);
+    // Phase 8C.7 follow state (distinct from favoriting).
+    final isFollowing = ref.watch(
+      savedExperienceProvider.select((s) => s.isFollowing(biz.id)),
+    );
 
     return Scaffold(
       backgroundColor: context.abashyaka.card,
@@ -330,6 +345,52 @@ class _BusinessDetailScreenState extends ConsumerState<BusinessDetailScreen>
                   ),
                 ),
                 Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: AbashyakaColors.pureWhite.withValues(alpha: 0.9),
+                      shape: BoxShape.circle,
+                    ),
+                    child: IconButton(
+                      tooltip: isFollowing ? 'Following' : 'Follow',
+                      icon: Icon(
+                        isFollowing
+                            ? Icons.how_to_reg_rounded
+                            : Icons.person_add_alt_1_rounded,
+                        size: 20,
+                        color: isFollowing
+                            ? AbashyakaColors.signatureTeal
+                            : AppTheme.mainText,
+                      ),
+                      onPressed: () async {
+                        if (ref.read(authProvider).user == null) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Sign in to follow businesses.'),
+                            ),
+                          );
+                          return;
+                        }
+                        final result = await ref
+                            .read(savedExperienceProvider.notifier)
+                            .toggleFollow(biz.id);
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              result == null
+                                  ? 'Could not update follow. Please try again.'
+                                  : result
+                                  ? 'Following ${biz.name}'
+                                  : 'Unfollowed ${biz.name}',
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                Padding(
                   padding: const EdgeInsets.only(right: 12),
                   child: Container(
                     decoration: BoxDecoration(
@@ -351,9 +412,7 @@ class _BusinessDetailScreenState extends ConsumerState<BusinessDetailScreen>
                 background: Stack(
                   fit: StackFit.expand,
                   children: [
-                    const FluidWaveBackground(
-                      
-                    ),
+                    const FluidWaveBackground(),
                     if (biz.coverPhotoUrl != null &&
                         biz.coverPhotoUrl!.isNotEmpty)
                       PremiumNetworkImage(
@@ -424,7 +483,9 @@ class _BusinessDetailScreenState extends ConsumerState<BusinessDetailScreen>
               child: Container(
                 decoration: BoxDecoration(
                   color: context.abashyaka.card,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(24),
+                  ),
                 ),
                 transform: Matrix4.translationValues(0, -16, 0),
                 padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),

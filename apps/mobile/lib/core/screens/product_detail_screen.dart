@@ -1,22 +1,43 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:grepmind_mobile/core/l10n/customer_preferences.dart';
+import 'package:grepmind_mobile/core/providers/app_provider.dart';
+import 'package:grepmind_mobile/core/providers/customer_activity_provider.dart';
+import 'package:grepmind_mobile/core/providers/saved_items_provider.dart';
 import 'package:grepmind_mobile/core/widgets/premium_network_image.dart';
 import 'package:grepmind_mobile/core/models/business.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Screen 12: Product Details screen from Grepmind Near UI showcase.
-class ProductDetailScreen extends StatefulWidget {
+class ProductDetailScreen extends ConsumerStatefulWidget {
   final Product product;
   final Business? business;
 
   const ProductDetailScreen({super.key, required this.product, this.business});
 
   @override
-  State<ProductDetailScreen> createState() => _ProductDetailScreenState();
+  ConsumerState<ProductDetailScreen> createState() =>
+      _ProductDetailScreenState();
 }
 
-class _ProductDetailScreenState extends State<ProductDetailScreen> {
-  bool _isFavorited = false;
+class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Phase 8C.7: feed recently-viewed history (signed-in customers only).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Phase 8C.10: reflect existing price-alert subscription state.
+      ref.read(priceAlertsProvider.notifier).load();
+      if (ref.read(authProvider).user != null) {
+        EngagementRecorder.record(
+          'product_viewed',
+          entityType: 'product',
+          entityId: widget.product.id,
+        );
+      }
+    });
+  }
 
   Future<void> _makeCall(String? phone) async {
     if (phone == null || phone.isEmpty) return;
@@ -51,17 +72,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           onPressed: () => Navigator.pop(context),
         ),
         actions: [
-          IconButton(
-            icon: Icon(
-              _isFavorited
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
-              color: _isFavorited
-                  ? AppTheme.error
-                  : context.abashyaka.textPrimary,
-            ),
-            onPressed: () => setState(() => _isFavorited = !_isFavorited),
-          ),
+          // Phase 8C.7: persistent typed save (replaces the previous
+          // local-only decorative heart toggle).
+          SavedToggleButton(entityType: 'product', entityId: p.id),
+          // Phase 8C.10 user-requested price-drop alert.
+          PriceAlertToggleButton(productId: p.id),
           IconButton(
             icon: Icon(
               Icons.share_outlined,

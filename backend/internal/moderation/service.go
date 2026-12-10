@@ -21,6 +21,14 @@ import (
 type Service struct {
 	db  *database.DB
 	cfg *config.Config
+	// Phase 8C.10: optional hook fired when an offer transitions to
+	// published via admin approval (engagement fanout lives in cmd/api).
+	offerPublishedPublisher func(ctx context.Context, businessID, offerID, title string)
+}
+
+// SetOfferPublishedPublisher registers the post-approval fanout hook.
+func (s *Service) SetOfferPublishedPublisher(fn func(ctx context.Context, businessID, offerID, title string)) {
+	s.offerPublishedPublisher = fn
 }
 
 func NewService(db *database.DB, cfg *config.Config) *Service {
@@ -761,6 +769,14 @@ func (s *Service) ApproveOffer(w http.ResponseWriter, r *http.Request, adminUser
 	}
 
 	s.logAudit(r.Context(), adminUserID, "approve_offer", "offer", id, "Offer approved and published")
+
+	// Phase 8C.10: notify followers/opted-in customers (best-effort).
+	if s.offerPublishedPublisher != nil {
+		var businessID, title string
+		if err := s.db.QueryRowxContext(r.Context(), `SELECT business_id::text, title FROM offers WHERE id = $1`, id).Scan(&businessID, &title); err == nil {
+			s.offerPublishedPublisher(r.Context(), businessID, id, title)
+		}
+	}
 
 	writeJSON(w, http.StatusOK, envelope{
 		"data": map[string]interface{}{"id": id, "status": "published"},

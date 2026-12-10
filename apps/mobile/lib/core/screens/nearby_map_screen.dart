@@ -8,8 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:grepmind_mobile/core/data/category_listings_data.dart';
 import 'package:grepmind_mobile/core/models/business.dart';
+import 'package:grepmind_mobile/core/l10n/experience_strings.dart';
 import 'package:grepmind_mobile/core/providers/app_provider.dart';
 import 'package:grepmind_mobile/core/screens/business_detail_screen.dart';
+import 'package:grepmind_mobile/core/screens/doctor_profile_screen.dart';
 import 'package:grepmind_mobile/core/screens/service_pro_screen.dart';
 import 'package:grepmind_mobile/core/screens/categories_screen.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
@@ -75,10 +77,15 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
 
   // Selected Filters
   String _selectedCategorySlug = 'all';
-  String _typeFilter = 'all'; // 'all', 'shops', 'services'
+  String _typeFilter = 'all'; // 'all', 'shops', 'services', 'doctors'
   bool _onlyOpenNow = false;
   int _radiusKm = 5;
   bool _showResultsList = false;
+
+  // Phase 8C.6 consultation layer: verified doctors at approved premises,
+  // adapted into lightweight Business shims (id 'doctor:<id>:<businessId>')
+  // so markers, radar, list, and bottom card reuse the business paths.
+  List<Business> _doctorLocations = const [];
 
   // Selected Business for bottom floating preview card
   Business? _selectedBusiness;
@@ -94,7 +101,8 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
     _radarAnimController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 4),
-    )..repeat();
+    );
+    // Repeat starts in didChangeDependencies once reduced-motion is known.
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _useDefaultLocation();
@@ -102,6 +110,20 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
 
     if (widget.useDeviceLocation) {
       _requestLocationPermission();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Phase 8C.11: honor reduced-motion — hold a static sweep pose instead
+    // of animating forever when the user disabled animations.
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _radarAnimController
+        ..stop()
+        ..value = 0.65;
+    } else if (!_radarAnimController.isAnimating) {
+      _radarAnimController.repeat();
     }
   }
 
@@ -229,6 +251,11 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
         throw StateError('Nearby lookup failed');
       }
 
+      // Phase 8C.6: load the consultation layer alongside businesses so
+      // the Doctors filter is instant when tapped.
+      await _loadDoctorLocations(lat, lng, city, sequence);
+      if (!mounted || sequence != _loadSequence) return;
+
       // Automatically select closest business if none selected
       final businesses = _filteredBusinesses;
       setState(
@@ -250,7 +277,70 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
     }
   }
 
+  /// Loads verified-doctor consultation locations for the current center
+  /// and radius. Failures degrade to an empty layer (honest empty state),
+  /// never fabricated doctors.
+  Future<void> _loadDoctorLocations(
+    double lat,
+    double lng,
+    String city,
+    int sequence,
+  ) async {
+    try {
+      final res = await apiClient.get(
+        '/nearby/doctors',
+        queryParameters: {
+          'lat': lat,
+          'lng': lng,
+          'radius_m': _radiusKm * 1000,
+          'city': city.isEmpty ? null : city,
+          'limit': 50,
+        },
+      );
+      if (!mounted || sequence != _loadSequence) return;
+      final data = res.data as Map<String, dynamic>;
+      final rows =
+          (data['data'] as List<dynamic>?)?.whereType<Map<String, dynamic>>() ??
+          const [];
+      final shims = rows
+          .map((row) {
+            final doctorId = row['doctor_id'] as String? ?? '';
+            final businessId = row['business_id'] as String? ?? '';
+            final specialization = row['specialization'] as String? ?? '';
+            final feeMinor = (row['consultation_fee_minor'] as num?)?.toInt();
+            final categoryName = feeMinor != null && feeMinor > 0
+                ? '$specialization · ₹${feeMinor ~/ 100} consultation'
+                : specialization;
+            final photo = (row['profile_photo_url'] as String?)?.trim();
+            return Business(
+              id: 'doctor:$doctorId:$businessId',
+              name: row['doctor_name'] as String? ?? '',
+              categorySlug: 'doctors',
+              categoryName: categoryName,
+              addressText: row['business_name'] as String? ?? '',
+              locality: row['locality'] as String?,
+              city: row['city'] as String?,
+              distanceM: (row['distance_m'] as num?)?.toDouble(),
+              status: 'approved',
+              verificationStatus: 'verified',
+              coverPhotoUrl: (photo == null || photo.isEmpty) ? null : photo,
+              latitude: (row['latitude'] as num?)?.toDouble(),
+              longitude: (row['longitude'] as num?)?.toDouble(),
+            );
+          })
+          .toList(growable: false);
+      setState(() => _doctorLocations = shims);
+    } catch (_) {
+      if (!mounted || sequence != _loadSequence) return;
+      setState(() => _doctorLocations = const []);
+    }
+  }
+
   List<Business> get _filteredBusinesses {
+    // Phase 8C.6 consultation layer: distance-ordered doctor locations
+    // (already eligibility-filtered server-side); category/open-now
+    // business filters do not apply to doctors.
+    if (_typeFilter == 'doctors') return _doctorLocations;
     final all = ref.read(mapBusinessesProvider).items;
 
     return all.where((b) {
@@ -339,6 +429,7 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
       case 'grocery':
         return BitmapDescriptor.hueGreen;
       case 'medical':
+      case 'doctors':
         return BitmapDescriptor.hueRed;
       case 'salon':
         return BitmapDescriptor.hueViolet;
@@ -357,6 +448,15 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
   }.contains(CategoryListingsData.canonicalSlug(business.categorySlug));
 
   void _openBusinessDetail(Business biz) {
+    if (biz.id.startsWith('doctor:')) {
+      final doctorId = biz.id.split(':')[1];
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => DoctorProfileScreen(doctorId: doctorId),
+        ),
+      );
+      return;
+    }
     if (biz.shouldOpenServiceProfile) {
       Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => ServiceProScreen(business: biz)),
@@ -728,7 +828,9 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
           children: [
             Text(
               _error ??
-                  (filtered
+                  (_typeFilter == 'doctors'
+                      ? 'No verified doctors found within $_radiusKm km.'
+                      : filtered
                       ? 'No places match these filters.'
                       : 'No places found within $_radiusKm km.'),
               textAlign: TextAlign.center,
@@ -784,6 +886,7 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
       ('all', 'All Places', Icons.explore_rounded),
       ('shops', '🛍️ Shops', null),
       ('services', '🛠️ Services', null),
+      ('doctors', '🩺 Doctors', null),
       ('open_now', '🕒 Open Now', null),
     ];
 
@@ -894,6 +997,7 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
     String typeLabel = 'places';
     if (_typeFilter == 'shops') typeLabel = 'shops';
     if (_typeFilter == 'services') typeLabel = 'services';
+    if (_typeFilter == 'doctors') typeLabel = 'doctors';
     final isAll = _selectedCategorySlug == 'all';
 
     return Row(
@@ -1094,7 +1198,12 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
                   Row(
                     children: [
                       Text(
-                        isService
+                        business.id.startsWith('doctor:')
+                            ? ExperienceStrings.t(
+                                resolveExperienceLocale(ref),
+                                'view_doctor',
+                              )
+                            : isService
                             ? 'Book Service'
                             : _canViewProducts(business)
                             ? 'View products'
@@ -1145,6 +1254,8 @@ class _NearbyMapScreenState extends ConsumerState<NearbyMapScreen>
   }
 
   Widget _buildCategoryCarousel() {
+    // Category sub-filter does not apply to the consultation layer.
+    if (_typeFilter == 'doctors') return const SizedBox.shrink();
     final categories = ref.watch(categoriesProvider);
     if (categories.error != null) {
       return Align(
@@ -1957,6 +2068,10 @@ class _NearbyFiltersDrawerState extends State<_NearbyFiltersDrawer> {
                       DropdownMenuItem(
                         value: 'services',
                         child: Text('Services'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'doctors',
+                        child: Text('Doctors'),
                       ),
                     ],
                     onChanged: (value) =>
