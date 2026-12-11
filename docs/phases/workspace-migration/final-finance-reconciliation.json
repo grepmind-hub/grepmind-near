@@ -1,0 +1,109 @@
+{
+  "upi": {
+    "seven_live_gates_disabled": true,
+    "orders": [
+      {
+        "reference": "AB-F161EDDC",
+        "status": "delivered",
+        "payment_method": "upi",
+        "payment_status": "paid",
+        "item_gross_minor": 18000,
+        "tax_minor": 857,
+        "grand_total_minor": 20500
+      }
+    ],
+    "payables": [
+      {
+        "reference": "AB-F161EDDC",
+        "gross_minor": 18000,
+        "commission_minor": 900,
+        "commission_gst_minor": 162,
+        "tcs_minor": 86,
+        "tds_minor": 171,
+        "net_minor": 16681
+      }
+    ],
+    "issued_documents": 1,
+    "rider_entries": 0,
+    "cod_collections_minor": 0,
+    "cod_verified_remittances_minor": 0,
+    "posted_journals": 2,
+    "unbalanced_posted_journals": 0
+  },
+  "cod": {
+    "seven_live_gates_disabled": true,
+    "orders": [
+      {
+        "reference": "AB-C627BFD7",
+        "status": "delivered",
+        "payment_method": "cash_on_delivery",
+        "payment_status": "not_collected",
+        "item_gross_minor": 12500,
+        "tax_minor": 595,
+        "grand_total_minor": 15000
+      },
+      {
+        "reference": "AB-CED2C2FD",
+        "status": "cancelled",
+        "payment_method": "cash_on_delivery",
+        "payment_status": "not_collected",
+        "item_gross_minor": 9000,
+        "tax_minor": 429,
+        "grand_total_minor": 11500
+      },
+      {
+        "reference": "AB-E3AEA033",
+        "status": "delivered",
+        "payment_method": "cash_on_delivery",
+        "payment_status": "not_collected",
+        "item_gross_minor": 18000,
+        "tax_minor": 857,
+        "grand_total_minor": 20500
+      },
+      {
+        "reference": "AB-ECCDF020",
+        "status": "delivered",
+        "payment_method": "cash_on_delivery",
+        "payment_status": "not_collected",
+        "item_gross_minor": 7000,
+        "tax_minor": 333,
+        "grand_total_minor": 9500
+      }
+    ],
+    "payables": [
+      {
+        "reference": "AB-C627BFD7",
+        "gross_minor": 12500,
+        "commission_minor": 625,
+        "commission_gst_minor": 113,
+        "tcs_minor": 60,
+        "tds_minor": 0,
+        "net_minor": 11702
+      },
+      {
+        "reference": "AB-E3AEA033",
+        "gross_minor": 18000,
+        "commission_minor": 900,
+        "commission_gst_minor": 162,
+        "tcs_minor": 86,
+        "tds_minor": 0,
+        "net_minor": 16852
+      },
+      {
+        "reference": "AB-ECCDF020",
+        "gross_minor": 7000,
+        "commission_minor": 350,
+        "commission_gst_minor": 63,
+        "tcs_minor": 33,
+        "tds_minor": 0,
+        "net_minor": 6554
+      }
+    ],
+    "issued_documents": 3,
+    "rider_entries": 5,
+    "cod_collections_minor": 45000,
+    "cod_verified_remittances_minor": 45000,
+    "posted_journals": 21,
+    "unbalanced_posted_journals": 0
+  }
+}

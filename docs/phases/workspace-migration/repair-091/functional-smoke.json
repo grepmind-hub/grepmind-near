@@ -1,0 +1,22 @@
+{
+  "otp_role_logins": {
+    "customer": 200,
+    "merchant": 200,
+    "rider": 200,
+    "admin": 200
+  },
+  "otp_request_status": 202,
+  "private_reader_status": 200,
+  "reader_replay": 404,
+  "otp_replay": 401,
+  "unauthenticated_admin": 401,
+  "customer_admin": 403,
+  "admin_stats": 200,
+  "merchant_businesses": 200,
+  "merchant_fixture_visible": true,
+  "customer_sees_merchant_fixture": false,
+  "rider_application": 200,
+  "public_endpoint_count_200": 11,
+  "portal_pages_and_repaired_proxy_count_200": 6,
+  "captured_secrets": false
+}

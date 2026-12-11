@@ -1063,7 +1063,14 @@ func TestOwnershipAndTenantRoutes(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &createdSlot); err != nil || createdSlot.Data.ID == "" {
 		t.Fatalf("invalid race-test slot response: %s (%v)", w.Body.String(), err)
 	}
-	bookingBody := `{"slot_id":"` + createdSlot.Data.ID + `","description":"Book appointment","requested_for":"2001-01-01T00:00:00Z"}`
+	pastRequestedFor := localNow.Add(-time.Hour).UTC().Format(time.RFC3339)
+	pastBookingBody := `{"slot_id":"` + createdSlot.Data.ID + `","description":"Book appointment","requested_for":"` + pastRequestedFor + `"}`
+	if past := request(http.MethodPost, "/api/v1/businesses/"+businessA+"/requests", token(customerA), pastBookingBody); past.Code != http.StatusBadRequest {
+		t.Fatalf("past slot-backed requested_for status=%d, want 400", past.Code)
+	}
+	// A different future client timestamp must not override the selected slot.
+	clientRequestedFor := time.Date(dateTwo.Year(), dateTwo.Month(), dateTwo.Day(), 9, 0, 0, 0, localNow.Location()).UTC().Format(time.RFC3339)
+	bookingBody := `{"slot_id":"` + createdSlot.Data.ID + `","description":"Book appointment","requested_for":"` + clientRequestedFor + `"}`
 	type bookingResult struct {
 		status     int
 		body       string

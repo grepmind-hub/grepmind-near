@@ -1,0 +1,41 @@
+# Abashyaka Hub final workspace migration acceptance
+
+**Status: PARTIAL — do not cut over.** Fresh QA migration replay and selected tests passed, but the requested complete order-to-ledger and authenticated browser acceptance did not. The UPI fixture has no Rider earning, and the COD order payment status remains `not_collected` despite separate collection/remittance records. No real money moved. Deployment cutover requires separate approval.
+
+## Workspaces and preservation
+
+Source `D:\grepmind-near` (`/mnt/d/grepmind-near`) at `c9f491c8ce5041bd60d8d2dc01d9dfcb023d57ef`; destination `D:\abashyaka-hub` (`/mnt/d/abashyaka-hub`) on branch `abashyaka-dev-14-workspace-migration`. Original migration commits `b94f9c96a4b4edbc68c425cd4ebd5f1b28347ffd` and `6390e97e4c49f6762ba9b6ecce7806cb5a0ebf65` remain in history. Rechecking 2,053 source tracked/nonignored files against the initial SHA-256 inventory found no changes. An earlier comparison matched 86,889 ignored files and 51 symlinks; Git metadata and live volumes were not byte-verified. The original untracked `Customer_Experience/` and `LocalServices/` are retained untracked. Assets, three portals, source, historical migrations, and documentation were copied; generated caches and binaries were excluded as described in the earlier migration report. That report is historical and its 091 failure was subsequently addressed in isolated QA.
+
+## Migration 091 and inventory
+
+See [repair plan and validation](repair-091/REPAIR_091_PLAN_AND_VALIDATION.md) and [QA replay runner](../../../scripts/qa/migration-replay-091/README.md). The manifest pins all 107 numbered migrations; the original 091 SHA-256 remains `c4f5f9efa734e4fb5752e49320dc9559409d8fed49a812ce9a7809d0052e9668`. The QA-only candidate is pinned to `bbfc2878931645966aa4aeb47d692661103f14974a332d71c29a0ba812528288`. Five runner unit tests passed. Dedicated isolated replay completed with receipts; concurrent replay admitted one runner and rejected the other; injected 091 failure rolled back. The runner checks image, purpose label, internal network, tmpfs, absence of published ports/mounts, fresh cluster, checksums and session advisory lock, and fails closed when checks fail. These are safeguards for the controlled QA setup, not a production deployment mechanism. Historical migration 091 was not edited and the QA runner was not integrated into deployment.
+
+## Booking, Go and Flutter
+
+The booking-race fixture now sends a future client timestamp while retaining the authoritative selected slot, race, last-slot, duplicate and tenant/ownership checks; a past slot-backed timestamp is explicitly rejected. The isolated database-backed `./internal/auth ./cmd/api` suite and targeted ownership test passed. Go `test ./...` and `vet ./...` passed on the final source, but the full invocation had no database DSN, so it is not a complete database integration suite. The backend API image built from updated source as `abashyaka-final-api:acceptance-20261211`; it was not deployed.
+
+Flutter `test --no-pub` passed 249 tests. Flutter analysis reported 84 diagnostics (one warning, 83 infos, no errors) and exited 1. The previously built development APK, unchanged mobile source, SHA-256 `AC5084347DE89C205FD05F0AAA803F04BB97454E6E264B60B3C910681287AE76`, was reused as a build artifact. Emulator installation and UI validation were waived by the user; no emulator acceptance is claimed.
+
+## Web and naming
+
+Customer and Merchant lint, typecheck and production image builds passed in the preceding migration validation. Admin's existing effect lint error was corrected without global suppression; lint passes with four remaining warnings, and typecheck passed. The final Admin production build passed after the effect change. Relevant Playwright and authenticated browser acceptance were not completed; HTTP 200 alone is not login or workflow acceptance.
+
+Three QA screenshot references were redirected to the destination, and targeted searches in active application, backend, scripts, deploy and API paths found no direct old-workspace path, excluding generated files. This is not proof every possible dynamic dependency or writable link is absent. The Go module, Dart/package identifiers, sender default, Firebase/data/auth identifiers, Git remote and historical names were retained for compatibility; user-facing strings encountered were corrected, but exhaustive branding clearance remains open. Historical documents remain historical.
+
+## Container and security evidence
+
+Before cleanup, the isolated Compose PostgreSQL/PostGIS, MinIO and API were healthy; worker, Nginx and three web containers were running. Isolated API `/healthz` and the Customer, Merchant and Admin entry routes returned HTTP 200; API-to-MinIO connectivity and PostGIS 3.7 were checked. The isolated Compose project used an internal network, no published ports and tmpfs data; API database access used a QA superuser and does not validate production privileges. A separate fresh 107-migration replay and QA API were tested. Previous QA scoped OTP logins for synthetic Customer, Merchant, Rider and Admin and selected API isolation/replay checks passed; this was API evidence, not authenticated browser or mobile acceptance. Seven queried live financial/statutory flags were false in the tested financial databases.
+
+Container IDs, image IDs, restart counts, networks and observed health are recorded in `final-container-health.json`. That snapshot precedes cleanup and does not prove updated source was running: the final API image and updated Admin source were not redeployed to that stack. The original Compose development containers remained running; those with health checks were healthy, while Cloudflare had no configured health check. Prior incomplete-schema validation logs included a missing healthcare column; fresh replay was subsequently tested separately. Comprehensive final log review and egress verification remain open.
+
+## Synthetic reconciliation
+
+Two isolated PostGIS tests passed: `TestSettlementAllocationLifecycle062PostGIS` (UPI) and `TestMixedOrderCODLifecyclePostGIS` (COD). Redacted query results are in `final-finance-reconciliation.json`. UPI order `AB-F161EDDC` was delivered with sandbox payment marked paid, total 20,500 paise, item gross 18,000, tax 857, commission 900, commission GST 162, TCS 86, TDS 171 and merchant net payable 16,681. One invoice record and two balanced posted journals were found, but zero Rider earnings. The test uses manual accounting/receipt setup and does not establish accounting-worker execution, invoice PDF generation or the complete requested lifecycle. This is a mandatory partial acceptance stop.
+
+COD test data included three delivered orders and one cancelled order; synthetic collection and verified remittances each totalled 45,000 paise, with three invoice records, five Rider entries and 21 balanced posted journals. Individual COD order `payment_status` remained `not_collected`; the separate collection records cannot be treated as proof that every order state reconciles. Idempotency and duplicate posting were covered only to the extent exercised by these named tests, not as a full acceptance matrix. No physical cash or provider transfer occurred.
+
+## Cleanup and cutover
+
+After capture, 20 label-checked temporary QA containers were stopped, not removed. Before stopping, 19 database/object-store archives were written outside Git to the local user-profile QA evidence directory; database archives passed `pg_restore --list` and the object-store tar was readable. The manifest records hashes; full restore was not tested. These archives may contain synthetic QA data and must be handled as sensitive. Existing development containers, networks, images, volumes and Cloudflare routes were not replaced or removed.
+
+Resolve the UPI Rider earning and COD order-state reconciliation under an approved isolated repair plan, then repeat full synthetic lifecycle, invoice PDF, idempotency, authenticated browser and remaining integration/health acceptance. Only after review and separate cutover approval should deployment configuration be changed. Retain the original checkout, existing deployment configuration and data as the rollback path; any cutover and rollback commands require a separately reviewed plan and backup verification.

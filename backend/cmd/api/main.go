@@ -4181,7 +4181,7 @@ func handleRecordUnservedLocation(authSvc *auth.Service, db *database.DB) http.H
 			"data": map[string]interface{}{
 				"id":      id,
 				"status":  "recorded",
-				"message": "We have recorded your location interest. Grepmind Near is expanding here soon!",
+				"message": "We have recorded your location interest. Abashyaka is expanding here soon!",
 			},
 			"meta": map[string]string{"request_id": "unserved-location-recorded"},
 		})

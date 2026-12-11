@@ -1,0 +1,7 @@
+{
+  "exit_code": 0,
+  "summary": [
+    "ok  \tgrepmind-near/backend/internal/auth\t7.100s",
+    "ok  \tgrepmind-near/backend/cmd/api\t85.443s"
+  ]
+}

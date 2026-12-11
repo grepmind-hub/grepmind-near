@@ -1,0 +1,20 @@
+{
+  "runs": [
+    {
+      "exit": 2,
+      "stdout": "",
+      "stderr": "Replay refused: the QA database or cluster already contains state."
+    },
+    {
+      "exit": 0,
+      "stdout": "PASS: pinned 001\u2013107 QA replay completed; 091 and completion receipts recorded.",
+      "stderr": ""
+    }
+  ],
+  "receipt_versions": [
+    "091",
+    "complete"
+  ],
+  "receipt_query_exit": 0,
+  "pass": true
+}

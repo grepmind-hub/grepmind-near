@@ -84,8 +84,6 @@ export default function LocalServicesAdminView({ tab }: { tab: 'local-services' 
   const [query, setQuery] = useState('');
 
   const load = React.useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
-    setError('');
     try {
       const [ov, reqs, quotes, revs, pros, cats] = await Promise.all([
         getLocalServicesOverview(signal),
@@ -95,6 +93,7 @@ export default function LocalServicesAdminView({ tab }: { tab: 'local-services' 
         getLocalServicesProfessionals(signal),
         getServiceCategories(true, signal),
       ]);
+      if (signal?.aborted) return;
       setOverview(ov);
       setRequests(reqs);
       setQuotations(quotes);
@@ -108,9 +107,15 @@ export default function LocalServicesAdminView({ tab }: { tab: 'local-services' 
     }
   }, [requestStatus, quoteStatus]);
 
+  const refresh = React.useCallback(() => {
+    setLoading(true);
+    setError('');
+    void load();
+  }, [load]);
+
   useEffect(() => {
     const controller = new AbortController();
-    void load(controller.signal);
+    queueMicrotask(() => { if (!controller.signal.aborted) void load(controller.signal); });
     return () => controller.abort();
   }, [load]);
 
@@ -132,7 +137,7 @@ export default function LocalServicesAdminView({ tab }: { tab: 'local-services' 
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#172033]">Local Services</h1>
           <p className="mt-1 text-sm text-[#667085]">Monitor service requests, quotations, professionals and reviews across all businesses.</p>
         </div>
-        <button onClick={() => void load()} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#D0D5DD] bg-white px-3 text-xs font-semibold text-[#344054] hover:bg-[#F9FAFB]">
+        <button onClick={refresh} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#D0D5DD] bg-white px-3 text-xs font-semibold text-[#344054] hover:bg-[#F9FAFB]">
           <RefreshCw className="h-4 w-4" /> Refresh
         </button>
       </div>
@@ -140,7 +145,7 @@ export default function LocalServicesAdminView({ tab }: { tab: 'local-services' 
       {error && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           <span className="flex items-center gap-2"><AlertCircle className="h-4 w-4" />{error}</span>
-          <button onClick={() => void load()} className="rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-rose-700 border border-rose-200">Retry</button>
+          <button onClick={refresh} className="rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-rose-700 border border-rose-200">Retry</button>
         </div>
       )}
 
@@ -181,7 +186,7 @@ export default function LocalServicesAdminView({ tab }: { tab: 'local-services' 
                 <section className="rounded-2xl border border-[#E4EAF2] bg-white p-5 shadow-sm">
                   <h2 className="text-sm font-bold text-[#172033]">Service category master</h2>
                   <p className="mt-1 text-xs text-[#667085]">Trades under the existing <code>services</code> parent. {categories.length} categories loaded.</p>
-                  <CategoryMaster categories={categories} onSaved={() => void load()} />
+                  <CategoryMaster categories={categories} onSaved={refresh} />
                 </section>
               </div>
 
@@ -235,7 +240,7 @@ export default function LocalServicesAdminView({ tab }: { tab: 'local-services' 
           </div>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {REQUEST_STATUS_FILTERS.map((s) => (
-              <button key={s} onClick={() => setRequestStatus(s)} className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold capitalize ${requestStatus === s ? 'bg-[#2457D6] text-white' : 'bg-[#F2F4F7] text-[#475467] hover:bg-[#EAEEF4]'}`}>{statusLabel(s)}</button>
+              <button key={s} onClick={() => { if (s !== requestStatus) { setLoading(true); setError(''); setRequestStatus(s); } }} className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold capitalize ${requestStatus === s ? 'bg-[#2457D6] text-white' : 'bg-[#F2F4F7] text-[#475467] hover:bg-[#EAEEF4]'}`}>{statusLabel(s)}</button>
             ))}
           </div>
           {loading ? (
@@ -278,7 +283,7 @@ export default function LocalServicesAdminView({ tab }: { tab: 'local-services' 
           <h2 className="flex items-center gap-2 text-sm font-bold text-[#172033]"><FileText className="h-4 w-4 text-[#2457D6]" /> Quotations</h2>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {QUOTE_STATUS_FILTERS.map((s) => (
-              <button key={s} onClick={() => setQuoteStatus(s)} className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold capitalize ${quoteStatus === s ? 'bg-[#2457D6] text-white' : 'bg-[#F2F4F7] text-[#475467] hover:bg-[#EAEEF4]'}`}>{statusLabel(s)}</button>
+              <button key={s} onClick={() => { if (s !== quoteStatus) { setLoading(true); setError(''); setQuoteStatus(s); } }} className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold capitalize ${quoteStatus === s ? 'bg-[#2457D6] text-white' : 'bg-[#F2F4F7] text-[#475467] hover:bg-[#EAEEF4]'}`}>{statusLabel(s)}</button>
             ))}
           </div>
           {loading ? (

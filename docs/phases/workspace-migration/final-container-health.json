@@ -1,0 +1,297 @@
+[
+  {
+    "name": "abashyaka-m091-replay-finalproof",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:598aed6d6c562b21e071701e6f8ac3092eece7ae332418347025f9e38bcb351f",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-m091-finalproof-qa"
+    ]
+  },
+  {
+    "name": "abashyaka-m091-replay-finalcheck",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:598aed6d6c562b21e071701e6f8ac3092eece7ae332418347025f9e38bcb351f",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-m091-finalcheck-qa"
+    ]
+  },
+  {
+    "name": "abashyaka-m091-replay-verified",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:598aed6d6c562b21e071701e6f8ac3092eece7ae332418347025f9e38bcb351f",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-m091-verified-qa"
+    ]
+  },
+  {
+    "name": "abashyaka-m091-replay-final",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:598aed6d6c562b21e071701e6f8ac3092eece7ae332418347025f9e38bcb351f",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-m091-final-qa"
+    ]
+  },
+  {
+    "name": "abashyaka-m091-replay-concurrency",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:598aed6d6c562b21e071701e6f8ac3092eece7ae332418347025f9e38bcb351f",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-m091-concurrency-qa"
+    ]
+  },
+  {
+    "name": "abashyaka-m091-replay-runnerqa",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:598aed6d6c562b21e071701e6f8ac3092eece7ae332418347025f9e38bcb351f",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-m091-runner-qa"
+    ]
+  },
+  {
+    "name": "abashyaka-m091-admin",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:8d254dec3a023d01a05e4e0544348ec9410b165579b7ec9ba7941dab1109b100",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-m091-portals-qa"
+    ]
+  },
+  {
+    "name": "abashyaka-m091-merchant",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:8a839ff9408e2705c6831310bdb01f82484d97cef98ed3e2e1c74deca5c62117",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-m091-portals-qa"
+    ]
+  },
+  {
+    "name": "abashyaka-m091-customer",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:b9d78864581e36595c9e400dc7068b0b7f9e7e24d2e22be3296b91e1376d1aaf",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-m091-portals-qa"
+    ]
+  },
+  {
+    "name": "abashyaka-m091-api",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:38edff75c9f2bd478a5c3af2f2fe2809805262e4724532109381868d462fe205",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-m091-portals-qa",
+      "abashyaka-migration-validation-20261211_default"
+    ]
+  },
+  {
+    "name": "abashyaka-m091-otp-helper",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:9e6b7d44c8e917e33ea7094804f4e316042439a8c9bb4a5a18b8eb0c3e7f6288",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-migration-validation-20261211_default"
+    ]
+  },
+  {
+    "name": "abashyaka-m091-repair-qa-20261211",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:598aed6d6c562b21e071701e6f8ac3092eece7ae332418347025f9e38bcb351f",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-migration-validation-20261211_default"
+    ]
+  },
+  {
+    "name": "abashyaka-migration-validation-20261211-nginx-1",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:caf4e1e032a20f9c3c5e28fc7f25ffd768ad8677b4975c54193075997b3a97e3",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-migration-validation-20261211_default"
+    ]
+  },
+  {
+    "name": "abashyaka-migration-validation-20261211-merchant-1",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:5bc8d68e1d3a1b5eba997ed54415b7cbe6c854abcb4c800c4077194124096042",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-migration-validation-20261211_default"
+    ]
+  },
+  {
+    "name": "abashyaka-migration-validation-20261211-admin-1",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:8d254dec3a023d01a05e4e0544348ec9410b165579b7ec9ba7941dab1109b100",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-migration-validation-20261211_default"
+    ]
+  },
+  {
+    "name": "abashyaka-migration-validation-20261211-customer-1",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:b9d78864581e36595c9e400dc7068b0b7f9e7e24d2e22be3296b91e1376d1aaf",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-migration-validation-20261211_default"
+    ]
+  },
+  {
+    "name": "abashyaka-migration-validation-20261211-api-1",
+    "status": "running",
+    "health": "healthy",
+    "image_id": "sha256:38edff75c9f2bd478a5c3af2f2fe2809805262e4724532109381868d462fe205",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-migration-validation-20261211_default"
+    ]
+  },
+  {
+    "name": "abashyaka-migration-validation-20261211-worker-1",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:cddf0b7ad2bf285746f01209d94739a593657f90163fa40f14d8442d63d7bdd8",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-migration-validation-20261211_default"
+    ]
+  },
+  {
+    "name": "abashyaka-migration-validation-20261211-postgres-1",
+    "status": "running",
+    "health": "healthy",
+    "image_id": "sha256:598aed6d6c562b21e071701e6f8ac3092eece7ae332418347025f9e38bcb351f",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-migration-validation-20261211_default"
+    ]
+  },
+  {
+    "name": "abashyaka-migration-validation-20261211-minio-1",
+    "status": "running",
+    "health": "healthy",
+    "image_id": "sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd",
+    "restarts": 0,
+    "networks": [
+      "abashyaka-migration-validation-20261211_default"
+    ]
+  },
+  {
+    "name": "abashyaka-customer-web",
+    "status": "running",
+    "health": "healthy",
+    "image_id": "sha256:f6c34a286e46f321ac796e63523d46c6c2da7a87e8a2689a8947f7d1a5bf6ee9",
+    "restarts": 0,
+    "networks": [
+      "abashyaka_app"
+    ]
+  },
+  {
+    "name": "abashyaka-nginx",
+    "status": "running",
+    "health": "healthy",
+    "image_id": "sha256:caf4e1e032a20f9c3c5e28fc7f25ffd768ad8677b4975c54193075997b3a97e3",
+    "restarts": 0,
+    "networks": [
+      "abashyaka_app",
+      "abashyaka_edge"
+    ]
+  },
+  {
+    "name": "abashyaka-api",
+    "status": "running",
+    "health": "healthy",
+    "image_id": "sha256:9b233c100a69bc3fc704655b9e31f39f49611e65ded851b07bca4ef8743c0b92",
+    "restarts": 1,
+    "networks": [
+      "abashyaka_app",
+      "abashyaka_data",
+      "abashyaka_edge",
+      "abashyaka_qaotp"
+    ]
+  },
+  {
+    "name": "abashyaka-qa-otp-inbox",
+    "status": "running",
+    "health": "healthy",
+    "image_id": "sha256:88853941010892e2826260fdaf0c65ee9b6c33bae03ce6b87a94dac7e729571e",
+    "restarts": 0,
+    "networks": [
+      "abashyaka_qaotp"
+    ]
+  },
+  {
+    "name": "abashyaka-admin",
+    "status": "running",
+    "health": "healthy",
+    "image_id": "sha256:67044dfbb566037b686f865decf729ab1720adeebe4b6230f22d7cec55f76e92",
+    "restarts": 0,
+    "networks": [
+      "abashyaka_app"
+    ]
+  },
+  {
+    "name": "abashyaka-merchant",
+    "status": "running",
+    "health": "healthy",
+    "image_id": "sha256:f0b170b52f2a63f1a2d75e0f7d22ac516572ec64ef62b1bc33cd7fcc5f5ad5c1",
+    "restarts": 0,
+    "networks": [
+      "abashyaka_app"
+    ]
+  },
+  {
+    "name": "abashyaka-cloudflared",
+    "status": "running",
+    "health": "not configured",
+    "image_id": "sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d",
+    "restarts": 0,
+    "networks": [
+      "abashyaka_edge"
+    ]
+  },
+  {
+    "name": "abashyaka-postgres",
+    "status": "running",
+    "health": "healthy",
+    "image_id": "sha256:598aed6d6c562b21e071701e6f8ac3092eece7ae332418347025f9e38bcb351f",
+    "restarts": 0,
+    "networks": [
+      "abashyaka_data"
+    ]
+  },
+  {
+    "name": "abashyaka-minio",
+    "status": "running",
+    "health": "healthy",
+    "image_id": "sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd",
+    "restarts": 0,
+    "networks": [
+      "abashyaka_data"
+    ]
+  }
+]

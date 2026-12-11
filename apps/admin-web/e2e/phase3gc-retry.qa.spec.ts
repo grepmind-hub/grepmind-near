@@ -39,7 +39,7 @@ test('authorized Admin retries dispatch for the exact QA order', async ({ page }
   await page.getByRole('button', { name: 'Confirm exact target' }).click();
   await retry;
   await expect(job).toContainText('offered', { timeout: 30000 });
-  await page.screenshot({ path: 'D:/grepmind-near/docs/phases/evidence/phase3gc_final/admin-retry-offered.png', fullPage: true });
+  await page.screenshot({ path: 'D:/abashyaka-hub/docs/phases/evidence/phase3gc_final/admin-retry-offered.png', fullPage: true });
 });
 
 test('authorized Admin releases Rider A and advances the exact QA order to reassignment', async ({ page }) => {
@@ -62,5 +62,5 @@ test('authorized Admin releases Rider A and advances the exact QA order to reass
   expect((await release).status()).toBe(200);
   const job = page.locator('article').filter({ hasText: orderReference });
   await expect(job).toContainText('offered', { timeout: 30000 });
-  await page.screenshot({ path: 'D:/grepmind-near/docs/phases/evidence/phase3gc_final/admin-released-and-reoffered.png', fullPage: true });
+  await page.screenshot({ path: 'D:/abashyaka-hub/docs/phases/evidence/phase3gc_final/admin-released-and-reoffered.png', fullPage: true });
 });

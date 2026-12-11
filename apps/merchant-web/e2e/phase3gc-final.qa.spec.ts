@@ -26,5 +26,5 @@ test('merchant accepts and starts preparing the exact Phase 3G-C QA order', asyn
   await order.getByRole('button', { name: 'Start preparation' }).click();
   await prepareResponse;
   await expect(order).toContainText('Preparing', { timeout: 15000 });
-  await page.screenshot({ path: 'D:/grepmind-near/docs/phases/evidence/phase3gc_final/merchant-order-preparing.png', fullPage: true });
+  await page.screenshot({ path: 'D:/abashyaka-hub/docs/phases/evidence/phase3gc_final/merchant-order-preparing.png', fullPage: true });
 });

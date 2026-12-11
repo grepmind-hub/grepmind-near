@@ -2,7 +2,7 @@
   "name": "grepmind-admin-web",
   "version": "1.0.0",
   "private": true,
-  "description": "Grepmind Near administrator portal (Next.js + TypeScript + Tailwind)",
+  "description": "Abashyaka administrator portal (Next.js + TypeScript + Tailwind)",
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
