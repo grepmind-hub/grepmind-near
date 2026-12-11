@@ -84,7 +84,7 @@ if ($ReportFile) {
 }
 
 $argString = $nodeArgs -join ' '
-$cmd = "set -a; source $envFile; set +a; cd /mnt/d/grepmind-near; node scripts/qa/run-complete-e2e-suite.mjs $argString"
+$cmd = "set -a; source $envFile; set +a; cd /mnt/d/abashyaka-hub; node scripts/qa/run-complete-e2e-suite.mjs $argString"
 
 Write-Host "[EXEC] Running test scenarios..." -ForegroundColor Cyan
 wsl -d Ubuntu bash -c $cmd

@@ -6,6 +6,6 @@ set -a
 source "$run_file"
 set +a
 
-cd /mnt/d/grepmind-near
+cd /mnt/d/abashyaka-hub
 echo "Running Phase 4E.3 Closure Verification Checks with run file: $run_file..."
 node scripts/qa/phase4e3-closure-checks.mjs

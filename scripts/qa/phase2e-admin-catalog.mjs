@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 
-const require = createRequire('/mnt/d/grepmind-near/apps/admin-web/package.json');
+const require = createRequire('/mnt/d/abashyaka-hub/apps/admin-web/package.json');
 const { chromium } = require('@playwright/test');
 
 const origin = process.env.PHASE2E_ADMIN_URL || 'http://localhost:3003';
@@ -29,7 +29,7 @@ try {
   await page.waitForURL(/\/admin\/dashboard/);
   await page.getByRole('button', { name: /Platform Catalog/ }).click();
   await page.getByRole('heading', { name: 'Platform catalog' }).waitFor();
-  await page.screenshot({ path: '/mnt/d/grepmind-near/docs/phases/screenshots/phase2e-admin-catalog-empty.png', fullPage: true });
+  await page.screenshot({ path: '/mnt/d/abashyaka-hub/docs/phases/screenshots/phase2e-admin-catalog-empty.png', fullPage: true });
   for (const fixture of [
     { vertical: 'food', city: 'Cuttack', name: 'Phase 2E QA Food Cuttack', sku: 'P2E-QA-FOOD-CTK', variant: 'QA meal pack', vsku: 'P2E-QA-FOOD-CTK-1', unit: '1 pack', price: '149.00' },
     { vertical: 'grocery', city: 'Cuttack', name: 'Phase 2E QA Grocery Cuttack', sku: 'P2E-QA-GROC-CTK', variant: 'QA 1 kg pack', vsku: 'P2E-QA-GROC-CTK-1', unit: '1 kg', price: '89.00' },
@@ -57,7 +57,7 @@ try {
     await page.getByLabel('Availability cities (comma separated)').fill(fixture.city);
     await page.getByLabel('Description').fill('Temporary Phase 2E integration test fixture. Not for sale.');
     if (fixture.vertical === 'food') {
-      await page.locator('input[type="file"]').setInputFiles('/mnt/d/grepmind-near/apps/mobile/assets/images/category_sample_atlas.png');
+      await page.locator('input[type="file"]').setInputFiles('/mnt/d/abashyaka-hub/apps/mobile/assets/images/category_sample_atlas.png');
       await page.getByText('Uploading image…').waitFor({ state: 'hidden' });
       await page.waitForFunction(() => document.querySelector('textarea[name="images"]')?.value.includes('/media/'), null, { timeout: 10000 }).catch(async () => {
         throw new Error(`Image upload did not populate the product URL. UI: ${(await page.locator('main').innerText()).slice(0, 1200)}; responses: ${JSON.stringify(observed)}`);
@@ -104,10 +104,10 @@ try {
     await mappingRow.getByRole('button', { name: 'Approve', exact: true }).click();
     await page.getByText(mappingLabel, { exact: true }).first().locator('xpath=../..').getByText(/approved/i).waitFor();
   }
-  await page.screenshot({ path: '/mnt/d/grepmind-near/docs/phases/screenshots/phase2e-admin-catalog-fixtures.png', fullPage: true });
+  await page.screenshot({ path: '/mnt/d/abashyaka-hub/docs/phases/screenshots/phase2e-admin-catalog-fixtures.png', fullPage: true });
   console.log(JSON.stringify({ result: 'admin_login_catalog_upload_and_partner_mapping_ui_passed', qa_skus: ['P2E-QA-FOOD-CTK', 'P2E-QA-GROC-CTK', 'P2E-QA-FOOD-JJP', 'P2E-QA-GROC-JJP'], screenshot: 'docs/phases/screenshots/phase2e-admin-catalog-fixtures.png' }));
 } catch (error) {
-  await page.screenshot({ path: '/mnt/d/grepmind-near/docs/phases/screenshots/phase2e-admin-catalog-failure.png', fullPage: true }).catch(() => undefined);
+  await page.screenshot({ path: '/mnt/d/abashyaka-hub/docs/phases/screenshots/phase2e-admin-catalog-failure.png', fullPage: true }).catch(() => undefined);
   console.error(JSON.stringify({ error: String(error), observed, currentUrl: page.url() }));
   process.exitCode = 1;
 } finally {

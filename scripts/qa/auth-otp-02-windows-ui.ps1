@@ -313,8 +313,8 @@ try {
   $wslScope = (wsl.exe --exec wslpath -a $scopePath 2>$null).Trim()
   if ($LASTEXITCODE -ne 0 -or -not $wslScope.StartsWith('/mnt/')) { throw 'Challenge metadata could not be passed to the protected QA reader.' }
   $linuxEnv = $RunnerEnvFile.Replace('\', '/')
-  $readerCommand = "set -e; cd /mnt/d/grepmind-near; set -a; source '$linuxEnv'; set +a; node scripts/qa/qa-otp-read-scope.mjs '$wslScope'"
-  $readerResult = Invoke-WslBashScript "set -e; cd /mnt/d/grepmind-near; set -a; source '$linuxEnv'; set +a; node scripts/qa/qa-otp-read-scope.mjs '$wslScope'"
+  $readerCommand = "set -e; cd /mnt/d/abashyaka-hub; set -a; source '$linuxEnv'; set +a; node scripts/qa/qa-otp-read-scope.mjs '$wslScope'"
+  $readerResult = Invoke-WslBashScript "set -e; cd /mnt/d/abashyaka-hub; set -a; source '$linuxEnv'; set +a; node scripts/qa/qa-otp-read-scope.mjs '$wslScope'"
   $codeLines = $readerResult.Output
   if ($readerResult.ExitCode -ne 0) { throw 'The scoped QA reader rejected this challenge. No OTP was entered; confirm that the active QA reader still matches the isolated API run.' }
   $otp = ($codeLines -join '').Trim()

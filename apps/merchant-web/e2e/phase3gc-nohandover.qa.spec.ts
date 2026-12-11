@@ -21,7 +21,7 @@ test('merchant records no-handover for the exact Phase 3G-C QA order', async ({ 
   await order.getByRole('button', { name: 'Record partner evidence' }).click();
   expect((await response).status()).toBe(200);
   await expect(order).toContainText('No-handover evidence is recorded for this assignment.', { timeout: 15000 });
-  await page.screenshot({ path: '/mnt/d/grepmind-near/docs/phases/evidence/phase3gc_final/merchant-no-handover.png', fullPage: true });
+  await page.screenshot({ path: '/mnt/d/abashyaka-hub/docs/phases/evidence/phase3gc_final/merchant-no-handover.png', fullPage: true });
 });
 
 test('merchant marks the same Phase 3G-C QA order ready for pickup', async ({ page }) => {
@@ -38,5 +38,5 @@ test('merchant marks the same Phase 3G-C QA order ready for pickup', async ({ pa
   await ready.click();
   await response;
   await expect(order).toContainText('Ready for pickup', { timeout: 15000 });
-  await page.screenshot({ path: '/mnt/d/grepmind-near/docs/phases/evidence/phase3gc_final/merchant-ready-for-pickup.png', fullPage: true });
+  await page.screenshot({ path: '/mnt/d/abashyaka-hub/docs/phases/evidence/phase3gc_final/merchant-ready-for-pickup.png', fullPage: true });
 });

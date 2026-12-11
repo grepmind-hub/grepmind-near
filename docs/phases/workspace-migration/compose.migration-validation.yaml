@@ -1,0 +1,94 @@
+name: abashyaka-migration-validation-20261211
+services:
+  postgres:
+    image: sha256:598aed6d6c562b21e071701e6f8ac3092eece7ae332418347025f9e38bcb351f
+    environment:
+      POSTGRES_DB: migration_qa
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${MIGRATION_DB_PASSWORD:?required}
+    tmpfs:
+      - /var/lib/postgresql/data:rw,size=1536m
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, migration_qa]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  minio:
+    image: sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd
+    command: [server, /data]
+    environment:
+      MINIO_ROOT_USER: migrationqa
+      MINIO_ROOT_PASSWORD: ${MIGRATION_MINIO_PASSWORD:?required}
+    tmpfs:
+      - /data:rw,size=256m
+    healthcheck:
+      test: [CMD, curl, -fsS, 'http://127.0.0.1:9000/minio/health/live']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  api:
+    image: abashyaka-migration-api:c9f491c-20261211
+    build:
+      context: /mnt/d/abashyaka-hub/backend
+      target: api
+    environment:
+      APP_ENV: qa
+      DB_HOST: postgres
+      DB_NAME: migration_qa
+      DB_USER: postgres
+      DB_PASSWORD: ${MIGRATION_DB_PASSWORD:?required}
+      JWT_SECRET: ${MIGRATION_JWT_SECRET:?required}
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: migrationqa
+      S3_SECRET_KEY: ${MIGRATION_MINIO_PASSWORD:?required}
+      S3_BUCKET: migration-qa-public
+      S3_PRIVATE_BUCKET: migration-qa-private
+      FCM_TEST_OTP_ENABLED: 'false'
+      QA_OTP_DELIVERY_ENABLED: 'false'
+      RIDER_DISPATCH_ENABLED: 'false'
+      RIDER_EARNINGS_POSTING_ENABLED: 'false'
+      SANDBOX_COD_ENABLED: 'false'
+      PAYMENT_SANDBOX_ENABLED: 'false'
+      PAYOUT_ENABLED: 'false'
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/healthz']
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    depends_on:
+      postgres: {condition: service_healthy}
+      minio: {condition: service_healthy}
+  worker:
+    image: abashyaka-migration-worker:c9f491c-20261211
+    build:
+      context: /mnt/d/abashyaka-hub/backend
+      target: worker
+  customer:
+    image: abashyaka-migration-customer:c9f491c-20261211
+    build:
+      context: /mnt/d/abashyaka-hub/apps/customer-web
+    environment:
+      API_PROXY_TARGET: http://api:8080/api/v1
+    depends_on: [api]
+  merchant:
+    image: abashyaka-migration-merchant:c9f491c-20261211
+    build:
+      context: /mnt/d/abashyaka-hub/apps/merchant-web
+    environment:
+      API_PROXY_TARGET: http://api:8080/api/v1
+    depends_on: [api]
+  admin:
+    image: abashyaka-migration-admin:c9f491c-20261211
+    build:
+      context: /mnt/d/abashyaka-hub/apps/admin-web
+    environment:
+      API_PROXY_TARGET: http://api:8080/api/v1
+    depends_on: [api]
+  nginx:
+    image: sha256:caf4e1e032a20f9c3c5e28fc7f25ffd768ad8677b4975c54193075997b3a97e3
+    volumes:
+      - /mnt/d/abashyaka-hub/deploy/abashyaka/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on: [api, customer, merchant, admin]
+networks:
+  default:
+    internal: true

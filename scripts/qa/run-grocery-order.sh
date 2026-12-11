@@ -6,5 +6,5 @@ if [[ -f "$run_file" ]]; then
   source "$run_file"
   set +a
 fi
-cd /mnt/d/grepmind-near
+cd /mnt/d/abashyaka-hub
 node scripts/qa/create-grocery-order.mjs "${1:-cash_on_delivery}"

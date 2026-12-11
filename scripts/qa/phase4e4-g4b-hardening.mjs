@@ -582,7 +582,7 @@ async function main() {
   psql(`UPDATE financial_feature_config SET payout_enabled=true WHERE singleton=true;`);
 
   // Verify that DisabledProductionProvider rejects operations in unit test
-  const goTestOutput = execSync(`bash -lc "cd /mnt/d/grepmind-near/backend && go test -v -run TestFailClosedInProductionAndStaging ./internal/payouts/..."`, { encoding: 'utf-8' });
+  const goTestOutput = execSync(`bash -lc "cd /mnt/d/abashyaka-hub/backend && go test -v -run TestFailClosedInProductionAndStaging ./internal/payouts/..."`, { encoding: 'utf-8' });
   console.log('✓ DisabledProductionProvider verified fail-closed for production and staging:\n' + goTestOutput.trim());
 
   // Restore DB feature gates to strictly disabled
@@ -665,14 +665,14 @@ async function main() {
   console.log(`✓ Modifying bank details automatically deactivated previous beneficiary (status='${oldBeneStatus}').`);
 
   // 6. Key rotation unit tests
-  const keyRotOutput = execSync(`bash -lc "cd /mnt/d/grepmind-near/backend && go test -v -run TestKeyRotationAndHistoricalDecryption ./internal/payouts/..."`, { encoding: 'utf-8' });
+  const keyRotOutput = execSync(`bash -lc "cd /mnt/d/abashyaka-hub/backend && go test -v -run TestKeyRotationAndHistoricalDecryption ./internal/payouts/..."`, { encoding: 'utf-8' });
   console.log('✓ Key rotation and historical decryption test executed cleanly:\n' + keyRotOutput.trim());
 
   // ===========================================================================
   // CHECK 5: Fresh Migration Reproducibility
   // ===========================================================================
   console.log('\n--- CHECK 5: Fresh Migration Reproducibility ---');
-  const migOutput = execSync(`/mnt/d/grepmind-near/scripts/qa/test-fresh-migration.sh`, { encoding: 'utf-8' });
+  const migOutput = execSync(`/mnt/d/abashyaka-hub/scripts/qa/test-fresh-migration.sh`, { encoding: 'utf-8' });
   console.log(migOutput.trim());
 
   console.log('\n================================================================');

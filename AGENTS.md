@@ -1,5 +1,7 @@
 # AGENTS.md — Abashyaka
 
+Workspace: `D:\abashyaka-hub` (`/mnt/d/abashyaka-hub`). The original `D:\grepmind-near` workspace remains a preserved source; do not modify or remove it as part of this migration. Existing development deployment cutover requires separate approval.
+
 ## Project identity
 
 Abashyaka is a local business and service discovery platform under the Grepmind brand. Everything nearby. One tap away.
@@ -156,7 +158,7 @@ Before installation or login:
 All debug and QA validation APKs must be built using the authoritative command below. Missing parameters will break backend API connectivity and FCM push OTP delivery:
 
 ```bash
-cd /mnt/d/grepmind-near/apps/mobile && /home/grepmind/projects/flutter-setup/develop/flutter/bin/flutter build apk --debug --no-pub --flavor development --dart-define=API_BASE_URL=https://api.abashyaka.com --dart-define=FCM_TEST_OTP_ENABLED=true --dart-define=GOOGLE_SERVER_CLIENT_ID=666331814501-v2vtkg0t27b5ld6edavtqkm8dlkr94l3.apps.googleusercontent.com
+cd /mnt/d/abashyaka-hub/apps/mobile && /home/grepmind/projects/flutter-setup/develop/flutter/bin/flutter build apk --debug --no-pub --flavor development --dart-define=API_BASE_URL=https://api.abashyaka.com --dart-define=FCM_TEST_OTP_ENABLED=true --dart-define=GOOGLE_SERVER_CLIENT_ID=666331814501-v2vtkg0t27b5ld6edavtqkm8dlkr94l3.apps.googleusercontent.com
 ```
 
 Whenever a new debug APK is built for validation:

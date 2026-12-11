@@ -1,0 +1,8 @@
+.env
+.env.*
+*.dump
+*.apk
+*.log
+test-results/
+scratch/
+bin/

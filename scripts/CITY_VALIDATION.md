@@ -9,7 +9,7 @@ Run from Windows PowerShell in this repository:
 Or from WSL:
 
 ```bash
-cd /mnt/d/grepmind-near/backend
+cd /mnt/d/abashyaka-hub/backend
 APP_ENV=local DB_HOST=127.0.0.1 go run ./cmd/validate-cities --cities Cuttack,Jajpur --allow-local-fixtures
 ```
 

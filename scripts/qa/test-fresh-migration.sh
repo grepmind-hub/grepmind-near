@@ -3,7 +3,7 @@ set -euo pipefail
 
 db="grepmind_3e_qa_db"
 dbname="grepmind_fresh_mig_test"
-repo_root="/mnt/d/grepmind-near"
+repo_root="/mnt/d/abashyaka-hub"
 
 echo "=== Dropping and recreating test database $dbname ==="
 docker exec "$db" psql -U qa3e -d postgres -c "DROP DATABASE IF EXISTS $dbname;"

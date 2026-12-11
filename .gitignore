@@ -53,7 +53,8 @@ pnpm-debug.log*
 secrets/
 
 # Docker
-.dockerignore
+# Docker build contexts are required source configuration.
+!.dockerignore
 
 # Misc
 *.log

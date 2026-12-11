@@ -26,7 +26,7 @@ $nodeArgs = ""
 if ($GroceryOnly) { $nodeArgs = "--grocery" }
 if ($FoodOnly) { $nodeArgs = "--food" }
 
-$cmd = "set -a; source $envFile; set +a; cd /mnt/d/grepmind-near; node scripts/qa/run-full-commerce-lifecycle.mjs $nodeArgs"
+$cmd = "set -a; source $envFile; set +a; cd /mnt/d/abashyaka-hub; node scripts/qa/run-full-commerce-lifecycle.mjs $nodeArgs"
 
 wsl -d Ubuntu bash -c $cmd
 if ($LASTEXITCODE -ne 0) {

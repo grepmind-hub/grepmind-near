@@ -1,34 +1,36 @@
-# Grepmind Near
+# Abashyaka Hub
 
-Local discovery platform connecting customers with nearby shops, products, offers, and service professionals.
+Abashyaka is a local business and service discovery platform. This workspace contains the Flutter multi-role Android application, Go backend, Customer Web, Merchant Web and Admin Web.
 
-## Repository structure
+## Workspace
 
-- `apps/mobile` — Flutter Android customer app
-- `apps/merchant-web` — Next.js merchant dashboard
-- `apps/admin-web` — Next.js admin portal
-- `backend` — Go modular monolith API + worker
-- `api/openapi.yaml` — OpenAPI 3.x contract
-- `docker-compose.yml` — local services
+- Windows: `D:\abashyaka-hub`
+- WSL: `/mnt/d/abashyaka-hub`
+- The original `D:\grepmind-near` workspace remains preserved. Migration does not cut over the existing development deployment.
+- Migration evidence and remaining validation are recorded in `docs/phases/workspace-migration/`.
 
-## Getting started
+## Components
 
-See `DEVELOPMENT_PROCESS.md` for the development process, quality gates, and environment setup.
+- `apps/mobile`: Flutter Android application.
+- `apps/customer-web`, `apps/merchant-web`, `apps/admin-web`: Next.js applications.
+- `backend`: Go API, worker and versioned PostgreSQL migrations.
+- `api/openapi.yaml`: HTTP contract.
+- `deploy`, `scripts` and `docs`: deployment, QA and project documentation.
+
+## Build commands
+
+Run commands from WSL with the existing development toolchains. Resolve dependencies using the checked-in lockfiles.
 
 ```bash
-# Start infrastructure
-docker compose up -d
-
-# Run backend
-cd backend && go run cmd/api/main.go
-
-# Run mobile (WSL, emulator on Windows)
-cd apps/mobile && flutter pub get && flutter run -d emulator-5554
-
-# Run admin web
-cd apps/admin-web && pnpm install && pnpm dev
+cd /mnt/d/abashyaka-hub/backend
+go build ./...
+go test ./...
 ```
 
-## Environments
+```bash
+cd /mnt/d/abashyaka-hub/apps/mobile
+/home/grepmind/projects/flutter-setup/develop/flutter/bin/flutter pub get --enforce-lockfile
+/home/grepmind/projects/flutter-setup/develop/flutter/bin/flutter build apk --debug --no-pub --flavor development --dart-define=API_BASE_URL=https://api.abashyaka.com --dart-define=FCM_TEST_OTP_ENABLED=true --dart-define=GOOGLE_SERVER_CLIENT_ID=666331814501-v2vtkg0t27b5ld6edavtqkm8dlkr94l3.apps.googleusercontent.com
+```
 
-Local (Docker Compose) → Staging → Production. See `docs/` and `infrastructure/deployment/`.
+For each web application, run `npm ci`, `npm run lint`, `npm run typecheck` and `npm run build` from its directory. Review the migration report and Compose configuration before starting containers; the existing deployment and its volumes must not be replaced by validation.
