@@ -1605,6 +1605,7 @@ func verifyAttributedApprovalRace(t *testing.T, db *database.DB, batch, order, u
 	}
 	beforeHash, beforeAvailable := fundingSnapshot()
 	if _, err := db.Exec(`CREATE SEQUENCE qa_cod_approval_fault_observed;
+		GRANT USAGE ON SEQUENCE qa_cod_approval_fault_observed TO abashyaka_api;
 		CREATE FUNCTION qa_abort_first_attributed_approval() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
 			IF NEW.status='approved' AND EXISTS (
@@ -1618,6 +1619,13 @@ func verifyAttributedApprovalRace(t *testing.T, db *database.DB, batch, order, u
 			FOR EACH ROW EXECUTE FUNCTION qa_abort_first_attributed_approval()`); err != nil {
 		t.Fatal(err)
 	}
+	defer func() {
+		if _, err := db.Exec(`DROP TRIGGER IF EXISTS qa_abort_attributed_approval ON merchant_settlement_batches;
+			DROP FUNCTION IF EXISTS qa_abort_first_attributed_approval();
+			DROP SEQUENCE IF EXISTS qa_cod_approval_fault_observed`); err != nil {
+			t.Errorf("clean up approval fault fixture: %v", err)
+		}
+	}()
 	if rec := approve(); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("fault-injected approval: %d %s", rec.Code, rec.Body.String())
 	}
