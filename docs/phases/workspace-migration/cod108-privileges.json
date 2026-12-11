@@ -1,0 +1,102 @@
+[
+  {
+    "table": "public.customer_orders",
+    "select_table": true,
+    "insert_table": false,
+    "update_table": false,
+    "delete_table": false,
+    "trigger_table": false,
+    "insert_any_column": false,
+    "update_any_column": true
+  },
+  {
+    "table": "public.cod_obligations",
+    "select_table": false,
+    "insert_table": false,
+    "update_table": false,
+    "delete_table": false,
+    "trigger_table": false,
+    "insert_any_column": false,
+    "update_any_column": false
+  },
+  {
+    "table": "public.cod_collections",
+    "select_table": false,
+    "insert_table": false,
+    "update_table": false,
+    "delete_table": false,
+    "trigger_table": false,
+    "insert_any_column": false,
+    "update_any_column": false
+  },
+  {
+    "table": "public.delivery_jobs",
+    "select_table": false,
+    "insert_table": false,
+    "update_table": false,
+    "delete_table": false,
+    "trigger_table": false,
+    "insert_any_column": false,
+    "update_any_column": false
+  },
+  {
+    "table": "public.delivery_assignments",
+    "select_table": false,
+    "insert_table": false,
+    "update_table": false,
+    "delete_table": false,
+    "trigger_table": false,
+    "insert_any_column": false,
+    "update_any_column": false
+  },
+  {
+    "table": "public.delivery_verification_codes",
+    "select_table": false,
+    "insert_table": false,
+    "update_table": false,
+    "delete_table": false,
+    "trigger_table": false,
+    "insert_any_column": false,
+    "update_any_column": false
+  },
+  {
+    "table": "public.delivery_execution_events",
+    "select_table": false,
+    "insert_table": false,
+    "update_table": false,
+    "delete_table": false,
+    "trigger_table": false,
+    "insert_any_column": false,
+    "update_any_column": false
+  },
+  {
+    "table": "public.financial_journals",
+    "select_table": true,
+    "insert_table": true,
+    "update_table": true,
+    "delete_table": false,
+    "trigger_table": false,
+    "insert_any_column": true,
+    "update_any_column": true
+  },
+  {
+    "table": "public.financial_postings",
+    "select_table": true,
+    "insert_table": true,
+    "update_table": false,
+    "delete_table": false,
+    "trigger_table": false,
+    "insert_any_column": true,
+    "update_any_column": false
+  },
+  {
+    "table": "public.customer_cod_payment_projection",
+    "select_table": false,
+    "insert_table": false,
+    "update_table": false,
+    "delete_table": false,
+    "trigger_table": false,
+    "insert_any_column": false,
+    "update_any_column": false
+  }
+]

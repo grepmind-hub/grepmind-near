@@ -1,0 +1,65 @@
+[
+  {
+    "test": "actual_login",
+    "pass": true,
+    "sqlstate_class": "allowed"
+  },
+  {
+    "test": "safe_projection_read",
+    "pass": true,
+    "sqlstate_class": "allowed"
+  },
+  {
+    "test": "source_ref_denied",
+    "pass": true,
+    "sqlstate_class": "denied/error"
+  },
+  {
+    "test": "insert_denied",
+    "pass": true,
+    "sqlstate_class": "denied/error"
+  },
+  {
+    "test": "update_denied",
+    "pass": true,
+    "sqlstate_class": "denied/error"
+  },
+  {
+    "test": "delete_denied",
+    "pass": true,
+    "sqlstate_class": "denied/error"
+  },
+  {
+    "test": "truncate_denied",
+    "pass": true,
+    "sqlstate_class": "denied/error"
+  },
+  {
+    "test": "owner_assumption_denied",
+    "pass": true,
+    "sqlstate_class": "denied/error"
+  },
+  {
+    "test": "raw_collection_denied",
+    "pass": true,
+    "sqlstate_class": "denied/error"
+  },
+  {
+    "test": "trigger_alter_denied",
+    "pass": true,
+    "sqlstate_class": "denied/error"
+  },
+  {
+    "test": "trigger_function_denied",
+    "pass": true,
+    "sqlstate_class": "denied/error"
+  },
+  {
+    "test": "unrelated_role_denied",
+    "pass": true
+  },
+  {
+    "test": "seven_live_gates_disabled",
+    "pass": true
+  }
+]

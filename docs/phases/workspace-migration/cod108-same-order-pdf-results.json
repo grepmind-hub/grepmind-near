@@ -1,0 +1,16 @@
+[
+  {
+    "scenario": "upi",
+    "exit_code": 0,
+    "summary": [
+      "ok  \tgrepmind-near/backend/internal/billing\t0.093s"
+    ]
+  },
+  {
+    "scenario": "cod",
+    "exit_code": 0,
+    "summary": [
+      "ok  \tgrepmind-near/backend/internal/billing\t0.098s"
+    ]
+  }
+]

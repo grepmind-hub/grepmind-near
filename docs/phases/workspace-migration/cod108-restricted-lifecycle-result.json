@@ -1,0 +1,11 @@
+{
+  "actual_database_login": "abashyaka_api",
+  "exit_code": 1,
+  "summary": [
+    "--- FAIL: TestMixedOrderCODLifecyclePostGIS (0.18s)",
+    "    cod_mixed_order_integration_test.go:269: order_a cod policy: ERROR: permission denied for table qa_cod_accounting_policies (SQLSTATE 42501)",
+    "FAIL",
+    "FAIL\tgrepmind-near/backend/tests\t0.193s",
+    "FAIL"
+  ]
+}

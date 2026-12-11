@@ -1,0 +1,7 @@
+{
+  "failure_injected": false,
+  "counts_collection_journal_projection": "0|0|0",
+  "atomic_rollback_pass": false,
+  "database_log_injected_constraint_errors": 1,
+  "interpretation": "The harness did not capture the constraint name because the API response was generic; the isolated PostgreSQL log independently recorded one injected-constraint error. The read-only counts show zero collections, COD journals and collected projections."
+}

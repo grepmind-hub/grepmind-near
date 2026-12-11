@@ -13,6 +13,7 @@ import 'package:grepmind_mobile/core/models/business.dart';
 import 'package:grepmind_mobile/core/network/api_client.dart';
 import 'package:grepmind_mobile/core/screens/service_request_status_screen.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
+import 'package:grepmind_mobile/core/l10n/experience_strings.dart';
 import 'package:grepmind_mobile/core/widgets/category_placeholder.dart';
 
 class OrderHistoryScreen extends ConsumerStatefulWidget {
@@ -224,9 +225,7 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
                                   color: palette.textPrimary,
                                 ),
                               ),
-                              const Icon(
-                                Icons.chevron_right_rounded,
-                              ),
+                              const Icon(Icons.chevron_right_rounded),
                             ],
                           )
                         : const Icon(Icons.chevron_right_rounded),
@@ -834,6 +833,14 @@ class _OrderCard extends ConsumerWidget {
                   ),
                 ],
               ),
+
+              if (order.paymentSummary != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  order.paymentSummary!.label(resolveExperienceLocale(ref)),
+                  style: TextStyle(color: palette.textSecondary),
+                ),
+              ],
 
               // Itemized Preview Row (if items present)
               if (order.items.isNotEmpty) ...[

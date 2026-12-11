@@ -12,6 +12,28 @@ export type OrderStatusEvent = {
   created_at: string;
 };
 
+export type CustomerPaymentSummary = {
+  method: 'cash_on_delivery' | 'upi';
+  customer_status: 'due_on_delivery' | 'cash_collected' | 'confirmation_pending' | 'under_review' | 'no_payment_collected' | 'paid';
+  amount_due_minor: number;
+  amount_collected_minor: number | null;
+  outstanding_minor: number | null;
+  currency: string;
+};
+
+export function customerPaymentLabel(summary?: CustomerPaymentSummary | null): string | null {
+  if (!summary) return null;
+  switch (summary.customer_status) {
+    case 'due_on_delivery': return 'Payment due on delivery';
+    case 'cash_collected': return 'Cash collected';
+    case 'confirmation_pending': return 'Payment confirmation pending';
+    case 'under_review': return 'Payment under review';
+    case 'no_payment_collected': return 'No payment collected';
+    case 'paid': return 'Payment confirmed';
+    default: return 'Payment confirmation pending';
+  }
+}
+
 export type CustomerOrder = {
   id: string;
   business_id: string;
@@ -22,6 +44,7 @@ export type CustomerOrder = {
   status: string;
   payment_status?: string;
   payment_method?: string | null;
+  payment_summary?: CustomerPaymentSummary | null;
   status_events?: OrderStatusEvent[];
   created_at: string;
   fulfillment_type?: string;

@@ -82,6 +82,49 @@ class CustomerOrderItem {
       );
 }
 
+class CustomerPaymentSummary {
+  const CustomerPaymentSummary({
+    required this.method,
+    required this.customerStatus,
+    required this.amountDueMinor,
+    this.amountCollectedMinor,
+    this.outstandingMinor,
+    required this.currency,
+  });
+  final String method;
+  final String customerStatus;
+  final int amountDueMinor;
+  final int? amountCollectedMinor;
+  final int? outstandingMinor;
+  final String currency;
+
+  factory CustomerPaymentSummary.fromJson(Map<String, dynamic> json) =>
+      CustomerPaymentSummary(
+        method: json['method'] as String? ?? '',
+        customerStatus:
+            json['customer_status'] as String? ?? 'confirmation_pending',
+        amountDueMinor: (json['amount_due_minor'] as num?)?.toInt() ?? 0,
+        amountCollectedMinor: (json['amount_collected_minor'] as num?)?.toInt(),
+        outstandingMinor: (json['outstanding_minor'] as num?)?.toInt(),
+        currency: json['currency'] as String? ?? '',
+      );
+
+  String label(String locale) {
+    final odia = locale == 'or';
+    return switch (customerStatus) {
+      'due_on_delivery' =>
+        odia ? 'ଡେଲିଭରି ସମୟରେ ଦେୟ' : 'Payment due on delivery',
+      'cash_collected' => odia ? 'ନଗଦ ସଂଗ୍ରହ ହୋଇଛି' : 'Cash collected',
+      'under_review' => odia ? 'ପେମେଣ୍ଟ ଯାଞ୍ଚ ଚାଲିଛି' : 'Payment under review',
+      'no_payment_collected' =>
+        odia ? 'କୌଣସି ପେମେଣ୍ଟ ସଂଗ୍ରହ ହୋଇନାହିଁ' : 'No payment collected',
+      'paid' => odia ? 'ପେମେଣ୍ଟ ନିଶ୍ଚିତ ହୋଇଛି' : 'Payment confirmed',
+      _ =>
+        odia ? 'ପେମେଣ୍ଟ ନିଶ୍ଚିତକରଣ ବାକି ଅଛି' : 'Payment confirmation pending',
+    };
+  }
+}
+
 class CustomerOrder {
   final String id;
   final String businessId;
@@ -95,6 +138,7 @@ class CustomerOrder {
   final OrderStatus status;
   final String paymentStatus;
   final String? paymentMethod;
+  final CustomerPaymentSummary? paymentSummary;
   final List<OrderStatusEvent> statusEvents;
   final DateTime createdAt;
   final bool isDelivery;
@@ -134,6 +178,7 @@ class CustomerOrder {
     required this.status,
     this.paymentStatus = 'not_collected',
     this.paymentMethod,
+    this.paymentSummary,
     this.statusEvents = const [],
     required this.createdAt,
     this.isDelivery = true,
@@ -194,6 +239,11 @@ class CustomerOrder {
       status: status,
       paymentStatus: json['payment_status'] as String? ?? 'not_collected',
       paymentMethod: json['payment_method'] as String?,
+      paymentSummary: json['payment_summary'] is Map<String, dynamic>
+          ? CustomerPaymentSummary.fromJson(
+              json['payment_summary'] as Map<String, dynamic>,
+            )
+          : null,
       statusEvents: statusEvents,
       createdAt: DateTime.parse(json['created_at'] as String),
       isDelivery: json['fulfillment_type'] == 'delivery',
@@ -296,6 +346,7 @@ class CustomerOrder {
     OrderStatus? status,
     String? paymentStatus,
     String? paymentMethod,
+    CustomerPaymentSummary? paymentSummary,
     List<OrderStatusEvent>? statusEvents,
     DateTime? createdAt,
     bool? isDelivery,
@@ -331,6 +382,7 @@ class CustomerOrder {
       status: status ?? this.status,
       paymentStatus: paymentStatus ?? this.paymentStatus,
       paymentMethod: paymentMethod ?? this.paymentMethod,
+      paymentSummary: paymentSummary ?? this.paymentSummary,
       statusEvents: statusEvents ?? this.statusEvents,
       createdAt: createdAt ?? this.createdAt,
       isDelivery: isDelivery ?? this.isDelivery,

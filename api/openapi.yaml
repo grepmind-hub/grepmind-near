@@ -4903,6 +4903,7 @@ paths:
   /customer/orders:
     get:
       summary: List orders owned by the authenticated customer with cursor pagination
+      description: Each supported payment method includes an optional CustomerPaymentSummary; legacy orders may omit it.
       tags: [customer]
       security: [{bearerAuth: []}]
       parameters:
@@ -4920,7 +4921,17 @@ paths:
           name: order_type
           schema: {type: string, enum: [food_delivery, table_reservation, hotel_booking, platform_order]}
       responses:
-        '200': {description: Customer-owned orders and page metadata; failures return an error, never an empty list}
+        '200':
+          description: Customer-owned orders and page metadata; failures return an error, never an empty list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/CustomerOrderPaymentFields'}
+                  meta: {type: object, additionalProperties: true}
         '400': {description: Invalid filter, cursor, or limit}
 
   /customer/addresses:
@@ -4980,6 +4991,7 @@ paths:
   /orders/{id}:
     get:
       summary: Get an owned order or an order for an authorized merchant business
+      description: Customer-owned order responses may include CustomerPaymentSummary; the legacy payment_status is retained.
       tags: [customer]
       security: [{bearerAuth: []}]
       parameters:
@@ -4988,7 +5000,14 @@ paths:
           required: true
           schema: {type: string, format: uuid}
       responses:
-        '200': {description: Exact customer-owned order details with recorded status events}
+        '200':
+          description: Exact customer-owned order details with recorded status events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {$ref: '#/components/schemas/CustomerOrderPaymentFields'}
         '404': {description: Order not found or not owned by the customer}
 
   /orders/{id}/support:
@@ -5579,7 +5598,7 @@ paths:
   /platform/orders:
     post:
       summary: Submit an idempotent Grepmind platform catalog order
-      description: Requires an explicitly selected backend-eligible payment method, revalidates the quote and partner, reserves applicable stock atomically, stores immutable item and address snapshots, and leaves payment not_collected until verified UPI capture or eligible COD collection.
+      description: Requires an explicitly selected backend-eligible payment method, revalidates the quote and partner, reserves applicable stock atomically, stores immutable item and address snapshots, and leaves the legacy payment_status as not_collected for COD even after verified cash collection; verified UPI capture can update that legacy field. Customer order reads include a separate server-derived payment_summary when a supported payment method is present.
       tags: [customer]
       security: [{bearerAuth: []}]
       parameters:
@@ -7611,6 +7630,24 @@ components:
       description: Filter by status
 
   schemas:
+    CustomerPaymentSummary:
+      type: object
+      description: Derived from order-linked verified payment evidence. Rider cash custody, aggregate remittances and merchant settlement are separate and do not establish payment for an order. COD collections are synthetic QA only under the current contract. Unknown or inconsistent evidence must not be treated as paid.
+      required: [method, customer_status, amount_due_minor, amount_collected_minor, outstanding_minor, currency]
+      properties:
+        method: {type: string, enum: [cash_on_delivery, upi]}
+        customer_status: {type: string, enum: [due_on_delivery, cash_collected, confirmation_pending, under_review, no_payment_collected, paid]}
+        amount_due_minor: {type: integer, format: int64, minimum: 0}
+        amount_collected_minor: {type: integer, format: int64, minimum: 0, nullable: true, description: Null when collection cannot be established.}
+        outstanding_minor: {type: integer, format: int64, minimum: 0, nullable: true, description: Null when outstanding amount cannot be established.}
+        currency: {type: string}
+    CustomerOrderPaymentFields:
+      type: object
+      description: Additive payment fields on customer order reads; legacy payment_status remains unchanged.
+      properties:
+        payment_status: {type: string, description: Legacy electronic-payment state; remains not_collected for COD.}
+        payment_method: {type: string, nullable: true}
+        payment_summary: {$ref: '#/components/schemas/CustomerPaymentSummary'}
     SettlementHistoryRecord:
       type: object
       required: [settlement_id, currency, period_start, period_end, adjustments_minor, net_minor, settlement_status, created_at, simulation_only, disclosure]

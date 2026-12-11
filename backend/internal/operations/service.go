@@ -253,6 +253,8 @@ type orderResponse struct {
 	Currency                   string             `json:"currency" db:"currency"`
 	PaymentStatus              string             `json:"payment_status" db:"payment_status"`
 	PaymentMethod              string             `json:"payment_method,omitempty" db:"payment_method"`
+	PaymentSummary             *paymentSummary    `json:"payment_summary,omitempty" db:"-"`
+	PaymentAmountMinor         int64              `json:"-" db:"payment_amount_minor"`
 	ETAMinutes                 *int               `json:"eta_minutes,omitempty" db:"eta_minutes"`
 	ReservationAt              *time.Time         `json:"reservation_at,omitempty" db:"reservation_at"`
 	ReservationEnd             *time.Time         `json:"reservation_end_at,omitempty" db:"reservation_end_at"`
@@ -762,6 +764,14 @@ func (s *Service) ListOrders(w http.ResponseWriter, r *http.Request, userID stri
 	if hasMore {
 		items = items[:limit]
 	}
+	if err := rows.Close(); err != nil {
+		writeError(w, 500, "INTERNAL_ERROR", "Unable to read orders.")
+		return
+	}
+	if err := s.populatePaymentSummaries(r.Context(), items, userID); err != nil {
+		writeError(w, 500, "INTERNAL_ERROR", "Unable to load order payment status.")
+		return
+	}
 	meta := map[string]interface{}{"count": len(items), "has_more": hasMore}
 	if hasMore && len(items) > 0 {
 		last := items[len(items)-1]
@@ -1136,7 +1146,7 @@ func restoreOrderInventory(tx *sqlx.Tx, orderID string) error {
 	return nil
 }
 
-const orderSelect = `SELECT o.id,o.business_id,b.name business_name,COALESCE(b.locality,'') business_locality,COALESCE(b.phone_e164,'') business_phone,COALESCE(b.cover_photo_url,'') business_cover_url,o.order_type,o.order_source,COALESCE(o.platform_vertical,CASE WHEN o.order_source='merchant_catalog' AND o.order_type='food_delivery' AND b.category_slug IN (` + discovery.RetailProductSlugsSQL + `) THEN 'retail' ELSE '' END) platform_vertical,COALESCE(o.delivery_locality_id::text,'') delivery_locality_id,o.status,COALESCE(o.fulfillment_type,'') fulfillment_type,COALESCE(o.delivery_address,'') delivery_address,COALESCE(o.delivery_address_id::text,'') delivery_address_id,COALESCE(o.delivery_address_snapshot::text,'') delivery_address_snapshot,COALESCE(o.customer_notes,'') customer_notes,o.item_total,o.delivery_fee,o.tax_amount,o.grand_total,o.currency,COALESCE(o.payment_status,'not_collected') payment_status,COALESCE(o.payment_method,'') payment_method,o.eta_minutes,o.reservation_at,o.reservation_end_at,o.guest_count,COALESCE(o.seating_area,'') seating_area,COALESCE(o.room_product_id::text,'') room_product_id,o.reference_code,o.created_at,o.updated_at FROM customer_orders o JOIN businesses b ON b.id=o.business_id`
+const orderSelect = `SELECT o.id,o.business_id,b.name business_name,COALESCE(b.locality,'') business_locality,COALESCE(b.phone_e164,'') business_phone,COALESCE(b.cover_photo_url,'') business_cover_url,o.order_type,o.order_source,COALESCE(o.platform_vertical,CASE WHEN o.order_source='merchant_catalog' AND o.order_type='food_delivery' AND b.category_slug IN (` + discovery.RetailProductSlugsSQL + `) THEN 'retail' ELSE '' END) platform_vertical,COALESCE(o.delivery_locality_id::text,'') delivery_locality_id,o.status,COALESCE(o.fulfillment_type,'') fulfillment_type,COALESCE(o.delivery_address,'') delivery_address,COALESCE(o.delivery_address_id::text,'') delivery_address_id,COALESCE(o.delivery_address_snapshot::text,'') delivery_address_snapshot,COALESCE(o.customer_notes,'') customer_notes,o.item_total,o.delivery_fee,o.tax_amount,o.grand_total,round(o.grand_total*100)::bigint payment_amount_minor,o.currency,COALESCE(o.payment_status,'not_collected') payment_status,COALESCE(o.payment_method,'') payment_method,o.eta_minutes,o.reservation_at,o.reservation_end_at,o.guest_count,COALESCE(o.seating_area,'') seating_area,COALESCE(o.room_product_id::text,'') room_product_id,o.reference_code,o.created_at,o.updated_at FROM customer_orders o JOIN businesses b ON b.id=o.business_id`
 
 func (s *Service) loadOrder(ctx context.Context, id, userID string, merchant bool) (*orderResponse, error) {
 	q := orderSelect + ` WHERE o.id=$1 AND o.customer_user_id=$2`
@@ -1150,6 +1160,13 @@ func (s *Service) loadOrder(ctx context.Context, id, userID string, merchant boo
 		return nil, err
 	}
 	o.populateAddressSnapshot()
+	if !merchant {
+		orders := []orderResponse{o}
+		if err := s.populatePaymentSummaries(ctx, orders, userID); err != nil {
+			return nil, err
+		}
+		o.PaymentSummary = orders[0].PaymentSummary
+	}
 	o.Items = s.loadItems(ctx, id)
 	o.StatusEvents = make([]orderStatusEvent, 0)
 	if err := s.db.SelectContext(ctx, &o.StatusEvents, `SELECT status,event_kind,COALESCE(reason,'') reason,created_at FROM customer_order_status_events WHERE order_id=$1 ORDER BY created_at,id`, id); err != nil {

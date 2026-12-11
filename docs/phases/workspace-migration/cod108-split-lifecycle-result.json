@@ -1,0 +1,13 @@
+{
+  "method": "separate administrator synthetic fixture setup and actual app login for service handlers; handlers invoked in process, not authenticated HTTP",
+  "exit_code": 1,
+  "summary": [
+    "--- FAIL: TestMixedOrderCODLifecyclePostGIS (5.48s)",
+    "    cod_mixed_order_integration_test.go:322: worker could not see the handover event before commit; after commit the injected future timestamp did not postpone intake",
+    "    cod_mixed_order_integration_test.go:382: worker ignored future and uncommitted eligibility, skipped a locked order, and preserved the eligible event after recognition rollback",
+    "    cod_mixed_order_integration_test.go:776: rollback state=reviewed observed=false reservations=0 journals=0 approvals=0: <nil>",
+    "FAIL",
+    "FAIL\tgrepmind-near/backend/tests\t5.494s",
+    "FAIL"
+  ]
+}

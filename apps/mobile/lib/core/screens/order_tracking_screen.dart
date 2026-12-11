@@ -515,6 +515,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
               orderId: order.id,
               paymentStatus: order.paymentStatus,
               paymentMethod: order.paymentMethod,
+              paymentSummary: order.paymentSummary,
             ),
             const SizedBox(height: 12),
             OrderBillingDocumentsCard(orderId: order.id),

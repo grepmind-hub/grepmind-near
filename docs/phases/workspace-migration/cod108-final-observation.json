@@ -1,0 +1,33 @@
+{
+  "database_identity": "abashyaka_api",
+  "orders": [
+    {
+      "reference": "AB-14ED706D",
+      "status": "delivered",
+      "legacy_payment_status": "not_collected",
+      "projection": "cash_collected"
+    },
+    {
+      "reference": "AB-407DA895",
+      "status": "delivered",
+      "legacy_payment_status": "not_collected",
+      "projection": "cash_collected"
+    },
+    {
+      "reference": "AB-442D31B9",
+      "status": "cancelled",
+      "legacy_payment_status": "not_collected",
+      "projection": "due_on_delivery"
+    },
+    {
+      "reference": "AB-A55BE2FB",
+      "status": "delivered",
+      "legacy_payment_status": "not_collected",
+      "projection": "cash_collected"
+    }
+  ],
+  "collections": 3,
+  "posted_cod_journals": 3,
+  "unbalanced_journals": 0,
+  "seven_live_gates_disabled": true
+}

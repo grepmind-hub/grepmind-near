@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api, apiErrorMessage, envelopeData, getAccessToken } from '@/lib/api';
-import { humanStatus, orderReference, type CustomerOrder } from '@/lib/order';
+import { customerPaymentLabel, humanStatus, orderReference, type CustomerOrder } from '@/lib/order';
 import { formatINR } from '@/lib/store';
 
 export default function OrdersPage() {
@@ -81,6 +81,7 @@ export default function OrdersPage() {
                   {humanStatus(o.status)}
                 </span>
                 <p className="mt-1.5 text-sm font-extrabold text-slate-900 dark:text-white">{formatINR(o.grand_total)}</p>
+                {customerPaymentLabel(o.payment_summary) && <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">{customerPaymentLabel(o.payment_summary)}</p>}
               </div>
             </div>
           </Link>

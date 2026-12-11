@@ -8,6 +8,8 @@ import 'package:grepmind_mobile/core/providers/payment_workflow_provider.dart';
 import 'package:grepmind_mobile/core/screens/billing_pdf_viewer_screen.dart';
 import 'package:grepmind_mobile/core/services/billing_document_service.dart';
 import 'package:grepmind_mobile/core/theme/app_theme.dart';
+import 'package:grepmind_mobile/core/models/customer_order.dart';
+import 'package:grepmind_mobile/core/l10n/experience_strings.dart';
 
 class OrderPaymentCard extends ConsumerWidget {
   const OrderPaymentCard({
@@ -15,15 +17,21 @@ class OrderPaymentCard extends ConsumerWidget {
     required this.orderId,
     required this.paymentStatus,
     this.paymentMethod,
+    this.paymentSummary,
   });
   final String orderId;
   final String paymentStatus;
   final String? paymentMethod;
+  final CustomerPaymentSummary? paymentSummary;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (paymentMethod == 'cash_on_delivery') {
-      return _CODStatusCard(orderId: orderId, paymentStatus: paymentStatus);
+      return _CODStatusCard(
+        orderId: orderId,
+        paymentStatus: paymentStatus,
+        paymentSummary: paymentSummary,
+      );
     }
     final userId = ref.watch(currentUserProvider)?.id;
     if (userId == null) return _legacyCard(paymentStatus);
@@ -105,7 +113,12 @@ class OrderPaymentCard extends ConsumerWidget {
                 'Payment method',
                 paymentMethod == 'upi' ? 'Sandbox UPI' : 'Abashyaka sandbox',
               ),
-              _line(context, 'Payment status', _paymentLabel(status, attempt)),
+              _line(
+                context,
+                'Payment status',
+                paymentSummary?.label(resolveExperienceLocale(ref)) ??
+                    _paymentLabel(status, attempt),
+              ),
               if (data.isNotEmpty &&
                   data['eligible'] != true &&
                   !awaitingConfirmation &&
@@ -407,9 +420,14 @@ class OrderPaymentCard extends ConsumerWidget {
 }
 
 class _CODStatusCard extends ConsumerStatefulWidget {
-  const _CODStatusCard({required this.orderId, required this.paymentStatus});
+  const _CODStatusCard({
+    required this.orderId,
+    required this.paymentStatus,
+    this.paymentSummary,
+  });
   final String orderId;
   final String paymentStatus;
+  final CustomerPaymentSummary? paymentSummary;
 
   @override
   ConsumerState<_CODStatusCard> createState() => _CODStatusCardState();
@@ -517,7 +535,34 @@ class _CODStatusCardState extends ConsumerState<_CODStatusCard> {
                 ),
               ),
             ],
-            if (cod != null) ...[
+            if (widget.paymentSummary != null) ...[
+              OrderPaymentCard._line(
+                context,
+                'Payment',
+                widget.paymentSummary!.label(resolveExperienceLocale(ref)),
+              ),
+              OrderPaymentCard._line(
+                context,
+                'Amount due',
+                OrderPaymentCard._money(widget.paymentSummary!.amountDueMinor),
+              ),
+              if (widget.paymentSummary!.amountCollectedMinor != null)
+                OrderPaymentCard._line(
+                  context,
+                  'Amount collected',
+                  OrderPaymentCard._money(
+                    widget.paymentSummary!.amountCollectedMinor!,
+                  ),
+                ),
+              if (widget.paymentSummary!.outstandingMinor != null)
+                OrderPaymentCard._line(
+                  context,
+                  'Outstanding',
+                  OrderPaymentCard._money(
+                    widget.paymentSummary!.outstandingMinor!,
+                  ),
+                ),
+            ] else if (cod != null) ...[
               OrderPaymentCard._line(
                 context,
                 'COD amount',
@@ -627,7 +672,10 @@ class _OrderBillingDocumentsCardState
           children: [
             Row(
               children: [
-                Icon(Icons.receipt_long_outlined, color: Theme.of(context).colorScheme.primary),
+                Icon(
+                  Icons.receipt_long_outlined,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
@@ -643,7 +691,13 @@ class _OrderBillingDocumentsCardState
             ),
             if (_loading) const LinearProgressIndicator(minHeight: 2),
             if (_error != null)
-              Text(_error!, style: TextStyle(color: context.abashyaka.textSecondary, fontSize: 12)),
+              Text(
+                _error!,
+                style: TextStyle(
+                  color: context.abashyaka.textSecondary,
+                  fontSize: 12,
+                ),
+              ),
             for (final doc in _docs) ...[
               const SizedBox(height: 8),
               Row(
@@ -655,11 +709,17 @@ class _OrderBillingDocumentsCardState
                       children: [
                         Text(
                           '${doc['document_number'] ?? ''} (${doc['document_type'] ?? ''})',
-                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                          ),
                         ),
                         Text(
                           'Issuer: ${doc['supplier_legal_name'] ?? ''} · PDF: ${doc['pdf_status'] ?? 'pending'}',
-                          style: TextStyle(color: context.abashyaka.textSecondary, fontSize: 12),
+                          style: TextStyle(
+                            color: context.abashyaka.textSecondary,
+                            fontSize: 12,
+                          ),
                         ),
                         if (doc['is_synthetic_qa'] == true)
                           const Text(
@@ -677,20 +737,26 @@ class _OrderBillingDocumentsCardState
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Text(
-                        OrderPaymentCard._money((doc['grand_total_minor'] as num?)?.toInt() ?? 0),
+                        OrderPaymentCard._money(
+                          (doc['grand_total_minor'] as num?)?.toInt() ?? 0,
+                        ),
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 4),
                       TextButton.icon(
                         style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
                           minimumSize: Size.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                         onPressed: () {
                           final id = (doc['id'] ?? '').toString();
                           if (id.isEmpty) return;
-                          final docNum = (doc['document_number'] ?? 'Invoice').toString();
+                          final docNum = (doc['document_number'] ?? 'Invoice')
+                              .toString();
                           final dio = apiClient.dio;
                           Navigator.of(context).push(
                             MaterialPageRoute<void>(
@@ -704,8 +770,14 @@ class _OrderBillingDocumentsCardState
                             ),
                           );
                         },
-                        icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
-                        label: const Text('View PDF', style: TextStyle(fontSize: 12)),
+                        icon: const Icon(
+                          Icons.picture_as_pdf_outlined,
+                          size: 16,
+                        ),
+                        label: const Text(
+                          'View PDF',
+                          style: TextStyle(fontSize: 12),
+                        ),
                       ),
                     ],
                   ),

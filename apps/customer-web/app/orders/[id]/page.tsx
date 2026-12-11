@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { BadgeCheck, Phone, ReceiptText } from 'lucide-react';
 import { api, apiErrorMessage, envelopeData } from '@/lib/api';
-import { humanStatus, orderReference, type CustomerOrder } from '@/lib/order';
+import { customerPaymentLabel, humanStatus, orderReference, type CustomerOrder } from '@/lib/order';
 import { formatINR } from '@/lib/store';
 
 type BillingDoc = {
@@ -198,6 +198,11 @@ export default function OrderDetailPage() {
             <dd>{formatINR(order.grand_total)}</dd>
           </div>
         </dl>
+        {customerPaymentLabel(order.payment_summary) && (
+          <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
+            {order.payment_summary?.method === 'cash_on_delivery' ? 'Cash on Delivery · ' : 'UPI · '}{customerPaymentLabel(order.payment_summary)}
+          </p>
+        )}
       </div>
 
       {events.length > 0 && (
