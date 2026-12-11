@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -92,25 +93,34 @@ func TestFast2SMSProviderFailuresAreGenericAndNeverRetried(t *testing.T) {
 	}
 
 	t.Run("timeout ambiguous POST is not retried", func(t *testing.T) {
-		calls := 0
+		var calls atomic.Int32
+		started := make(chan struct{}, 1)
+		release := make(chan struct{})
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			calls++
-			// Hold the response beyond the client deadline, then return so the
-			// test server can always shut down cleanly on platforms where client
-			// cancellation is not propagated to an in-flight handler immediately.
-			timer := time.NewTimer(100 * time.Millisecond)
-			defer timer.Stop()
-			<-timer.C
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"return":true,"status_code":200}`))
+			calls.Add(1)
+			started <- struct{}{}
+			<-release
 		}))
 		defer server.Close()
-		provider := newFast2SMSOTPProviderForTest(server.URL, "key", "template", &http.Client{Timeout: 10 * time.Millisecond})
-		if err := provider.SendOTP(context.Background(), validFast2SMSDelivery()); err == nil {
-			t.Fatal("timeout should fail closed")
+		defer close(release)
+		provider := newFast2SMSOTPProviderForTest(server.URL, "key", "template", &http.Client{Timeout: 2 * time.Second})
+		result := make(chan error, 1)
+		go func() { result <- provider.SendOTP(context.Background(), validFast2SMSDelivery()) }()
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("provider request did not reach test server")
 		}
-		if calls != 1 {
-			t.Fatalf("ambiguous provider POST count=%d, want exactly one", calls)
+		select {
+		case err := <-result:
+			if err == nil {
+				t.Fatal("timeout should fail closed")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("provider timeout did not return")
+		}
+		if got := calls.Load(); got != 1 {
+			t.Fatalf("ambiguous provider POST count=%d, want exactly one", got)
 		}
 	})
 }

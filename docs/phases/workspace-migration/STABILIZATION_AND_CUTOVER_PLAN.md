@@ -1,0 +1,39 @@
+# Workspace stabilization, acceptance and controlled cutover
+
+Status: **PARTIAL; founder review required.** This document is a plan, not deployment authorization. The original `D:\grepmind-near` is preserved, and the running development stack remains on its existing deployment.
+
+Current checks: the complete Go suite passed with networking disabled and no database DSN; database-gated tests were therefore skipped. The six focused Flutter payment tests passed. Customer Web lint and typecheck passed, and the OpenAPI YAML parsed. These checks do not establish authenticated browser or emulator acceptance. Earlier isolated lifecycle and same-order PDF evidence is retained; the latest tightened evidence query has not been rerun against restored lifecycle databases. The developer's removed reference files remain unstaged. `Customer_Experience/` and `LocalServices/` are absent from the hub but present in the protected original; neither was copied or modified during this review.
+
+## Payment-summary scope and blocker
+
+The draft adds `payment_summary` to authorized customer order reads while retaining `payment_status`. COD presentation uses the order-linked obligation, collection, delivery verification and posted collection journal; Rider remittances and merchant settlements are not used as evidence that a specific customer paid. UPI requires linked verified provider and journal evidence. Uncertain data yields pending or review. The query is batched for customer order lists. No historical financial records are updated.
+
+The isolated migration baseline's `abashyaka_api` role lacks SELECT on several COD and delivery evidence tables. The current draft falls back to `confirmation_pending` without amounts when it cannot inspect evidence; this preserves order reads but does not deliver confirmed statuses to that role. It must not be treated as completed or deployed until a least-privilege evidence access design is reviewed and separately approved. Options include a narrowly scoped owner-checked database function or view, with explicit role grants and tests for cross-customer access and permission failures. A new migration or changes to shared privileges require separate approval; no broad grants are proposed here.
+
+## Existing API restart
+
+On 11 December 2026 at 12:14:34.493 UTC, the API logged a fatal database connection refusal to PostgreSQL. PostgreSQL reported ready at 12:14:34.907 UTC; the API logged its next startup at 12:14:36.334 UTC. The observed restart occurred during database startup readiness, not a proven ongoing application fault. Docker inspection reported one restart and a healthy running API; the inspected host journal contained no out-of-memory mention. No container was restarted for this investigation.
+
+## Minimal isolated acceptance plan
+
+1. Reuse the archived synthetic UPI and COD lifecycle evidence under the local user-profile QA evidence directory and the checked-in `financial-integrity-*` evidence. Verify SHA-256 and restore only to a separately named internal-only disposable database if replay is necessary. Never restore onto staging. Reuse the pinned 001–107 runner only if a clean schema is required.
+2. With approved synthetic accounts and policies, use the existing service/lifecycle tests to create or identify one UPI order and one COD order. Record order, payment or collection, job, policy, earning, invoice, payable and journal references for each. Compare integer minor-unit totals to immutable snapshots and verify all linked journals balance and idempotent replay adds no duplicate postings. Keep seven live gates disabled.
+3. For COD, verify the order-linked collection and customer status; reconcile custody and verified remittances at Rider aggregate level. Do not infer an order-to-remittance allocation. The existing same-order private PDF tests passed for the two synthetic fixtures, but authenticated HTTP and supported customer-interface access remain to be shown for those same orders.
+4. Use existing private MinIO and scoped OTP infrastructure only within the isolated network. Verify same-order PDF issuer, number, tax snapshot, totals and content; owner download succeeds, anonymous and cross-account access fail. Preserve evidence without OTPs, credentials or production data. Stop only identified QA resources after archiving their tmpfs contents.
+
+## Founder-assisted acceptance checklist
+
+- Identify each AVD by name using `adb devices -l` and `adb -s <serial> emu avd name`; record the actual Customer, Merchant and Rider mapping. Do not assume old serial numbers remain correct.
+- Confirm an isolated API and authorized synthetic identities are available without altering Cloudflare or using production accounts. Build and install the same approved development APK on all three devices only when it is safe to connect that build to the intended API; record hash, package and role logins. Preserve existing app data.
+- Customer Android: order history and tracking, due/confirmed/review payment states, exact amount and same-order invoice access; verify English and Odia and light/dark states. Merchant Android: accept, prepare and ready the same order; inspect permitted payable view. Rider Android: assigned order, verified pickup and handover, synthetic COD and earnings. Record screenshots without OTPs or personal data.
+- Customer Web: authenticated order and invoice flow; Merchant Web: same business, order and read-only finance; Admin Web: order, delivery, invoice, COD/remittance and reconciliation. Check logout, expired sessions, unauthorized access and cross-customer/business denial. Record actual counts and blockers.
+- If an emulator, secure role login, safe isolated connection, same-order reconciliation or invoice access is unavailable, report PARTIAL and do not claim end-to-end acceptance.
+
+## Controlled development cutover proposal
+
+1. Resolve the payment-evidence privilege blocker and complete the acceptance checklist. Independently review outstanding user-owned deletions and the untracked material; do not include them implicitly in the migration commit. Confirm the exact reviewed source commit and cleanly account for all intended changes.
+2. Before any cutover, inspect the running Compose project, image IDs and digests, container configuration, network attachments, mount destinations and named volume identities. Build candidate images from the reviewed commit with immutable tags; record image digests and build provenance. Do not reuse an image without verified provenance.
+3. Prepare a timestamped database backup and object-store backup under restricted access, plus the current Compose configuration and image references. Verify hashes and perform a restore test into separate isolated resources; verify database version, schema, representative application reads and object retrieval. Do not alter or remove existing volumes.
+4. Obtain explicit founder approval for the specific development cutover. Agree on an outage window and rollback trigger. Preserve existing volumes and configuration, and apply no database migration or financial-gate change without separate approval. Do not modify Cloudflare routes unless explicitly approved.
+5. After an approved deployment, verify container state and restarts, database and object-store connectivity, API readiness, portal routes, authenticated role smoke checks and financial gate values. Capture results with no secrets or personal information. Monitor errors for the agreed period.
+6. If health or smoke checks fail, stop the cutover, restore the previously recorded image references and configuration using the existing preserved volumes, and verify service health. Restore a tested backup only if data was changed and a separately authorized recovery procedure requires it. Record the outcome and stop for founder review.
