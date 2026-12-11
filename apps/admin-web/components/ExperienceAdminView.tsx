@@ -786,7 +786,6 @@ function AnalyticsPanel() {
   useEffect(() => {
     const t = setTimeout(() => void load(7), 0);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const maxTotal = data?.series.reduce((m, p) => Math.max(m, p.total), 0) ?? 0;

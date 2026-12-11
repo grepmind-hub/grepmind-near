@@ -1,0 +1,18 @@
+[
+  {
+    "scenario": "upi",
+    "test": "^TestSettlementAllocationLifecycle062PostGIS$",
+    "exit_code": 0,
+    "summary": [
+      "ok  \tgrepmind-near/backend/tests\t2.190s"
+    ]
+  },
+  {
+    "scenario": "cod",
+    "test": "^TestMixedOrderCODLifecyclePostGIS$",
+    "exit_code": 0,
+    "summary": [
+      "ok  \tgrepmind-near/backend/tests\t10.893s"
+    ]
+  }
+]

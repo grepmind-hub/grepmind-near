@@ -1,0 +1,114 @@
+{
+  "upi": {
+    "orders": [
+      {
+        "order_id": "99749691-51b0-4754-a329-3fae117f0d51",
+        "reference": "AB-99749691",
+        "status": "delivered",
+        "payment_status": "paid",
+        "payment_attempt": "14ea6fd9-504b-474a-89a7-a4d43a6ce516",
+        "delivery_job": "5130f873-6baa-4b12-aa28-36148e02f98b",
+        "earning": {
+          "id": "0fc94025-f16d-46e0-a50a-e14b463dbb37",
+          "amount_minor": 4000,
+          "rate_snapshot_minor": 4000,
+          "policy_id": "c7ac77e6-5300-484f-926d-dcd7aef3a21f",
+          "policy_version": 1
+        },
+        "payable": "a35ec8a4-7916-4c02-b2f8-503eb58a12b9",
+        "invoice": "ba805b77-c601-4589-9652-70b4d9040c9a",
+        "cod_obligation": null
+      }
+    ]
+  },
+  "cod": {
+    "orders": [
+      {
+        "order_id": "22286a28-ead9-40a8-921b-70c9603a91d8",
+        "reference": "AB-22286A28",
+        "status": "delivered",
+        "payment_status": "not_collected",
+        "payment_attempt": null,
+        "delivery_job": "1b4ff204-939b-4e5c-aef0-34566e56bcae",
+        "earning": {
+          "id": "9471ded8-05c2-48fa-ae47-7fff96c03c48",
+          "amount_minor": 4000,
+          "rate_snapshot_minor": 4000,
+          "policy_id": "f6d9f9f2-8404-4d98-b66d-86e236cc2a36",
+          "policy_version": 1
+        },
+        "payable": "40328ef0-16e4-4560-84b4-2a553e63fec9",
+        "invoice": "0f5abd60-a65a-4f04-b178-67a186f6ce9a",
+        "cod_obligation": {
+          "id": "2d810639-a659-42f5-ad71-840e0e672d15",
+          "amount_minor": 20500,
+          "state": "collected",
+          "collection_id": "aa842fa2-1553-47a5-b8c7-21c838eb2afc"
+        }
+      },
+      {
+        "order_id": "3c00a709-1abd-48ed-8ebc-5170d85403c1",
+        "reference": "AB-3C00A709",
+        "status": "delivered",
+        "payment_status": "not_collected",
+        "payment_attempt": null,
+        "delivery_job": "5e20fa67-5f1f-4dbe-a7f9-d67a68a781b2",
+        "earning": {
+          "id": "84c775eb-d254-4c3f-a36d-9622e242595d",
+          "amount_minor": 4000,
+          "rate_snapshot_minor": 4000,
+          "policy_id": "f6d9f9f2-8404-4d98-b66d-86e236cc2a36",
+          "policy_version": 1
+        },
+        "payable": "0b921411-14b6-4b4f-8993-dbffe194144f",
+        "invoice": "4862d3c7-46b6-4437-8d59-6cbc2e1aa94e",
+        "cod_obligation": {
+          "id": "aee7c78d-08e8-495c-b252-44dc7808a66a",
+          "amount_minor": 9500,
+          "state": "collected",
+          "collection_id": "64e57a36-e2c2-49d8-b55d-3515bf3d096f"
+        }
+      },
+      {
+        "order_id": "8d6038a4-f0ea-4c47-a33d-e5624d3698cb",
+        "reference": "AB-8D6038A4",
+        "status": "delivered",
+        "payment_status": "not_collected",
+        "payment_attempt": null,
+        "delivery_job": "9ff24eb7-e63d-4b28-a4c3-43b043730439",
+        "earning": {
+          "id": "f49e0ba2-1a47-46f5-9e67-39762191e217",
+          "amount_minor": 4000,
+          "rate_snapshot_minor": 4000,
+          "policy_id": "f6d9f9f2-8404-4d98-b66d-86e236cc2a36",
+          "policy_version": 1
+        },
+        "payable": "c47048ed-752a-41e0-8db2-9eeebf3969f4",
+        "invoice": "9a553866-6b44-455c-accd-204dfcfb5871",
+        "cod_obligation": {
+          "id": "51cca769-861d-4228-b821-4cf63a54d311",
+          "amount_minor": 15000,
+          "state": "collected",
+          "collection_id": "28e91809-eed6-4a06-af97-494b668a3c0d"
+        }
+      },
+      {
+        "order_id": "b5f9511c-9f00-43e5-81a3-674b7ae52f4a",
+        "reference": "AB-B5F9511C",
+        "status": "cancelled",
+        "payment_status": "not_collected",
+        "payment_attempt": null,
+        "delivery_job": null,
+        "earning": null,
+        "payable": null,
+        "invoice": null,
+        "cod_obligation": {
+          "id": "a268e467-289c-499b-b335-aa31eeb294ac",
+          "amount_minor": 11500,
+          "state": "due",
+          "collection_id": null
+        }
+      }
+    ]
+  }
+}

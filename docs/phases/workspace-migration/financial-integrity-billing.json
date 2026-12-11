@@ -1,0 +1,7 @@
+{
+  "test": "TestBillingLifecyclePDFCreditNoteAndAuthPostGIS",
+  "exit_code": 0,
+  "summary": [
+    "ok  \tgrepmind-near/backend/internal/billing\t0.372s"
+  ]
+}

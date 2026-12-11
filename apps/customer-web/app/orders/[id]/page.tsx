@@ -194,7 +194,7 @@ export default function OrderDetailPage() {
           <Row label="Delivery fee" value={formatINR(order.delivery_fee ?? 0)} />
           <Row label="Tax" value={formatINR(order.tax ?? 0)} />
           <div className="flex justify-between font-extrabold text-slate-900 dark:text-white">
-            <dt>Paid at store ({order.payment_status === 'not_collected' ? 'not collected yet' : order.payment_status})</dt>
+            <dt>Order total</dt>
             <dd>{formatINR(order.grand_total)}</dd>
           </div>
         </dl>
