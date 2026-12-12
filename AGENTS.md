@@ -23,7 +23,7 @@ Required references:
 - `docs/design/ABASHYAKA_UI_DESIGN_SYSTEM.md`
 - `docs/design/ABASHYAKA_CATEGORY_TAXONOMY_V2.0.md`
 - `docs/build/BUILD_COMMANDS.md`
-- `docs/design/reference/premium_five_screens.png`
+- `docs/design/reference/premium_five_screens.webp`
 - `docs/design/reference/Abashyaka Choose Your Role Screen.png`
 
 Read these references before implementing or modifying mobile UI screens.
@@ -40,7 +40,14 @@ All visual changes must be tested and compared with the approved reference desig
 
 ## Reference UI kit
 
-Screen-by-screen reference images live in `ref-image/`:
+> **Workspace note (2026-12-10):** the screen-by-screen `ref-image/` kit was
+> removed during the workspace migration cleanup (692 files) and is **archived
+> in the original workspace** (`/mnt/d/grepmind-near/ref-image/`, read-only).
+> Do not restore it wholesale into this workspace. The two references required
+> for day-to-day UI work live in `docs/design/reference/` (already present):
+> `premium_five_screens.webp` and `Abashyaka Choose Your Role Screen.png`.
+
+Screen-by-screen reference images (archived originals; names for reference):
 - Onboarding and location
 - Explore home
 - Search and results
@@ -261,7 +268,7 @@ FINAL REPORT:
 
 ## Mobile UI Showcase Implementation Status
 
-Authoritative showcase reference: `Abashyaka UI_UX App Showcase.png`.
+Authoritative showcase reference: `Abashyaka UI_UX App Showcase.png` (archived in the original workspace; not present in this workspace).
 
 | # | Screen Name | Status | Location / Implementation Details |
 |---|---|---|---|
@@ -343,7 +350,7 @@ Authoritative showcase reference: `Abashyaka UI_UX App Showcase.png`.
 - **Option 3 (Admin Web Portal `apps/admin-web`)**:
   - Containerized with Next.js 14 multi-stage Docker build on port 3000.
   - Reverse proxied via Nginx path routing `http://localhost/admin/` and virtual host `admin.near.grepmind.com`.
-  - Design adheres to 2026 Reference UI Kit (`ref-image/Admin web portal.png`): light-first interface, deep blue (`#2457D6`) primary, teal (`#0F766E`) accent, 16px card radius, Inter typography.
+  - Design adheres to 2026 Reference UI Kit (archived `ref-image/Admin web portal.png` in the original workspace): light-first interface, deep blue (`#2457D6`) primary, teal (`#0F766E`) accent, 16px card radius, Inter typography.
 - **Graphical Metrics View & Analytics Engine**:
   - Multi-Series SVG Area Chart: Tracks daily service inquiry volume vs completed jobs vs cancellations with gradient fills and hover tooltip.
   - Comparative Multi-City Grouped Bar Chart: Direct comparative metrics between Bhubaneswar, Cuttack, Puri, and Jajpur across request volume and GMV revenue.
