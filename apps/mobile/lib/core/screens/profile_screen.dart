@@ -1331,16 +1331,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       decoration: InputDecoration(
                         labelText: 'Full Name',
                         hintText: 'Enter your full name',
-                        prefixIcon: const Icon(
+                        prefixIcon: Icon(
                           Icons.person_outline,
-                          color: AbashyakaColors.signatureTeal,
+                          color: context.abashyaka.accent,
                         ),
                         filled: true,
-                        fillColor: AbashyakaColors.pearlWhite,
+                        fillColor: context.abashyaka.cardElevated,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(
-                            color: AbashyakaColors.aquaSilverBorder,
+                          borderSide: BorderSide(
+                            color: context.abashyaka.border,
                           ),
                         ),
                         focusedBorder: OutlineInputBorder(
@@ -1391,11 +1391,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         helperText: 'Verified with SMS OTP. Mobile number cannot be changed directly.',
                         helperMaxLines: 2,
                         filled: true,
-                        fillColor: AbashyakaColors.softGrey,
+                        fillColor: context.abashyaka.cardElevated,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(
-                            color: AbashyakaColors.aquaSilverBorder,
+                          borderSide: BorderSide(
+                            color: context.abashyaka.border,
                           ),
                         ),
                       ),
@@ -1409,16 +1409,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       decoration: InputDecoration(
                         labelText: 'Email Address',
                         hintText: 'name@example.com',
-                        prefixIcon: const Icon(
+                        prefixIcon: Icon(
                           Icons.email_outlined,
-                          color: AbashyakaColors.signatureTeal,
+                          color: context.abashyaka.accent,
                         ),
                         filled: true,
-                        fillColor: AbashyakaColors.pearlWhite,
+                        fillColor: context.abashyaka.cardElevated,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(
-                            color: AbashyakaColors.aquaSilverBorder,
+                          borderSide: BorderSide(
+                            color: context.abashyaka.border,
                           ),
                         ),
                         focusedBorder: OutlineInputBorder(
@@ -1447,10 +1447,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: AbashyakaColors.pearlWhite,
+                        color: context.abashyaka.cardElevated,
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: AbashyakaColors.aquaSilverBorder,
+                          color: context.abashyaka.border,
                         ),
                       ),
                       child: Column(
@@ -1519,8 +1519,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             style: TextStyle(
                               fontSize: 13,
                               color: primaryAddr != null
-                                  ? AppTheme.mainText
-                                  : AppTheme.secondaryText,
+                                  ? context.abashyaka.textPrimary
+                                  : context.abashyaka.textSecondary,
                             ),
                           ),
                         ],
@@ -1533,16 +1533,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       initialValue: language,
                       decoration: InputDecoration(
                         labelText: 'Preferred Language',
-                        prefixIcon: const Icon(
+                        prefixIcon: Icon(
                           Icons.translate_rounded,
-                          color: AbashyakaColors.signatureTeal,
+                          color: context.abashyaka.accent,
                         ),
                         filled: true,
-                        fillColor: AbashyakaColors.pearlWhite,
+                        fillColor: context.abashyaka.cardElevated,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(
-                            color: AbashyakaColors.aquaSilverBorder,
+                          borderSide: BorderSide(
+                            color: context.abashyaka.border,
                           ),
                         ),
                         focusedBorder: OutlineInputBorder(
@@ -1579,8 +1579,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(16),
                               ),
-                              side: const BorderSide(
-                                color: AbashyakaColors.aquaSilverBorder,
+                              side: BorderSide(
+                                color: context.abashyaka.border,
                               ),
                             ),
                             child: Text(
