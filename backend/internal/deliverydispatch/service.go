@@ -303,7 +303,7 @@ func (s *Service) advanceJob(ctx context.Context, jobID string) error {
 			AND NOT EXISTS (SELECT 1 FROM delivery_assignments a WHERE a.rider_user_id=p.user_id AND a.state='active')
 			AND NOT EXISTS (SELECT 1 FROM delivery_offers x WHERE x.rider_user_id=p.user_id AND x.state='offered')
 			AND NOT EXISTS (SELECT 1 FROM delivery_offers x WHERE x.dispatch_run_id=$2 AND x.rider_user_id=p.user_id)
-			AND NOT EXISTS (SELECT 1 FROM delivery_offers x WHERE x.job_id=$3 AND x.rider_user_id=p.user_id AND x.state IN ('declined','expired'))
+			AND NOT EXISTS (SELECT 1 FROM delivery_offers x WHERE x.job_id=$3 AND x.rider_user_id=p.user_id AND (x.state='declined' OR (x.state='expired' AND COALESCE(x.responded_at, x.expires_at) > now() - interval '60 seconds')))
 			AND NOT EXISTS (SELECT 1 FROM rider_document_requirements q WHERE q.is_active AND q.is_required AND q.vehicle_type IN ('any',p.vehicle_type)
 				AND NOT EXISTS (SELECT 1 FROM rider_documents d WHERE d.rider_profile_id=p.id AND d.requirement_id=q.id AND d.review_status='accepted'))
 			ORDER BY (SELECT count(*) FROM delivery_assignments a WHERE a.rider_user_id=p.user_id),
