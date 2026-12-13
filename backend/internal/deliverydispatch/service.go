@@ -998,7 +998,7 @@ func (s *Service) MerchantRetry(w http.ResponseWriter, r *http.Request, userID s
 		if _, err := tx.ExecContext(r.Context(), `UPDATE delivery_dispatch_runs SET state='cancelled',completed_at=now() WHERE job_id=$1 AND state='no_rider_available'`, jobID); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(r.Context(), `INSERT INTO delivery_events(job_id,event_type,actor_user_id,reason) VALUES($1,'merchant_dispatch_retried',$2,'Merchant requested rider assignment retry')`, jobID, userID)
+		_, err := tx.ExecContext(r.Context(), `INSERT INTO delivery_events(job_id,event_type,actor_user_id,reason) VALUES($1,'dispatch_retried',$2,'Merchant requested rider assignment retry')`, jobID, userID)
 		return err
 	})
 	if err != nil {
