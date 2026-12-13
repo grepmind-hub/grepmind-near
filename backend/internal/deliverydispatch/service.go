@@ -945,6 +945,73 @@ func (s *Service) Retry(w http.ResponseWriter, r *http.Request, adminID string) 
 	writeJSON(w, 200, map[string]any{"data": map[string]string{"job_id": jobID, "state": "retrying"}})
 }
 
+func (s *Service) MerchantRetry(w http.ResponseWriter, r *http.Request, userID string) {
+	if !s.requireEnabled(w) {
+		return
+	}
+	businessID := r.PathValue("businessId")
+	orderID := r.PathValue("orderId")
+	var jobID string
+	err := s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
+		var authorized bool
+		if err := tx.GetContext(r.Context(), &authorized, `
+			SELECT EXISTS(
+				SELECT 1 FROM businesses WHERE id=$1 AND owner_user_id=$2
+				UNION ALL
+				SELECT 1 FROM business_members WHERE business_id=$1 AND user_id=$2 AND status='active'
+			)`, businessID, userID); err != nil {
+			return err
+		}
+		if !authorized {
+			return failure(403, "FORBIDDEN", "Not authorized to manage dispatch for this business.")
+		}
+		var orderStatus, state string
+		if err := tx.QueryRowxContext(r.Context(), `
+			SELECT j.id, o.status, j.state
+			FROM delivery_jobs j
+			JOIN customer_orders o ON o.id = j.order_id
+			WHERE o.id=$1 AND o.business_id=$2
+			FOR UPDATE OF j`, orderID, businessID).Scan(&jobID, &orderStatus, &state); errors.Is(err, sql.ErrNoRows) {
+			return failure(404, "NOT_FOUND", "Delivery job not found for this order.")
+		} else if err != nil {
+			return err
+		}
+		if orderStatus != "ready_for_pickup" {
+			return failure(409, "INVALID_STATE", "Order must be ready for pickup to retry rider assignment.")
+		}
+		if state == "assigned" || state == "cancelled" {
+			return failure(409, "INVALID_STATE", "This delivery job cannot be retried.")
+		}
+		var active bool
+		if err := tx.GetContext(r.Context(), &active, `SELECT EXISTS(SELECT 1 FROM delivery_offers WHERE job_id=$1 AND state='offered')`, jobID); err != nil {
+			return err
+		}
+		if active {
+			return failure(409, "ACTIVE_OFFER", "An active rider offer is already in progress.")
+		}
+		if state != "no_rider_available" && state != "pending_dispatch" {
+			return failure(409, "INVALID_STATE", "Rider assignment can only be retried when no rider is available.")
+		}
+		if _, err := tx.ExecContext(r.Context(), `UPDATE delivery_jobs SET state='pending_dispatch',updated_at=now() WHERE id=$1`, jobID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(r.Context(), `UPDATE delivery_dispatch_runs SET state='cancelled',completed_at=now() WHERE job_id=$1 AND state='no_rider_available'`, jobID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(r.Context(), `INSERT INTO delivery_events(job_id,event_type,actor_user_id,reason) VALUES($1,'merchant_dispatch_retried',$2,'Merchant requested rider assignment retry')`, jobID, userID)
+		return err
+	})
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	if err := s.advanceJob(r.Context(), jobID); err != nil {
+		writeError(w, 500, "INTERNAL_ERROR", "Dispatch retry was saved but could not issue an offer.")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"data": map[string]string{"job_id": jobID, "state": "retrying"}})
+}
+
 func (s *Service) ManualAssign(w http.ResponseWriter, r *http.Request, adminID string) {
 	if !s.requireEnabled(w) {
 		return
@@ -1252,7 +1319,7 @@ const eligibleNoRiderJobsSQL = `SELECT j.id::text
 		WHERE p.status='approved'
 		AND NOT EXISTS (SELECT 1 FROM delivery_assignments a WHERE a.rider_user_id=p.user_id AND a.state='active')
 		AND NOT EXISTS (SELECT 1 FROM delivery_offers x WHERE x.rider_user_id=p.user_id AND x.state='offered')
-		AND NOT EXISTS (SELECT 1 FROM delivery_offers x WHERE x.job_id=j.id AND x.rider_user_id=p.user_id AND x.state IN ('declined','expired'))
+		AND NOT EXISTS (SELECT 1 FROM delivery_offers x WHERE x.job_id=j.id AND x.rider_user_id=p.user_id AND (x.state='declined' OR (x.state='expired' AND COALESCE(x.responded_at, x.expires_at) > now() - interval '60 seconds')))
 		AND NOT EXISTS (SELECT 1 FROM rider_document_requirements q WHERE q.is_active AND q.is_required AND q.vehicle_type IN ('any',p.vehicle_type)
 			AND NOT EXISTS (SELECT 1 FROM rider_documents d WHERE d.rider_profile_id=p.id AND d.requirement_id=q.id AND d.review_status='accepted'))
 	)

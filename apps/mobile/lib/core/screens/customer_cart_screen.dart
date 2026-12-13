@@ -249,6 +249,8 @@ class _CartLineCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final updated = validation?['unit_price_minor'] as int?;
+    final mrpMinor = validation?['mrp_minor'] as int?;
+    final unitLabel = validation?['unit_label'] as String?;
     final unavailable = validation != null && validation!['available'] != true;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -298,13 +300,55 @@ class _CartLineCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
+                if (unitLabel != null && unitLabel.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    unitLabel,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: context.abashyaka.textMuted,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 4),
-                Text(
-                  updated == null
-                      ? 'Price refresh pending'
-                      : '₹${(updated / 100).toStringAsFixed(2)} each',
-                  style: TextStyle(color: context.abashyaka.textSecondary),
+                Wrap(
+                  spacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      updated == null
+                          ? 'Price refresh pending'
+                          : '₹${(updated / 100).toStringAsFixed(2)} each',
+                      style: TextStyle(
+                        color: context.abashyaka.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (updated != null &&
+                        mrpMinor != null &&
+                        mrpMinor > updated)
+                      Text(
+                        '₹${(mrpMinor / 100).toStringAsFixed(2)}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: context.abashyaka.textMuted,
+                          decoration: TextDecoration.lineThrough,
+                        ),
+                      ),
+                  ],
                 ),
+                if (updated != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      'Line total: ₹${((updated * line.quantity) / 100).toStringAsFixed(2)}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: context.abashyaka.accent,
+                      ),
+                    ),
+                  ),
                 if (validation?['price_changed'] == true)
                   Text(
                     'Price updated by merchant',

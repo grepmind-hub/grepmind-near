@@ -1478,6 +1478,9 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("POST /api/v1/merchant/businesses/{businessId}/platform-orders/{orderId}/ready", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
 		fulfillmentSvc.Ready(w, r, userID)
 	}))
+	mux.HandleFunc("POST /api/v1/merchant/businesses/{businessId}/platform-orders/{orderId}/retry-dispatch", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
+		dispatchSvc.MerchantRetry(w, r, userID)
+	}))
 
 	// Favorites (require auth)
 	mux.HandleFunc("GET /api/v1/favorites", requireAuth(authSvc, discSvc.ListFavorites))

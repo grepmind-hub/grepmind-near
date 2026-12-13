@@ -187,6 +187,33 @@ class _MerchantPlatformOrdersScreenState
     }
   }
 
+  Future<void> _retryDispatch(Map<String, dynamic> order) async {
+    final orderId = order['id'] as String?;
+    if (orderId == null || orderId.isEmpty) return;
+    setState(() => _busyOrderId = orderId);
+    try {
+      await apiClient.post(
+        '/merchant/businesses/${widget.businessId}/platform-orders/$orderId/retry-dispatch',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Rider assignment retried. Dispatching to nearby riders.'),
+        ),
+      );
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_errorMessage(e))),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _busyOrderId = null);
+      }
+    }
+  }
+
   Future<void> _issuePickupCode(Map<String, dynamic> order) async {
     final orderId = order['id'] as String?;
     final businessId = _businessId;
@@ -1071,12 +1098,36 @@ class _MerchantPlatformOrdersScreenState
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Delivery progress: ${(dispatch['execution_state'] as String? ?? 'unavailable').replaceAll('_', ' ')}${(dispatch['rider_name'] as String? ?? '').isNotEmpty ? ' · ${dispatch['rider_name']}' : ''}',
+                      'Delivery progress: ${(dispatch['execution_state'] as String? ?? 'unavailable').replaceAll('_', ' ')}',
                       style: const TextStyle(
                         fontSize: 13,
                         color: AbashyakaColors.secondaryText,
                       ),
                     ),
+                    if (dispatch['rider_assigned'] != true &&
+                        (dispatch['execution_state'] == 'no_rider_available' ||
+                            dispatch['execution_state'] == 'unavailable' ||
+                            dispatch['execution_state'] == 'offer_expired')) ...[
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        key: ValueKey('retry_dispatch_${order['id']}'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AbashyakaColors.signatureTeal,
+                          side: const BorderSide(
+                            color: AbashyakaColors.signatureTeal,
+                          ),
+                          minimumSize: const Size(0, 48),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: busy ? null : () => _retryDispatch(order),
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: Text(
+                          busy ? 'Retrying…' : 'Retry Rider Assignment',
+                        ),
+                      ),
+                    ],
                     if (dispatch['execution_state'] == 'at_pickup' &&
                         dispatch['rider_assigned'] == true) ...[
                       const SizedBox(height: 10),

@@ -51,12 +51,25 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
   Widget build(BuildContext context) {
     final p = widget.product;
     final biz = widget.business;
-    final priceStr = p.price != null
-        ? '₹${p.price!.toStringAsFixed(0)}'
-        : '₹2,499';
-    final mrpStr = p.price != null
-        ? '₹${(p.price! * 1.4).toStringAsFixed(0)}'
-        : '₹3,499';
+    final hasPrice = p.price != null && p.price! > 0;
+    final priceStr = hasPrice
+        ? '₹${p.price!.toStringAsFixed(p.price! == p.price!.roundToDouble() ? 0 : 2)}'
+        : 'Price on request';
+    final hasDiscount = hasPrice && p.mrp != null && p.mrp! > p.price!;
+    final mrpStr = hasDiscount
+        ? '₹${p.mrp!.toStringAsFixed(p.mrp! == p.mrp!.roundToDouble() ? 0 : 2)}'
+        : null;
+    final discountPct = hasDiscount
+        ? (((p.mrp! - p.price!) / p.mrp!) * 100).round()
+        : 0;
+    final isOutOfStock = p.stockStatus == 'out_of_stock';
+    final availabilityText = isOutOfStock
+        ? 'Out of Stock'
+        : p.stockStatus == 'limited'
+        ? 'Limited Stock'
+        : p.stockStatus == 'in_stock'
+        ? 'In Stock'
+        : null;
 
     return Scaffold(
       backgroundColor: context.abashyaka.card,
@@ -126,197 +139,219 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                         ),
                         const SizedBox(height: 8),
 
-                        // Rating row
-                        Row(
-                          children: [
-                            Row(
-                              children: List.generate(
-                                5,
-                                (index) => const Icon(
-                                  Icons.star_rounded,
-                                  size: 18,
-                                  color: Color(0xFFF59E0B),
+                        // Unit / Pack size & Availability row
+                        if ((p.unitLabel != null && p.unitLabel!.isNotEmpty) ||
+                            availabilityText != null) ...[
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              if (p.unitLabel != null &&
+                                  p.unitLabel!.isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: context.abashyaka.cardElevated,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: context.abashyaka.border,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    p.unitLabel!,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: context.abashyaka.textSecondary,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '4.8 (94 reviews)',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: context.abashyaka.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
+                              if (availabilityText != null)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isOutOfStock
+                                        ? context.abashyaka.dangerSurface
+                                        : context.abashyaka.successSurface,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    availabilityText,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: isOutOfStock
+                                          ? context.abashyaka.danger
+                                          : context.abashyaka.success,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                        ],
 
                         // Pricing & Discount row
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
                           children: [
                             Text(
                               priceStr,
                               style: TextStyle(
                                 fontSize: 26,
                                 fontWeight: FontWeight.w800,
-                                color: context.abashyaka.textPrimary,
+                                color: hasPrice
+                                    ? const Color(0xFFF97316)
+                                    : context.abashyaka.textPrimary,
                               ),
                             ),
-                            const SizedBox(width: 10),
-                            Text(
-                              mrpStr,
-                              style: TextStyle(
-                                fontSize: 16,
-                                decoration: TextDecoration.lineThrough,
-                                color: context.abashyaka.textMuted,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: context.abashyaka.accentSurface,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: context.abashyaka.border,
-                                ),
-                              ),
-                              child: Text(
-                                '29% OFF',
+                            if (mrpStr != null) ...[
+                              const SizedBox(width: 10),
+                              Text(
+                                mrpStr,
                                 style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: context.abashyaka.accent,
+                                  fontSize: 16,
+                                  decoration: TextDecoration.lineThrough,
+                                  color: context.abashyaka.textMuted,
                                 ),
                               ),
-                            ),
+                            ],
+                            if (discountPct > 0) ...[
+                              const SizedBox(width: 12),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: context.abashyaka.accentSurface,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: context.abashyaka.border,
+                                  ),
+                                ),
+                                child: Text(
+                                  '$discountPct% OFF',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: context.abashyaka.accent,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                         const SizedBox(height: 20),
 
-                        Divider(height: 1, color: context.abashyaka.border),
-                        const SizedBox(height: 16),
+                        if (biz != null) ...[
+                          Divider(height: 1, color: context.abashyaka.border),
+                          const SizedBox(height: 16),
 
-                        // Features & Highlights checklist matching Screen 12
-                        _buildFeatureRow(
-                          Icons.bolt_rounded,
-                          '20V Lithium-ion Power System',
-                        ),
-                        const SizedBox(height: 12),
-                        _buildFeatureRow(
-                          Icons.verified_user_outlined,
-                          '1 Year Official Manufacturer Warranty',
-                        ),
-                        const SizedBox(height: 12),
-                        _buildFeatureRow(
-                          Icons.local_shipping_outlined,
-                          'Free Fast Home Delivery on orders > ₹500',
-                        ),
-                        const SizedBox(height: 12),
-                        _buildFeatureRow(
-                          Icons.assignment_return_outlined,
-                          '7 Days Easy Replacement Policy',
-                        ),
-
-                        const SizedBox(height: 24),
-                        Divider(height: 1, color: context.abashyaka.border),
-                        const SizedBox(height: 16),
-
-                        // Seller Store Card
-                        Text(
-                          'Sold & verified by',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: context.abashyaka.textSecondary,
+                          // Seller Store Card
+                          Text(
+                            'Sold & verified by',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: context.abashyaka.textSecondary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 10),
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: context.abashyaka.cardElevated,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: context.abashyaka.border),
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  color: context.abashyaka.accentSurface,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Icon(
-                                  Icons.storefront_rounded,
-                                  color: context.abashyaka.accent,
-                                  size: 24,
-                                ),
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: context.abashyaka.cardElevated,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: context.abashyaka.border,
                               ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      biz?.name ??
-                                          'Shree Hardware & Electricals',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w700,
-                                        color: context.abashyaka.textPrimary,
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    color: context.abashyaka.accentSurface,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Icon(
+                                    Icons.storefront_rounded,
+                                    color: context.abashyaka.accent,
+                                    size: 24,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        biz.name,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: context.abashyaka.textPrimary,
+                                        ),
                                       ),
+                                      if (biz.displayAddress.isNotEmpty) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          biz.displayAddress,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color:
+                                                context.abashyaka.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                if (biz.phoneE164 != null &&
+                                    biz.phoneE164!.isNotEmpty)
+                                  IconButton(
+                                    icon: Icon(
+                                      Icons.phone_rounded,
+                                      color: context.abashyaka.accent,
                                     ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      biz?.displayAddress.isNotEmpty == true
-                                          ? biz!.displayAddress
-                                          : 'Location not provided',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: context.abashyaka.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                icon: Icon(
-                                  Icons.phone_rounded,
-                                  color: context.abashyaka.accent,
-                                ),
-                                onPressed: () => _makeCall(
-                                  biz?.phoneE164 ?? '+919876543210',
-                                ),
-                              ),
-                            ],
+                                    onPressed: () => _makeCall(biz.phoneE164),
+                                  ),
+                              ],
+                            ),
                           ),
-                        ),
+                        ],
 
-                        const SizedBox(height: 20),
-                        // Description
-                        Text(
-                          'Product Overview',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: context.abashyaka.textPrimary,
+                        if (p.description != null &&
+                            p.description!.trim().isNotEmpty) ...[
+                          const SizedBox(height: 20),
+                          Text(
+                            'Product Overview',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: context.abashyaka.textPrimary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          p.description?.isNotEmpty == true ? p.description! : 'High performance industrial grade copper core motor. Engineered for durability with dual speed gearbox, variable speed trigger and integrated LED work light.',
-                          style: TextStyle(
-                            fontSize: 13,
-                            height: 1.5,
-                            color: context.abashyaka.textSecondary,
+                          const SizedBox(height: 8),
+                          Text(
+                            p.description!.trim(),
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.5,
+                              color: context.abashyaka.textSecondary,
+                            ),
                           ),
-                        ),
+                        ],
                         const SizedBox(height: 96),
                       ],
                     ),
@@ -342,10 +377,10 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
             child: SafeArea(
               child: Row(
                 children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () =>
-                          _makeCall(biz?.phoneE164 ?? '+919876543210'),
+                  if (biz?.phoneE164 != null && biz!.phoneE164!.isNotEmpty) ...[
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => _makeCall(biz.phoneE164),
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         side: BorderSide(
@@ -379,9 +414,10 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                           ),
                         ],
                       ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 14),
+                    const SizedBox(width: 14),
+                  ],
                   Expanded(
                     child: ElevatedButton(
                       onPressed: () {

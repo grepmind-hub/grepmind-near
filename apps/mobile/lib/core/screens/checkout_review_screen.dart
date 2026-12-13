@@ -379,7 +379,13 @@ class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
                     _row('Item subtotal', _amount('item_subtotal_minor')),
                     _row('Discount', _amount('discount_minor')),
                     _row('Delivery fee', _amount('delivery_fee_minor')),
-                    _row('Tax', _amount('tax_minor')),
+                    _row(
+                      (_quote?['tax_breakdown'] is Map &&
+                              (_quote!['tax_breakdown'] as Map)['pricing_method'] == 'inclusive')
+                          ? 'Tax (included in price)'
+                          : 'Tax',
+                      _amount('tax_minor'),
+                    ),
                     if (_quote?['tax_breakdown'] is Map) ...[
                       if (((_quote!['tax_breakdown'] as Map)['platform_fee_minor'] ?? 0) is num &&
                           ((_quote!['tax_breakdown'] as Map)['platform_fee_minor'] as num) > 0)

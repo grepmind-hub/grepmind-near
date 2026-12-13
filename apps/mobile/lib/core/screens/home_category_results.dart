@@ -311,10 +311,45 @@ class _LocalProductCard extends StatelessWidget {
                         ?.copyWith(color: palette.textMuted),
                   ),
                   if (price != null)
-                    Text(
-                      '$currency${price.toStringAsFixed(price == price.roundToDouble() ? 0 : 2)}',
-                      style: Theme.of(context).textTheme.titleSmall
-                          ?.copyWith(color: palette.accent),
+                    Wrap(
+                      spacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '$currency${price.toStringAsFixed(price == price.roundToDouble() ? 0 : 2)}',
+                          style: Theme.of(context).textTheme.titleSmall
+                              ?.copyWith(color: palette.accent),
+                        ),
+                        if (product.mrp != null && product.mrp! > price)
+                          Text(
+                            '$currency${product.mrp!.toStringAsFixed(product.mrp! == product.mrp!.roundToDouble() ? 0 : 2)}',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: palette.textMuted,
+                                  decoration: TextDecoration.lineThrough,
+                                ),
+                          ),
+                        if (product.discountPercent != null &&
+                            product.discountPercent! > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.accentSurface,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '${product.discountPercent}% OFF',
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: palette.accent,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                          ),
+                      ],
                     ),
                   if (product.stockStatus == 'out_of_stock')
                     const Text('Out of stock'),
