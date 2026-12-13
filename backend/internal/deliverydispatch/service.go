@@ -1389,7 +1389,7 @@ func enforceSyntheticDispatchIsolation(ctx context.Context, tx *sqlx.Tx, jobID, 
 	if err := tx.GetContext(ctx, &bizSynthetic, `SELECT b.is_synthetic FROM delivery_jobs j JOIN customer_orders o ON o.id=j.order_id JOIN businesses b ON b.id=o.business_id WHERE j.id=$1::uuid`, jobID); err != nil {
 		return err
 	}
-	if err := tx.GetContext(ctx, &riderSynthetic, `SELECT (u.phone_e164 LIKE '+91999000%' OR u.display_name LIKE 'QA %') FROM users u WHERE u.id=$1::uuid`, riderID); err != nil {
+	if err := tx.GetContext(ctx, &riderSynthetic, `SELECT (COALESCE(u.phone_e164,'') LIKE '+91999000%' OR COALESCE(u.display_name,'') LIKE 'QA %') FROM users u WHERE u.id=$1::uuid`, riderID); err != nil {
 		return err
 	}
 	if bizSynthetic != riderSynthetic {
