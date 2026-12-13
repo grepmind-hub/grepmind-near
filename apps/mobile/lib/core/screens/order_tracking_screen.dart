@@ -8,6 +8,8 @@ import 'package:intl/intl.dart';
 import 'package:abashyaka_mobile/core/models/business.dart';
 import 'package:abashyaka_mobile/core/models/customer_order.dart';
 import 'package:abashyaka_mobile/core/network/api_client.dart';
+import 'package:abashyaka_mobile/core/screens/billing_pdf_viewer_screen.dart';
+import 'package:abashyaka_mobile/core/services/billing_document_service.dart';
 import 'package:abashyaka_mobile/core/network/customer_order_sse.dart';
 import 'package:abashyaka_mobile/core/providers/app_provider.dart';
 import 'package:abashyaka_mobile/core/providers/cart_provider.dart';
@@ -1332,9 +1334,68 @@ class _OrderItemsCard extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Divider(height: 1, color: context.abashyaka.border),
         ),
-        _MoneyRow(label: 'Items', value: order.itemTotal),
-        _MoneyRow(label: 'Delivery', value: order.deliveryFee),
-        _MoneyRow(label: 'Tax', value: order.tax),
+        if (order.taxBreakdown case final tb?) ...[
+          _MoneyRow(
+            label: tb['pricing_method'] == 'inclusive'
+                ? 'Items (GST inclusive)'
+                : 'Items (GST exclusive)',
+            value: order.itemTotal,
+          ),
+          _MoneyRow(label: 'Delivery charges', value: order.deliveryFee),
+          if (((tb['platform_fee_minor'] ?? 0) as num) > 0)
+            _MoneyRow(
+              label: 'Platform charges',
+              value: ((tb['platform_fee_minor'] as num) / 100.0),
+            ),
+          if ((((tb['delivery_tax_minor'] ?? 0) as num) +
+                  ((tb['platform_fee_tax_minor'] ?? 0) as num)) >
+              0)
+            _MoneyRow(
+              label: 'GST on additional charges',
+              value:
+                  (((tb['delivery_tax_minor'] ?? 0) as num) +
+                      ((tb['platform_fee_tax_minor'] ?? 0) as num)) /
+                  100.0,
+            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Divider(height: 1, color: context.abashyaka.border),
+          ),
+          _MoneyRow(
+            label: 'Taxable value',
+            value: ((tb['taxable_total_minor'] ?? 0) as num) / 100.0,
+          ),
+          _MoneyRow(
+            label: tb['pricing_method'] == 'inclusive'
+                ? 'Item GST (included)'
+                : 'Item GST (added)',
+            value:
+                (((tb['total_tax_minor'] ?? 0) as num) -
+                    (((tb['delivery_tax_minor'] ?? 0) as num) +
+                        ((tb['platform_fee_tax_minor'] ?? 0) as num))) /
+                100.0,
+          ),
+          if (((tb['cgst_minor'] ?? 0) as num) > 0)
+            _MoneyRow(
+              label: 'Total CGST',
+              value: ((tb['cgst_minor'] as num) / 100.0),
+            ),
+          if (((tb['sgst_minor'] ?? 0) as num) > 0)
+            _MoneyRow(
+              label: 'Total SGST',
+              value: ((tb['sgst_minor'] as num) / 100.0),
+            ),
+          if (((tb['igst_minor'] ?? 0) as num) > 0)
+            _MoneyRow(
+              label: 'Total IGST',
+              value: ((tb['igst_minor'] as num) / 100.0),
+            ),
+          _MoneyRow(label: 'Total GST', value: order.tax),
+        ] else ...[
+          _MoneyRow(label: 'Items', value: order.itemTotal),
+          _MoneyRow(label: 'Delivery', value: order.deliveryFee),
+          _MoneyRow(label: 'Tax', value: order.tax),
+        ],
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Divider(height: 1, color: context.abashyaka.border),
@@ -1345,6 +1406,43 @@ class _OrderItemsCard extends StatelessWidget {
           bold: true,
           highlight: true,
         ),
+        if (order.taxBreakdown != null &&
+            order.taxBreakdown!['pricing_method'] == 'inclusive' &&
+            order.tax > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Includes ₹${order.tax.toStringAsFixed(2)} in total GST. Inclusive GST is not charged twice.',
+              style: TextStyle(
+                fontSize: 11.5,
+                color: context.abashyaka.textSecondary,
+              ),
+            ),
+          ),
+        if ((order.billingDocumentId ?? '').isNotEmpty) ...[
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () {
+                final docId = order.billingDocumentId!;
+                final docNum = order.billingDocumentNumber ?? 'Invoice';
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => BillingPdfViewerScreen(
+                      title: docNum,
+                      documentNumber: docNum,
+                      pdfPath: '/billing/documents/$docId/pdf',
+                      service: BillingDocumentService(apiClient.dio),
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+              label: const Text('View / Download Invoice PDF'),
+            ),
+          ),
+        ],
       ],
     ),
   );

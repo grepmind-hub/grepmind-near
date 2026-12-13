@@ -264,6 +264,23 @@ type orderResponse struct {
 	UpdatedAt                  time.Time          `json:"updated_at" db:"updated_at"`
 	Items                      []orderItem        `json:"items" db:"-"`
 	StatusEvents               []orderStatusEvent `json:"status_events,omitempty" db:"-"`
+	TaxBreakdown               *orderTaxBreakdown `json:"tax_breakdown,omitempty" db:"-"`
+	BillingDocumentID          string             `json:"billing_document_id,omitempty" db:"-"`
+	BillingDocumentNumber      string             `json:"billing_document_number,omitempty" db:"-"`
+}
+
+type orderTaxBreakdown struct {
+	PricingMethod       string `json:"pricing_method" db:"pricing_method"`
+	TaxableTotalMinor   int64  `json:"taxable_total_minor" db:"taxable_total_minor"`
+	DeliveryFeeMinor    int64  `json:"delivery_fee_minor" db:"delivery_fee_minor"`
+	DeliveryTaxMinor    int64  `json:"delivery_tax_minor" db:"delivery_tax_minor"`
+	PlatformFeeMinor    int64  `json:"platform_fee_minor" db:"platform_fee_minor"`
+	PlatformFeeTaxMinor int64  `json:"platform_fee_tax_minor" db:"platform_fee_tax_minor"`
+	CGSTMinor           int64  `json:"cgst_minor" db:"cgst_minor"`
+	SGSTMinor           int64  `json:"sgst_minor" db:"sgst_minor"`
+	IGSTMinor           int64  `json:"igst_minor" db:"igst_minor"`
+	TotalTaxMinor       int64  `json:"total_tax_minor" db:"total_tax_minor"`
+	GrandTotalMinor     int64  `json:"grand_total_minor" db:"grand_total_minor"`
 }
 
 type orderStatusEvent struct {
@@ -1155,6 +1172,18 @@ func (s *Service) loadOrder(ctx context.Context, id, userID string, merchant boo
 	if err := s.db.SelectContext(ctx, &o.StatusEvents, `SELECT status,event_kind,COALESCE(reason,'') reason,created_at FROM customer_order_status_events WHERE order_id=$1 ORDER BY created_at,id`, id); err != nil {
 		return nil, err
 	}
+	var tb orderTaxBreakdown
+	if err := s.db.GetContext(ctx, &tb, `
+		SELECT s.pricing_method, s.taxable_total_minor, s.delivery_fee_minor, s.delivery_tax_minor,
+		       s.platform_fee_minor, s.platform_fee_tax_minor, s.cgst_minor, s.sgst_minor, s.igst_minor,
+		       s.total_tax_minor, s.grand_total_minor
+		FROM checkout_tax_snapshots s
+		JOIN customer_orders o ON s.quote_id = COALESCE(o.checkout_quote_id, o.platform_checkout_quote_id)
+		WHERE o.id=$1::uuid
+		ORDER BY s.created_at DESC LIMIT 1`, id); err == nil {
+		o.TaxBreakdown = &tb
+	}
+	_ = s.db.QueryRowxContext(ctx, `SELECT id::text, document_number FROM billing_documents WHERE order_id=$1::uuid ORDER BY issued_at DESC LIMIT 1`, id).Scan(&o.BillingDocumentID, &o.BillingDocumentNumber)
 	return &o, nil
 }
 

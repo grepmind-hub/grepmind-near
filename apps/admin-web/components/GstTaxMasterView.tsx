@@ -76,6 +76,8 @@ export function GstTaxMasterView() {
   const [isInclusive, setIsInclusive] = useState(true);
   const [isSection95, setIsSection95] = useState(false);
   const [caRef, setCaRef] = useState('');
+  const [ruleHsnFilter, setRuleHsnFilter] = useState('');
+  const [hsnRegistryFilter, setHsnRegistryFilter] = useState('');
 
   // Draft HSN/SAC state
   const [newCode, setNewCode] = useState('');
@@ -320,12 +322,21 @@ export function GstTaxMasterView() {
           </form>
 
           <div className="lg:col-span-2 rounded-2xl border border-[#E4E7EC] bg-white p-5 overflow-x-auto">
-            <h3 className="mb-3 text-base font-bold text-[#172033]">Configured Rules ({visibleRules.length})</h3>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-[#172033]">Configured Rules ({visibleRules.filter((r) => !ruleHsnFilter.trim() || (r.hsn_sac_code ?? '').toLowerCase().includes(ruleHsnFilter.trim().toLowerCase()) || r.rule_name.toLowerCase().includes(ruleHsnFilter.trim().toLowerCase())).length})</h3>
+              <input
+                value={ruleHsnFilter}
+                onChange={(e) => setRuleHsnFilter(e.target.value)}
+                placeholder="Filter by HSN / SAC or rule…"
+                className="rounded-xl border border-[#D0D5DD] px-3 py-1.5 text-xs"
+              />
+            </div>
             <table className="w-full text-left text-sm">
               <thead className="border-b border-[#E4E7EC] text-xs uppercase text-[#667085]">
                 <tr>
                   <th className="py-2 pr-3">Rule</th>
                   <th className="py-2 pr-3">Scope</th>
+                  <th className="py-2 pr-3">HSN/SAC</th>
                   <th className="py-2 pr-3">Rate</th>
                   <th className="py-2 pr-3">Liability</th>
                   <th className="py-2 pr-3">Status</th>
@@ -333,10 +344,13 @@ export function GstTaxMasterView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F2F4F7]">
-                {visibleRules.map((r) => (
+                {visibleRules
+                  .filter((r) => !ruleHsnFilter.trim() || (r.hsn_sac_code ?? '').toLowerCase().includes(ruleHsnFilter.trim().toLowerCase()) || r.rule_name.toLowerCase().includes(ruleHsnFilter.trim().toLowerCase()))
+                  .map((r) => (
                   <tr key={r.id}>
                     <td className="py-2.5 pr-3 font-medium text-[#172033]">{r.rule_name}</td>
                     <td className="py-2.5 pr-3 text-[#475467]">{r.scope_type}{r.category_slug ? `:${r.category_slug}` : ''}</td>
+                    <td className="py-2.5 pr-3 font-mono text-xs text-[#344054]">{r.hsn_sac_code || '—'}</td>
                     <td className="py-2.5 pr-3">{(r.gst_rate_bps / 100).toFixed(2)}%</td>
                     <td className="py-2.5 pr-3">{r.is_section_9_5 ? 'ECO 9(5)' : r.liability_owner}</td>
                     <td className="py-2.5 pr-3">
@@ -380,7 +394,15 @@ export function GstTaxMasterView() {
           </form>
 
           <div className="lg:col-span-2 rounded-2xl border border-[#E4E7EC] bg-white p-5 overflow-x-auto">
-            <h3 className="mb-3 text-base font-bold text-[#172033]">HSN / SAC Registry ({hsnRows.length})</h3>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-[#172033]">HSN / SAC Registry ({hsnRows.filter((h) => !hsnRegistryFilter.trim() || h.code.toLowerCase().includes(hsnRegistryFilter.trim().toLowerCase()) || h.description.toLowerCase().includes(hsnRegistryFilter.trim().toLowerCase())).length})</h3>
+              <input
+                value={hsnRegistryFilter}
+                onChange={(e) => setHsnRegistryFilter(e.target.value)}
+                placeholder="Filter by HSN / SAC code or description…"
+                className="rounded-xl border border-[#D0D5DD] px-3 py-1.5 text-xs"
+              />
+            </div>
             <table className="w-full text-left text-sm">
               <thead className="border-b border-[#E4E7EC] text-xs uppercase text-[#667085]">
                 <tr>
@@ -392,7 +414,9 @@ export function GstTaxMasterView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F2F4F7]">
-                {hsnRows.map((h) => (
+                {hsnRows
+                  .filter((h) => !hsnRegistryFilter.trim() || h.code.toLowerCase().includes(hsnRegistryFilter.trim().toLowerCase()) || h.description.toLowerCase().includes(hsnRegistryFilter.trim().toLowerCase()))
+                  .map((h) => (
                   <tr key={h.id}>
                     <td className="py-2.5 pr-3 font-mono font-semibold text-[#172033]">{h.code}</td>
                     <td className="py-2.5 pr-3">{h.code_type}</td>

@@ -37,12 +37,39 @@ type InvoiceSeries = {
   next_sequence: number;
 };
 
+type AdminOrderRow = {
+  id: string;
+  reference_code: string;
+  created_at: string;
+  status: string;
+  payment_method: string;
+  payment_status: string;
+  item_total: number;
+  delivery_fee: number;
+  tax_amount: number;
+  grand_total: number;
+  currency: string;
+  customer_name: string;
+  customer_phone: string;
+  delivery_address: string;
+  merchant_name: string;
+  rider_name: string;
+  delivery_state: string;
+  items_summary: string;
+  invoice_id: string;
+  invoice_number: string;
+};
+
 const paise = (m: number) => `₹${(m / 100).toFixed(2)}`;
 
 export function BillingInvoicesView() {
-  const [tab, setTab] = useState<'all' | 'tax_invoice' | 'bill_of_supply' | 'commercial_bill' | 'credit_note' | 'series'>('all');
+  const [tab, setTab] = useState<'all' | 'tax_invoice' | 'bill_of_supply' | 'commercial_bill' | 'credit_note' | 'series' | 'orders'>('orders');
   const [docs, setDocs] = useState<BillingDoc[]>([]);
   const [series, setSeries] = useState<InvoiceSeries[]>([]);
+  const [orders, setOrders] = useState<AdminOrderRow[]>([]);
+  const [orderIdFilter, setOrderIdFilter] = useState('');
+  const [customerFilter, setCustomerFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
   const [search, setSearch] = useState('');
   const [fyFilter, setFyFilter] = useState('');
   const [loading, setLoading] = useState(false);
@@ -52,18 +79,26 @@ export function BillingInvoicesView() {
     setLoading(true);
     setError('');
     try {
-      const [dRes, sRes] = await Promise.all([
+      const [dRes, sRes, oRes] = await Promise.all([
         api.get<{ data: BillingDoc[] }>('/admin/finance/billing/documents'),
         api.get<{ data: InvoiceSeries[] }>('/admin/finance/billing/series'),
+        api.get<{ data: AdminOrderRow[] }>('/admin/orders', {
+          params: {
+            ...(orderIdFilter.trim() ? { order_id: orderIdFilter.trim() } : {}),
+            ...(customerFilter.trim() ? { customer_name: customerFilter.trim() } : {}),
+            ...(dateFilter ? { date: dateFilter } : {}),
+          },
+        }),
       ]);
       setDocs(dRes.data.data ?? []);
       setSeries(sRes.data.data ?? []);
+      setOrders(oRes.data.data ?? []);
     } catch {
-      setError('Could not load billing documents or invoice series.');
+      setError('Could not load billing documents, orders, or invoice series.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [orderIdFilter, customerFilter, dateFilter]);
 
   useEffect(() => {
     queueMicrotask(() => { void load(); });
@@ -119,6 +154,7 @@ export function BillingInvoicesView() {
 
         <div className="mt-5 flex flex-wrap gap-2 border-t border-[#E4E7EC] pt-4">
           {[
+            { id: 'orders', label: 'Date-Wise Orders' },
             { id: 'all', label: 'All Documents' },
             { id: 'tax_invoice', label: 'Tax Invoices' },
             { id: 'bill_of_supply', label: 'Bills of Supply' },
@@ -142,7 +178,117 @@ export function BillingInvoicesView() {
 
       {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</div>}
 
-      {tab === 'series' ? (
+      {tab === 'orders' ? (
+        <div className="rounded-2xl border border-[#E4E7EC] bg-white p-5 space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              value={orderIdFilter}
+              onChange={(e) => setOrderIdFilter(e.target.value)}
+              placeholder="Filter by Order ID / Ref…"
+              className="rounded-xl border border-[#D0D5DD] px-3 py-2 text-sm"
+            />
+            <input
+              value={customerFilter}
+              onChange={(e) => setCustomerFilter(e.target.value)}
+              placeholder="Filter by Customer Name…"
+              className="rounded-xl border border-[#D0D5DD] px-3 py-2 text-sm"
+            />
+            <input
+              type="date"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              className="rounded-xl border border-[#D0D5DD] px-3 py-2 text-sm"
+            />
+            <button
+              type="button"
+              onClick={() => void load()}
+              className="rounded-xl bg-[#00545B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#123D36]"
+            >
+              Apply Filters
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-[#E4E7EC] text-xs uppercase text-[#667085]">
+                <tr>
+                  <th className="py-2 pr-3">Timestamp</th>
+                  <th className="py-2 pr-3">Order ID</th>
+                  <th className="py-2 pr-3">Customer Info</th>
+                  <th className="py-2 pr-3">Order Details</th>
+                  <th className="py-2 pr-3">Price</th>
+                  <th className="py-2 pr-3">Payment</th>
+                  <th className="py-2 pr-3">Merchant</th>
+                  <th className="py-2 pr-3">Rider</th>
+                  <th className="py-2">Invoice</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F2F4F7]">
+                {orders.map((o) => (
+                  <tr key={o.id}>
+                    <td className="py-2.5 pr-3 text-xs text-[#475467] whitespace-nowrap">
+                      {new Date(o.created_at).toLocaleString('en-IN')}
+                    </td>
+                    <td className="py-2.5 pr-3 font-mono text-xs font-semibold text-[#172033]">
+                      <div>{o.reference_code || o.id.slice(0, 8)}</div>
+                      <div className="text-[11px] font-normal text-[#667085]">{o.status}</div>
+                    </td>
+                    <td className="py-2.5 pr-3 text-xs">
+                      <div className="font-semibold text-[#172033]">{o.customer_name || '—'}</div>
+                      <div className="text-[#475467]">{o.customer_phone}</div>
+                      <div className="max-w-[200px] truncate text-[#667085]" title={o.delivery_address}>{o.delivery_address}</div>
+                    </td>
+                    <td className="py-2.5 pr-3 text-xs max-w-[180px] truncate" title={o.items_summary}>
+                      {o.items_summary || '—'}
+                    </td>
+                    <td className="py-2.5 pr-3 text-xs whitespace-nowrap">
+                      <div className="font-bold text-[#172033]">₹{o.grand_total.toFixed(2)}</div>
+                      <div className="text-[11px] text-[#667085]">Tax: ₹{o.tax_amount.toFixed(2)}</div>
+                    </td>
+                    <td className="py-2.5 pr-3 text-xs">
+                      <div className="font-medium">{o.payment_method || '—'}</div>
+                      <div className="text-[11px] text-[#667085]">{o.payment_status}</div>
+                    </td>
+                    <td className="py-2.5 pr-3 text-xs">{o.merchant_name}</td>
+                    <td className="py-2.5 pr-3 text-xs">
+                      <div>{o.rider_name || 'Unassigned'}</div>
+                      {o.delivery_state && <div className="text-[11px] text-[#667085]">{o.delivery_state}</div>}
+                    </td>
+                    <td className="py-2.5 text-xs">
+                      {o.invoice_id ? (
+                        <button
+                          type="button"
+                          onClick={() => void downloadPDF({ id: o.invoice_id, document_number: o.invoice_number || o.reference_code } as BillingDoc)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#D0D5DD] px-2.5 py-1 font-semibold text-[#00545B] hover:bg-[#F7F8FA]"
+                        >
+                          <Download className="h-3.5 w-3.5" /> View PDF
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await api.post(`/admin/finance/billing/orders/${o.id}/issue`);
+                              await load();
+                            } catch {
+                              setError('Unable to issue invoice for this order (ensure tax snapshot exists).');
+                            }
+                          }}
+                          className="rounded-lg bg-[#F2F4F7] px-2.5 py-1 font-semibold text-[#344054] hover:bg-[#E4E7EC]"
+                        >
+                          Issue Invoice
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {orders.length === 0 && (
+                  <tr><td colSpan={9} className="py-6 text-center text-[#667085]">No orders match the current filters.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : tab === 'series' ? (
         <div className="rounded-2xl border border-[#E4E7EC] bg-white p-5 overflow-x-auto">
           <h3 className="mb-3 text-base font-bold text-[#172033]">Financial-Year Invoice Series ({series.length})</h3>
           <table className="w-full text-left text-sm">

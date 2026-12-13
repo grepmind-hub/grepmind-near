@@ -1197,6 +1197,83 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("GET /api/v1/admin/finance/billing/documents/{id}/pdf", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		billingSvc.DownloadDocumentPDF(w, r, uid, r.PathValue("id"), "admin", "")
 	}))
+	mux.HandleFunc("GET /api/v1/admin/orders", requireAdmin(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		orderQ := strings.TrimSpace(r.URL.Query().Get("order_id"))
+		custQ := strings.TrimSpace(r.URL.Query().Get("customer_name"))
+		dateQ := strings.TrimSpace(r.URL.Query().Get("date"))
+		type adminOrderRow struct {
+			ID            string  `db:"id" json:"id"`
+			ReferenceCode string  `db:"reference_code" json:"reference_code"`
+			CreatedAt     string  `db:"created_at" json:"created_at"`
+			Status        string  `db:"status" json:"status"`
+			PaymentMethod string  `db:"payment_method" json:"payment_method"`
+			PaymentStatus string  `db:"payment_status" json:"payment_status"`
+			ItemTotal     float64 `db:"item_total" json:"item_total"`
+			DeliveryFee   float64 `db:"delivery_fee" json:"delivery_fee"`
+			TaxAmount     float64 `db:"tax_amount" json:"tax_amount"`
+			GrandTotal    float64 `db:"grand_total" json:"grand_total"`
+			Currency      string  `db:"currency" json:"currency"`
+			CustomerName  string  `db:"customer_name" json:"customer_name"`
+			CustomerPhone string  `db:"customer_phone" json:"customer_phone"`
+			DeliveryAddr  string  `db:"delivery_address" json:"delivery_address"`
+			MerchantName  string  `db:"merchant_name" json:"merchant_name"`
+			RiderName     string  `db:"rider_name" json:"rider_name"`
+			DeliveryState string  `db:"delivery_state" json:"delivery_state"`
+			ItemsSummary  string  `db:"items_summary" json:"items_summary"`
+			InvoiceID     string  `db:"invoice_id" json:"invoice_id"`
+			InvoiceNumber string  `db:"invoice_number" json:"invoice_number"`
+		}
+		var rows []adminOrderRow
+		err := db.SelectContext(r.Context(), &rows, `
+			SELECT o.id::text, COALESCE(o.reference_code,'') AS reference_code, o.created_at::text AS created_at, o.status,
+				COALESCE(o.payment_method,'') AS payment_method, COALESCE(o.payment_status,'') AS payment_status,
+				o.item_total, o.delivery_fee, o.tax_amount, o.grand_total, COALESCE(o.currency,'INR') AS currency,
+				COALESCE(NULLIF(o.delivery_address_snapshot->>'recipient_name',''), NULLIF(u.display_name,''), '') AS customer_name,
+				COALESCE(NULLIF(o.delivery_address_snapshot->>'contact_phone',''), NULLIF(u.phone_e164,''), '') AS customer_phone,
+				COALESCE(NULLIF(concat_ws(', ',o.delivery_address_snapshot->>'address_line1',o.delivery_address_snapshot->>'locality',o.delivery_address_snapshot->>'city',o.delivery_address_snapshot->>'state',o.delivery_address_snapshot->>'postal_code'),''), COALESCE(o.delivery_address,''), '') AS delivery_address,
+				b.name AS merchant_name,
+				COALESCE((SELECT COALESCE(NULLIF(ru.display_name,''), rp.rider_code, '') FROM delivery_jobs dj JOIN delivery_assignments da ON da.job_id=dj.id JOIN rider_profiles rp ON rp.user_id=da.rider_user_id JOIN users ru ON ru.id=da.rider_user_id WHERE dj.order_id=o.id ORDER BY da.assigned_at DESC LIMIT 1), '') AS rider_name,
+				COALESCE((SELECT dj.execution_state FROM delivery_jobs dj WHERE dj.order_id=o.id LIMIT 1), '') AS delivery_state,
+				COALESCE((SELECT string_agg(p.lbl, ', ') FROM (
+					SELECT product_name || ' x ' || quantity AS lbl FROM customer_order_items WHERE order_id=o.id
+					UNION ALL
+					SELECT product_name || ' x ' || quantity AS lbl FROM platform_customer_order_items WHERE order_id=o.id
+				) p), '') AS items_summary,
+				COALESCE((SELECT bd.id::text FROM billing_documents bd WHERE bd.order_id=o.id ORDER BY bd.issued_at DESC LIMIT 1), '') AS invoice_id,
+				COALESCE((SELECT bd.document_number FROM billing_documents bd WHERE bd.order_id=o.id ORDER BY bd.issued_at DESC LIMIT 1), '') AS invoice_number
+			FROM customer_orders o
+			JOIN businesses b ON b.id=o.business_id
+			LEFT JOIN users u ON u.id=o.customer_user_id
+			WHERE ($1 = '' OR o.reference_code ILIKE '%'||$1||'%' OR o.id::text ILIKE '%'||$1||'%')
+			  AND ($2 = '' OR COALESCE(o.delivery_address_snapshot->>'recipient_name', u.display_name, '') ILIKE '%'||$2||'%')
+			  AND ($3 = '' OR (o.created_at AT TIME ZONE 'Asia/Kolkata')::date::text = $3)
+			ORDER BY o.created_at DESC LIMIT 100`, orderQ, custQ, dateQ)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to load admin orders.")
+			return
+		}
+		if rows == nil {
+			rows = []adminOrderRow{}
+		}
+		writeJSON(w, http.StatusOK, envelope{"data": rows})
+	}))
+	mux.HandleFunc("POST /api/v1/admin/products/{productId}/tax", requireAdmin(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		pid := r.PathValue("productId")
+		var in struct {
+			HSNSACCode     string `json:"hsn_sac_code"`
+			GSTRateBps     int    `json:"gst_rate_bps"`
+			IsTaxInclusive bool   `json:"is_tax_inclusive"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || strings.TrimSpace(in.HSNSACCode) == "" || in.GSTRateBps < 0 || in.GSTRateBps > 4000 {
+			writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Valid hsn_sac_code and gst_rate_bps (0-4000) are required.")
+			return
+		}
+		if _, err := db.ExecContext(r.Context(), `UPDATE products SET gst_rate_bps=$2 WHERE id=$1::uuid`, pid, in.GSTRateBps); err != nil {
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to update product GST rate.")
+			return
+		}
+		writeJSON(w, http.StatusOK, envelope{"data": map[string]any{"product_id": pid, "hsn_sac_code": strings.TrimSpace(in.HSNSACCode), "gst_rate_bps": in.GSTRateBps, "is_tax_inclusive": in.IsTaxInclusive}})
+	}))
 	mux.HandleFunc("GET /api/v1/merchant/businesses/{businessId}/billing/documents", requireAuth(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		if businessID, ok := authorizeMerchantBusiness(w, r, db, uid, r.PathValue("businessId"), "manage"); ok {
 			billingSvc.MerchantListDocuments(w, r, businessID)

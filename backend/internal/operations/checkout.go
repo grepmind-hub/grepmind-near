@@ -519,7 +519,6 @@ func (s *Service) CreateCheckoutQuote(w http.ResponseWriter, r *http.Request, us
 				CustomerUserID:     userID,
 				SellerBusinessID:   r.PathValue("id"),
 				PlaceOfSupplyState: posState,
-				PricingMethod:      "inclusive",
 				DeliveryFeeMinor:   deliveryMinor,
 				PlatformFeeMinor:   platformFeeMinor,
 				Lines:              statLines,

@@ -23,6 +23,15 @@ func escapePDFText(s string) string {
 	return s
 }
 
+func formatAmountWords(minor int64) string {
+	rupees := minor / 100
+	paise := minor % 100
+	if paise == 0 {
+		return fmt.Sprintf("Rupees %d only", rupees)
+	}
+	return fmt.Sprintf("Rupees %d and %d paise only", rupees, paise)
+}
+
 // BuildInvoicePDF renders a valid, polished single-page A4 PDF 1.4 invoice with zero external dependencies.
 func BuildInvoicePDF(doc BillingDocument, lines []BillingDocumentLine) ([]byte, string) {
 	var c bytes.Buffer
@@ -43,89 +52,229 @@ func BuildInvoicePDF(doc BillingDocument, lines []BillingDocumentLine) ([]byte, 
 		return s[:max-3] + "..."
 	}
 
-	y := 802.0
+	y := 804.0
 	if doc.IsSyntheticQA {
-		drawRect(40, y-18, 515, 22, 0.99, 0.94, 0.78)
-		drawText("F2", 9.5, 48, y-11, 0.57, 0.25, 0.05, "TEST / NOT A TAX INVOICE (SYNTHETIC QA DOCUMENT)")
-		y -= 28
+		drawRect(40, y-16, 515, 18, 0.99, 0.94, 0.78)
+		drawText("F2", 8.5, 48, y-10, 0.57, 0.25, 0.05, "TEST / NOT A TAX INVOICE (SYNTHETIC QA DOCUMENT)")
+		y -= 24
 	}
 
-	// Header banner (Abashyaka Metallic Teal)
-	drawRect(40, y-38, 515, 42, 0.06, 0.46, 0.43)
-	docTitle := strings.ToUpper(strings.ReplaceAll(doc.DocumentType, "_", " "))
-	drawText("F2", 15, 50, y-18, 1, 1, 1, fmt.Sprintf("ABASHYAKA  |  %s", docTitle))
-	drawText("F1", 9, 50, y-31, 0.85, 0.96, 0.95, fmt.Sprintf("Document No: %s   |   FY: %s   |   Status: %s", doc.DocumentNumber, doc.FinancialYear, strings.ToUpper(doc.Status)))
-	y -= 54
-
-	// Supplier & Recipient / Order Details
-	drawText("F2", 9.5, 40, y, 0.06, 0.46, 0.43, "SUPPLIER DETAILS")
-	drawText("F2", 9.5, 310, y, 0.06, 0.46, 0.43, "DOCUMENT & ORDER DETAILS")
+	// Centered Abashyaka Logo Mark (Rounded-corner Dark Teal badge + white 'A' + orange crossbar) + Brand Title
+	lx, ly, lw, lh, lr := 228.0, y-30.0, 26.0, 26.0, 5.0
+	c.WriteString(fmt.Sprintf("0.000 0.302 0.322 rg %.1f %.1f m %.1f %.1f l %.1f %.1f %.1f %.1f %.1f %.1f c %.1f %.1f l %.1f %.1f %.1f %.1f %.1f %.1f c %.1f %.1f l %.1f %.1f %.1f %.1f %.1f %.1f c %.1f %.1f l %.1f %.1f %.1f %.1f %.1f %.1f c f\n",
+		lx+lr, ly,
+		lx+lw-lr, ly, lx+lw, ly, lx+lw, ly+lr, lx+lw, ly+lr,
+		lx+lw, ly+lh-lr, lx+lw, ly+lh, lx+lw-lr, ly+lh, lx+lw-lr, ly+lh,
+		lx+lr, ly+lh, lx, ly+lh, lx, ly+lh-lr, lx, ly+lh-lr,
+		lx, ly+lr, lx, ly, lx+lr, ly, lx+lr, ly))
+	c.WriteString(fmt.Sprintf("1.000 1.000 1.000 rg %.1f %.1f m %.1f %.1f l %.1f %.1f l %.1f %.1f l %.1f %.1f l %.1f %.1f l %.1f %.1f l f\n",
+		241.0, y-7.5, 233.0, y-25.5, 236.5, y-25.5, 241.0, y-14.5, 245.5, y-25.5, 249.0, y-25.5, 241.0, y-7.5))
+	drawRect(235.5, y-22.0, 11.0, 2.8, 1.000, 0.478, 0.000)
+	drawText("F2", 16, 262, y-22, 0.000, 0.302, 0.322, "Abashyaka")
+	y -= 38
+	drawText("F1", 8.5, 238, y, 0.35, 0.40, 0.47, "Everything You Need, Locally.")
+	y -= 11
+	drawText("F1", 8.5, 248, y, 0.35, 0.40, 0.47, "E-Commerce & Services")
+	y -= 8
+	drawLine(40, y, 555, y, 0.000, 0.302, 0.322)
 	y -= 14
-	drawText("F2", 10, 40, y, 0.09, 0.13, 0.20, trunc(doc.SupplierLegalName, 44))
-	drawText("F1", 9.5, 310, y, 0.20, 0.25, 0.33, fmt.Sprintf("Recipient: %s", trunc(doc.RecipientName, 34)))
-	y -= 13
-	drawText("F1", 9, 40, y, 0.28, 0.33, 0.40, trunc(doc.SupplierAddress, 48))
-	drawText("F1", 9, 310, y, 0.28, 0.33, 0.40, fmt.Sprintf("Place of Supply: State %s", doc.PlaceOfSupplyState))
-	y -= 13
-	if doc.SupplierGSTIN != "" {
-		drawText("F1", 9, 40, y, 0.28, 0.33, 0.40, fmt.Sprintf("GSTIN: %s", doc.SupplierGSTIN))
-	}
-	drawText("F1", 9, 310, y, 0.28, 0.33, 0.40, fmt.Sprintf("Order Ref: %s", trunc(doc.OrderID, 36)))
-	y -= 13
-	drawText("F1", 9, 310, y, 0.28, 0.33, 0.40, fmt.Sprintf("Issuer: %s (%s)", doc.IssuerType, doc.OrderSource))
-	if doc.OriginalDocumentID != "" {
-		y -= 13
-		drawText("F1", 9, 310, y, 0.28, 0.33, 0.40, fmt.Sprintf("Original Doc: %s", trunc(doc.OriginalDocumentID, 36)))
-	}
-	y -= 20
 
-	// Table header
-	drawRect(40, y-16, 515, 20, 0.94, 0.97, 0.97)
-	drawLine(40, y+4, 555, y+4, 0.78, 0.85, 0.85)
-	drawLine(40, y-16, 555, y-16, 0.78, 0.85, 0.85)
-	drawText("F2", 8.5, 45, y-9, 0.09, 0.13, 0.20, "#")
-	drawText("F2", 8.5, 65, y-9, 0.09, 0.13, 0.20, "Item Description")
-	drawText("F2", 8.5, 265, y-9, 0.09, 0.13, 0.20, "HSN/SAC")
-	drawText("F2", 8.5, 330, y-9, 0.09, 0.13, 0.20, "Qty")
-	drawText("F2", 8.5, 370, y-9, 0.09, 0.13, 0.20, "Taxable (INR)")
-	drawText("F2", 8.5, 445, y-9, 0.09, 0.13, 0.20, "GST %")
-	drawText("F2", 8.5, 495, y-9, 0.09, 0.13, 0.20, "Total (INR)")
-	y -= 28
+	drawText("F2", 10, 236, y, 0.09, 0.13, 0.20, "ORDER BILL SUMMARY")
+	y -= 13
+	drawText("F1", 8.5, 40, y, 0.28, 0.33, 0.40, trunc(doc.SupplierAddress, 85))
+	y -= 11
+	platGSTIN := doc.PlatformGSTIN
+	if platGSTIN == "" {
+		platGSTIN = doc.SupplierGSTIN
+	}
+	if platGSTIN == "" {
+		platGSTIN = "21CUPPK8387K1ZW"
+	}
+	drawText("F1", 8.5, 40, y, 0.28, 0.33, 0.40, fmt.Sprintf("GSTIN: %s", platGSTIN))
+	y -= 11
+	platFSSAI := doc.PlatformFSSAI
+	if platFSSAI == "" {
+		platFSSAI = "[Approved licence number]"
+	}
+	drawText("F1", 8.5, 40, y, 0.28, 0.33, 0.40, fmt.Sprintf("Central FSSAI No.: %s", platFSSAI))
+	y -= 11
+	drawLine(40, y, 555, y, 0.85, 0.88, 0.88)
+	y -= 13
+
+	// Merchant details
+	drawText("F2", 9, 40, y, 0.09, 0.13, 0.20, "Merchant details")
+	y -= 12
+	merchantName := doc.MerchantName
+	if merchantName == "" {
+		merchantName = doc.SupplierLegalName
+	}
+	drawText("F1", 8.5, 40, y, 0.20, 0.25, 0.33, trunc(merchantName, 75))
+	y -= 11
+	if doc.MerchantGSTIN != "" {
+		drawText("F1", 8.5, 40, y, 0.28, 0.33, 0.40, fmt.Sprintf("Merchant GSTIN: %s", doc.MerchantGSTIN))
+		y -= 11
+	}
+	if doc.MerchantFSSAI != "" {
+		drawText("F1", 8.5, 40, y, 0.28, 0.33, 0.40, fmt.Sprintf("Merchant FSSAI No.: %s", doc.MerchantFSSAI))
+		y -= 11
+	}
+	drawLine(40, y, 555, y, 0.85, 0.88, 0.88)
+	y -= 13
+
+	// Order No / Order date / Place of supply
+	orderRef := doc.OrderReferenceCode
+	if orderRef == "" {
+		orderRef = doc.DocumentNumber
+	}
+	orderDate := strings.TrimSpace(doc.OrderDate)
+	if orderDate == "" {
+		orderDate = trunc(doc.IssuedAt, 10)
+	}
+	drawText("F1", 8.5, 40, y, 0.35, 0.40, 0.47, "Order No.")
+	drawText("F1", 8.5, 455, y, 0.09, 0.13, 0.20, trunc(orderRef, 22))
+	y -= 12
+	drawText("F1", 8.5, 40, y, 0.35, 0.40, 0.47, "Order date")
+	drawText("F1", 8.5, 455, y, 0.09, 0.13, 0.20, trunc(orderDate, 22))
+	y -= 12
+	drawText("F1", 8.5, 40, y, 0.35, 0.40, 0.47, "Place of supply")
+	drawText("F1", 8.5, 455, y, 0.09, 0.13, 0.20, fmt.Sprintf("State (%s)", doc.PlaceOfSupplyState))
+	y -= 10
+	drawLine(40, y, 555, y, 0.85, 0.88, 0.88)
+	y -= 14
+
+	// Item | HSN/SAC | Qty | Rate | Amount Table Header
+	drawText("F2", 8.5, 40, y, 0.09, 0.13, 0.20, "Item")
+	drawText("F2", 8.5, 245, y, 0.09, 0.13, 0.20, "HSN/SAC")
+	drawText("F2", 8.5, 330, y, 0.09, 0.13, 0.20, "Qty")
+	drawText("F2", 8.5, 405, y, 0.09, 0.13, 0.20, "Rate")
+	drawText("F2", 8.5, 495, y, 0.09, 0.13, 0.20, "Amount")
+	y -= 6
+	drawLine(40, y, 555, y, 0.85, 0.88, 0.88)
+	y -= 12
 
 	for _, l := range lines {
-		if y < 140 {
+		if y < 290 {
 			break
 		}
-		drawText("F1", 9, 45, y, 0.09, 0.13, 0.20, fmt.Sprintf("%d", l.LineIndex+1))
-		drawText("F1", 9, 65, y, 0.09, 0.13, 0.20, trunc(l.Description, 34))
-		drawText("F1", 9, 265, y, 0.28, 0.33, 0.40, l.HSNSACCode)
-		drawText("F1", 9, 332, y, 0.09, 0.13, 0.20, fmt.Sprintf("%d", l.Quantity))
-		drawText("F1", 9, 375, y, 0.09, 0.13, 0.20, fmt.Sprintf("%.2f", float64(l.TaxableValueMinor)/100.0))
-		drawText("F1", 9, 445, y, 0.28, 0.33, 0.40, fmt.Sprintf("%.2f%%", float64(l.GSTRateBps)/100.0))
-		drawText("F2", 9, 498, y, 0.09, 0.13, 0.20, fmt.Sprintf("%.2f", float64(l.LineTotalMinor)/100.0))
-		drawLine(40, y-6, 555, y-6, 0.90, 0.93, 0.93)
-		y -= 18
+		drawText("F1", 8.5, 40, y, 0.09, 0.13, 0.20, trunc(l.Description, 34))
+		drawText("F1", 8.5, 245, y, 0.28, 0.33, 0.40, l.HSNSACCode)
+		drawText("F1", 8.5, 333, y, 0.09, 0.13, 0.20, fmt.Sprintf("%d", l.Quantity))
+		drawText("F1", 8.5, 405, y, 0.09, 0.13, 0.20, fmt.Sprintf("%.2f", float64(l.UnitPriceMinor)/100.0))
+		drawText("F1", 8.5, 495, y, 0.09, 0.13, 0.20, fmt.Sprintf("%.2f", float64(l.LineTotalMinor)/100.0))
+		y -= 13
 	}
 
-	y -= 10
-	// Summary Box (Right aligned)
-	drawRect(330, y-84, 225, 88, 0.97, 0.99, 0.99)
-	drawLine(330, y+4, 555, y+4, 0.78, 0.85, 0.85)
-	drawText("F1", 9, 340, y-10, 0.28, 0.33, 0.40, "Taxable Total:")
-	drawText("F1", 9, 485, y-10, 0.09, 0.13, 0.20, fmt.Sprintf("Rs. %.2f", float64(doc.TaxableTotalMinor)/100.0))
-	drawText("F1", 9, 340, y-24, 0.28, 0.33, 0.40, "CGST:")
-	drawText("F1", 9, 485, y-24, 0.09, 0.13, 0.20, fmt.Sprintf("Rs. %.2f", float64(doc.CGSTMinor)/100.0))
-	drawText("F1", 9, 340, y-38, 0.28, 0.33, 0.40, "SGST:")
-	drawText("F1", 9, 485, y-38, 0.09, 0.13, 0.20, fmt.Sprintf("Rs. %.2f", float64(doc.SGSTMinor)/100.0))
-	drawText("F1", 9, 340, y-52, 0.28, 0.33, 0.40, "IGST / Cess:")
-	drawText("F1", 9, 485, y-52, 0.09, 0.13, 0.20, fmt.Sprintf("Rs. %.2f", float64(doc.IGSTMinor+doc.CessMinor)/100.0))
-	drawLine(330, y-60, 555, y-60, 0.06, 0.46, 0.43)
-	drawText("F2", 10.5, 340, y-75, 0.06, 0.46, 0.43, fmt.Sprintf("Grand Total (%s):", doc.Currency))
-	drawText("F2", 10.5, 485, y-75, 0.06, 0.46, 0.43, fmt.Sprintf("Rs. %.2f", float64(doc.GrandTotalMinor)/100.0))
+	// Order charges section
+	itemSubtotal := doc.ItemGrossMinor
+	if itemSubtotal == 0 {
+		itemSubtotal = doc.GrandTotalMinor
+	}
+	feeTax := doc.DeliveryTaxMinor + doc.PlatformFeeTaxMinor
+	totalTaxable := doc.SnapTaxableTotalMinor
+	if totalTaxable == 0 {
+		totalTaxable = doc.TaxableTotalMinor
+	}
+	totalTaxableWithFees := totalTaxable + doc.DeliveryFeeMinor + doc.PlatformFeeMinor
+	cgstTotal := doc.SnapCGSTMinor
+	sgstTotal := doc.SnapSGSTMinor
+	gstTotal := doc.SnapTotalTaxMinor
+	grandTotal := doc.SnapGrandTotalMinor
+	if grandTotal == 0 {
+		cgstTotal = doc.CGSTMinor
+		sgstTotal = doc.SGSTMinor
+		gstTotal = doc.TotalTaxMinor
+		grandTotal = doc.GrandTotalMinor
+	}
+	itemTax := gstTotal - feeTax
+	if itemTax < 0 {
+		itemTax = 0
+	}
 
-	drawText("F1", 8.5, 40, y-75, 0.28, 0.33, 0.40, fmt.Sprintf("Reverse Charge: %t", doc.IsReverseCharge))
-	drawLine(40, 52, 555, 52, 0.85, 0.88, 0.88)
-	drawText("F1", 8, 40, 38, 0.45, 0.50, 0.55, "This is a computer-generated billing document. Powered by Abashyaka.")
+	y -= 4
+	drawText("F2", 9, 40, y, 0.09, 0.13, 0.20, "Order charges")
+	y -= 13
+	subLabel := "Item subtotal (GST inclusive)"
+	if doc.PricingMethod == "exclusive" {
+		subLabel = "Item subtotal (GST exclusive)"
+	}
+	drawText("F1", 8.5, 40, y, 0.28, 0.33, 0.40, subLabel)
+	drawText("F1", 8.5, 495, y, 0.09, 0.13, 0.20, fmt.Sprintf("Rs. %.2f", float64(itemSubtotal)/100.0))
+	y -= 12
+	drawText("F1", 8.5, 40, y, 0.28, 0.33, 0.40, "Discount")
+	drawText("F1", 8.5, 495, y, 0.09, 0.13, 0.20, fmt.Sprintf("Rs. %.2f", float64(doc.MerchantDiscountMinor)/100.0))
+	y -= 12
+	drawText("F1", 8.5, 40, y, 0.28, 0.33, 0.40, "Delivery charges")
+	drawText("F1", 8.5, 495, y, 0.09, 0.13, 0.20, fmt.Sprintf("Rs. %.2f", float64(doc.DeliveryFeeMinor)/100.0))
+	y -= 12
+	drawText("F1", 8.5, 40, y, 0.28, 0.33, 0.40, "Platform charges")
+	drawText("F1", 8.5, 495, y, 0.09, 0.13, 0.20, fmt.Sprintf("Rs. %.2f", float64(doc.PlatformFeeMinor)/100.0))
+	y -= 12
+	drawText("F1", 8.5, 40, y, 0.28, 0.33, 0.40, "GST on additional charges")
+	drawText("F1", 8.5, 495, y, 0.09, 0.13, 0.20, fmt.Sprintf("Rs. %.2f", float64(feeTax)/100.0))
+	y -= 8
+	drawLine(40, y, 555, y, 0.85, 0.88, 0.88)
+	y -= 14
+
+	// GST summary section
+	drawText("F2", 9, 40, y, 0.09, 0.13, 0.20, "GST summary")
+	y -= 13
+	drawText("F2", 8.5, 40, y, 0.28, 0.33, 0.40, "Description")
+	drawText("F2", 8.5, 290, y, 0.28, 0.33, 0.40, "Rate")
+	drawText("F2", 8.5, 395, y, 0.28, 0.33, 0.40, "Taxable")
+	drawText("F2", 8.5, 495, y, 0.28, 0.33, 0.40, "GST")
+	y -= 6
+	drawLine(40, y, 555, y, 0.85, 0.88, 0.88)
+	y -= 12
+	drawText("F1", 8.5, 40, y, 0.09, 0.13, 0.20, "Items / Food")
+	drawText("F1", 8.5, 290, y, 0.09, 0.13, 0.20, "5%")
+	drawText("F1", 8.5, 395, y, 0.09, 0.13, 0.20, fmt.Sprintf("%.2f", float64(totalTaxable)/100.0))
+	drawText("F1", 8.5, 495, y, 0.09, 0.13, 0.20, fmt.Sprintf("%.2f", float64(itemTax)/100.0))
+	y -= 12
+	if doc.DeliveryFeeMinor > 0 {
+		drawText("F1", 8.5, 40, y, 0.09, 0.13, 0.20, "Delivery")
+		drawText("F1", 8.5, 290, y, 0.09, 0.13, 0.20, "18%")
+		drawText("F1", 8.5, 395, y, 0.09, 0.13, 0.20, fmt.Sprintf("%.2f", float64(doc.DeliveryFeeMinor)/100.0))
+		drawText("F1", 8.5, 495, y, 0.09, 0.13, 0.20, fmt.Sprintf("%.2f", float64(doc.DeliveryTaxMinor)/100.0))
+		y -= 12
+	}
+	if doc.PlatformFeeMinor > 0 {
+		drawText("F1", 8.5, 40, y, 0.09, 0.13, 0.20, "Platform")
+		drawText("F1", 8.5, 290, y, 0.09, 0.13, 0.20, "18%")
+		drawText("F1", 8.5, 395, y, 0.09, 0.13, 0.20, fmt.Sprintf("%.2f", float64(doc.PlatformFeeMinor)/100.0))
+		drawText("F1", 8.5, 495, y, 0.09, 0.13, 0.20, fmt.Sprintf("%.2f", float64(doc.PlatformFeeTaxMinor)/100.0))
+		y -= 12
+	}
+	drawText("F1", 8.5, 40, y, 0.28, 0.33, 0.40, "Total taxable value")
+	drawText("F1", 8.5, 495, y, 0.09, 0.13, 0.20, fmt.Sprintf("Rs. %.2f", float64(totalTaxableWithFees)/100.0))
+	y -= 12
+	drawText("F1", 8.5, 40, y, 0.28, 0.33, 0.40, "Total CGST")
+	drawText("F1", 8.5, 495, y, 0.09, 0.13, 0.20, fmt.Sprintf("Rs. %.2f", float64(cgstTotal)/100.0))
+	y -= 12
+	drawText("F1", 8.5, 40, y, 0.28, 0.33, 0.40, "Total SGST")
+	drawText("F1", 8.5, 495, y, 0.09, 0.13, 0.20, fmt.Sprintf("Rs. %.2f", float64(sgstTotal)/100.0))
+	y -= 12
+	drawText("F2", 8.5, 40, y, 0.09, 0.13, 0.20, "Total GST")
+	drawText("F2", 8.5, 495, y, 0.09, 0.13, 0.20, fmt.Sprintf("Rs. %.2f", float64(gstTotal)/100.0))
+	y -= 12
+
+	// Grand total bar
+	drawRect(40, y-24, 515, 26, 0.000, 0.302, 0.322)
+	drawText("F2", 11, 52, y-15, 1, 1, 1, "Grand total")
+	drawText("F2", 13, 475, y-15, 1, 1, 1, fmt.Sprintf("Rs. %.2f", float64(grandTotal)/100.0))
+	y -= 36
+
+	drawText("F1", 8, 40, y, 0.35, 0.40, 0.47, fmt.Sprintf("Amount in words: %s", formatAmountWords(grandTotal)))
+	y -= 12
+	pm := strings.ToUpper(strings.ReplaceAll(doc.PaymentMethod, "_", " "))
+	if pm == "" {
+		pm = "UPI / COD"
+	}
+	drawText("F1", 8, 40, y, 0.35, 0.40, 0.47, "Payment method")
+	drawText("F1", 8, 475, y, 0.09, 0.13, 0.20, trunc(pm, 20))
+
+	drawLine(40, 56, 555, 56, 0.85, 0.88, 0.88)
+	drawText("F2", 8.5, 225, 42, 0.000, 0.302, 0.322, "Thank you for shopping locally!")
+	drawText("F1", 7.5, 252, 30, 0.45, 0.50, 0.55, "www.abashyaka.com")
 
 	stream := c.String()
 	objects := []string{

@@ -846,6 +846,40 @@ class _MerchantPlatformOrdersScreenState
               ),
             ),
           ),
+          if ((order['customer_name'] as String? ?? '').isNotEmpty ||
+              (order['delivery_address'] as String? ?? '').isNotEmpty)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AbashyakaColors.iceAquaWhite,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.person_pin_circle_outlined,
+                  size: 18,
+                  color: AbashyakaColors.signatureTeal,
+                ),
+              ),
+              title: Text(
+                (order['customer_name'] as String? ?? '').isNotEmpty
+                    ? order['customer_name'] as String
+                    : 'Customer',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: (order['delivery_address'] as String? ?? '').isNotEmpty
+                  ? Text(
+                      order['delivery_address'] as String,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AbashyakaColors.secondaryText,
+                      ),
+                    )
+                  : null,
+            ),
 
           // Payment details row
           ListTile(

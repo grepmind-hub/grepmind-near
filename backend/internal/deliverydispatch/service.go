@@ -107,6 +107,8 @@ type offer struct {
 	PickupLocality      string      `json:"pickup_locality" db:"pickup_locality"`
 	DestinationLocality string      `json:"destination_locality" db:"destination_locality"`
 	DestinationDistrict string      `json:"destination_district" db:"destination_district"`
+	CustomerName        string      `json:"customer_name,omitempty" db:"customer_name"`
+	DestinationAddress  string      `json:"destination_address,omitempty" db:"destination_address"`
 	PaymentMethod       string      `json:"payment_method" db:"payment_method"`
 	PaymentStatus       string      `json:"payment_status" db:"payment_status"`
 	CODAmountMinor      int64       `json:"cod_amount_minor" db:"cod_amount_minor"`
@@ -538,6 +540,8 @@ func (s *Service) Offers(w http.ResponseWriter, r *http.Request, riderID string)
 const offerSelect = `SELECT x.id::text id,j.id::text job_id,o.id::text order_id,o.reference_code,
 	COALESCE(o.platform_vertical, CASE WHEN o.order_type='food_delivery' THEN 'food' ELSE 'grocery' END) AS platform_vertical,
 	b.name pickup_business,b.address_text pickup_address,COALESCE(b.locality,b.city,'') pickup_locality,dl.name destination_locality,d.name destination_district,
+	COALESCE(o.delivery_address_snapshot->>'recipient_name','') customer_name,
+	COALESCE(NULLIF(concat_ws(', ',o.delivery_address_snapshot->>'address_line1',o.delivery_address_snapshot->>'locality',o.delivery_address_snapshot->>'landmark',o.delivery_address_snapshot->>'city',o.delivery_address_snapshot->>'state',o.delivery_address_snapshot->>'postal_code'), ''), COALESCE(o.delivery_address,''), '') destination_address,
 	COALESCE(o.payment_method,'') payment_method,COALESCE(o.payment_status,'') payment_status,
 	COALESCE((SELECT ob.amount_minor FROM cod_obligations ob WHERE ob.order_id=o.id),0) cod_amount_minor,
 	CASE WHEN EXISTS(SELECT 1 FROM cod_collections c WHERE c.order_id=o.id) THEN 'collected' WHEN EXISTS(SELECT 1 FROM cod_obligations ob WHERE ob.order_id=o.id) THEN 'due' ELSE 'not_applicable' END cod_collection_state,

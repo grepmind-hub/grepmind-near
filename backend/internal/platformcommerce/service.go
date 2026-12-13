@@ -436,7 +436,6 @@ func (s *Service) Quote(w http.ResponseWriter, r *http.Request, userID string) {
 				CustomerUserID:     userID,
 				SellerBusinessID:   selected.ID,
 				PlaceOfSupplyState: "21",
-				PricingMethod:      "inclusive",
 				DeliveryFeeMinor:   deliveryMinor,
 				PlatformFeeMinor:   platformFeeMinor,
 				Lines:              statLines,

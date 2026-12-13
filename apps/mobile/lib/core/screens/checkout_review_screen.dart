@@ -177,6 +177,19 @@ class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
   }
 
   int _amount(String key) => (_quote?[key] as num?)?.toInt() ?? 0;
+
+  Map<String, dynamic>? _taxLineFor(String productId) {
+    final tb = _quote?['tax_breakdown'];
+    if (tb is! Map) return null;
+    final lines = tb['lines'];
+    if (lines is! List) return null;
+    for (final item in lines) {
+      if (item is Map && item['product_id'] == productId) {
+        return item.cast<String, dynamic>();
+      }
+    }
+    return null;
+  }
   String _money(int minor) => '₹${(minor / 100).toStringAsFixed(2)}';
 
   Future<void> _submit() async {
@@ -336,13 +349,32 @@ class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 10),
-                  for (final line in cart.lines.values)
+                  for (final line in cart.lines.values) ...[
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 5),
                       child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
-                            child: Text('${line.quantity} × ${line.name}'),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${line.quantity} × ${line.name}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                if (_taxLineFor(line.productId) case final tl?)
+                                  Text(
+                                    'GST ${tl['is_tax_inclusive'] == true ? 'inclusive' : 'exclusive'} · ${(((tl['gst_rate_bps'] as num?) ?? 0) / 100).toStringAsFixed(((tl['gst_rate_bps'] as num?) ?? 0) % 100 == 0 ? 0 : 2)}%',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: context.abashyaka.textMuted,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                           Text(
                             _quote == null
@@ -359,6 +391,7 @@ class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
                         ],
                       ),
                     ),
+                  ],
                 ],
               ),
             ),
@@ -370,71 +403,123 @@ class _CheckoutReviewScreenState extends ConsumerState<CheckoutReviewScreen> {
               child: Center(child: CircularProgressIndicator()),
             ),
           if (_quote != null)
-            Card(
-              color: context.abashyaka.card,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  children: [
-                    _row('Item subtotal', _amount('item_subtotal_minor')),
-                    _row('Discount', _amount('discount_minor')),
-                    _row('Delivery fee', _amount('delivery_fee_minor')),
-                    _row(
-                      (_quote?['tax_breakdown'] is Map &&
-                              (_quote!['tax_breakdown'] as Map)['pricing_method'] == 'inclusive')
-                          ? 'Tax (included in price)'
-                          : 'Tax',
-                      _amount('tax_minor'),
-                    ),
-                    if (_quote?['tax_breakdown'] is Map) ...[
-                      if (((_quote!['tax_breakdown'] as Map)['platform_fee_minor'] ?? 0) is num &&
-                          ((_quote!['tax_breakdown'] as Map)['platform_fee_minor'] as num) > 0)
-                        _row('Platform fee', ((_quote!['tax_breakdown'] as Map)['platform_fee_minor'] as num).toInt()),
-                      if (((_quote!['tax_breakdown'] as Map)['cgst_minor'] ?? 0) is num &&
-                          ((_quote!['tax_breakdown'] as Map)['cgst_minor'] as num) > 0)
-                        _row('CGST', ((_quote!['tax_breakdown'] as Map)['cgst_minor'] as num).toInt()),
-                      if (((_quote!['tax_breakdown'] as Map)['sgst_minor'] ?? 0) is num &&
-                          ((_quote!['tax_breakdown'] as Map)['sgst_minor'] as num) > 0)
-                        _row('SGST', ((_quote!['tax_breakdown'] as Map)['sgst_minor'] as num).toInt()),
-                      if (((_quote!['tax_breakdown'] as Map)['igst_minor'] ?? 0) is num &&
-                          ((_quote!['tax_breakdown'] as Map)['igst_minor'] as num) > 0)
-                        _row('IGST', ((_quote!['tax_breakdown'] as Map)['igst_minor'] as num).toInt()),
-                    ],
-                    const Divider(height: 22),
-                    _row('Total', _amount('grand_total_minor'), bold: true),
-                    if (_amount('minimum_order_minor') > 0)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 10),
-                          child: Text(
-                            'Merchant minimum: ${_money(_amount('minimum_order_minor'))}',
-                            style: TextStyle(
-                              color: context.abashyaka.textSecondary,
+            Builder(
+              builder: (context) {
+                final tb = _quote?['tax_breakdown'] is Map
+                    ? (_quote!['tax_breakdown'] as Map)
+                    : null;
+                final isInclusive = tb?['pricing_method'] == 'inclusive';
+                final platformFeeMinor =
+                    ((tb?['platform_fee_minor'] ?? 0) as num).toInt();
+                final deliveryTaxMinor =
+                    ((tb?['delivery_tax_minor'] ?? 0) as num).toInt();
+                final platformFeeTaxMinor =
+                    ((tb?['platform_fee_tax_minor'] ?? 0) as num).toInt();
+                final feeTaxMinor = deliveryTaxMinor + platformFeeTaxMinor;
+                final taxableTotalMinor =
+                    ((tb?['taxable_total_minor'] ?? 0) as num).toInt();
+                final cgstMinor = ((tb?['cgst_minor'] ?? 0) as num).toInt();
+                final sgstMinor = ((tb?['sgst_minor'] ?? 0) as num).toInt();
+                final igstMinor = ((tb?['igst_minor'] ?? 0) as num).toInt();
+                final totalGstMinor = _amount('tax_minor');
+                final itemGstMinor = (totalGstMinor - feeTaxMinor)
+                    .clamp(0, totalGstMinor);
+                return Card(
+                  color: context.abashyaka.card,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Bill details',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 8),
+                        _row(
+                          tb == null
+                              ? 'Item subtotal'
+                              : isInclusive
+                              ? 'Item subtotal (GST inclusive)'
+                              : 'Item subtotal (GST exclusive)',
+                          _amount('item_subtotal_minor'),
+                        ),
+                        _row('Discount savings', _amount('discount_minor')),
+                        _row('Delivery charges', _amount('delivery_fee_minor')),
+                        if (platformFeeMinor > 0)
+                          _row('Platform charges', platformFeeMinor),
+                        if (feeTaxMinor > 0)
+                          _row('GST on additional charges', feeTaxMinor),
+                        if (tb != null) ...[
+                          const Divider(height: 22),
+                          const Text(
+                            'GST breakdown',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 6),
+                          _row('Taxable value', taxableTotalMinor),
+                          _row(
+                            isInclusive
+                                ? 'Item GST (included)'
+                                : 'Item GST (added)',
+                            itemGstMinor,
+                          ),
+                          if (cgstMinor > 0) _row('Total CGST', cgstMinor),
+                          if (sgstMinor > 0) _row('Total SGST', sgstMinor),
+                          if (igstMinor > 0) _row('Total IGST', igstMinor),
+                          _row('Total GST', totalGstMinor),
+                        ] else ...[
+                          _row('Tax', totalGstMinor),
+                        ],
+                        const Divider(height: 22),
+                        _row(
+                          'Grand total',
+                          _amount('grand_total_minor'),
+                          bold: true,
+                        ),
+                        if (tb != null && isInclusive && totalGstMinor > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              'Includes ${_money(totalGstMinor)} in total GST. Inclusive GST is not charged twice.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: context.abashyaka.textSecondary,
+                              ),
                             ),
                           ),
+                        if (_amount('minimum_order_minor') > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Text(
+                              'Merchant minimum: ${_money(_amount('minimum_order_minor'))}',
+                              style: TextStyle(
+                                color: context.abashyaka.textSecondary,
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 8),
+                        Text(
+                          (_quote?['tax_message'] ??
+                                  'Prices and availability are verified by the merchant server.')
+                              .toString(),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: context.abashyaka.textSecondary,
+                          ),
                         ),
-                      ),
-                    const SizedBox(height: 8),
-                    Text(
-                      (_quote?['tax_message'] ??
-                              'Prices and availability are verified by the merchant server.')
-                          .toString(),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: context.abashyaka.textSecondary,
-                      ),
+                        Text(
+                          'Quote valid until ${_quote?['expires_at'] ?? ''}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: context.abashyaka.textSecondary,
+                          ),
+                        ),
+                      ],
                     ),
-                    Text(
-                      'Quote valid until ${_quote?['expires_at'] ?? ''}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: context.abashyaka.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+                  ),
+                );
+              },
             ),
           if (_quote != null) ...[
             const SizedBox(height: 12),

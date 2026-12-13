@@ -87,6 +87,7 @@ type StatutoryLineSnapshot struct {
 	CessMinor         int64  `json:"cess_minor"`
 	LiabilityOwner    string `json:"liability_owner"`
 	TaxRuleID         string `json:"tax_rule_id"`
+	IsTaxInclusive    bool   `json:"is_tax_inclusive"`
 	IsExempt          bool   `json:"is_exempt"`
 	IsNilRated        bool   `json:"is_nil_rated"`
 	IsSection95       bool   `json:"is_section_9_5"`
@@ -129,9 +130,6 @@ type StatutoryQuoteSnapshot struct {
 func ResolveAndCalculateOrderTaxTx(ctx context.Context, tx *sqlx.Tx, in StatutoryQuoteInput) (StatutoryQuoteSnapshot, error) {
 	if in.AtTime.IsZero() {
 		in.AtTime = time.Now().UTC()
-	}
-	if in.PricingMethod == "" {
-		in.PricingMethod = "inclusive"
 	}
 
 	var profile struct {
@@ -264,11 +262,17 @@ func ResolveAndCalculateOrderTaxTx(ctx context.Context, tx *sqlx.Tx, in Statutor
 
 		// Section 9(5) applies only when BOTH the supply/establishment qualifies AND the approved rule is Section 9(5).
 		sec95 := profile.IsRestaurant && rule.IsSection95
+		isTaxIncl := rule.IsTaxIncl
+		if in.PricingMethod == "inclusive" {
+			isTaxIncl = true
+		} else if in.PricingMethod == "exclusive" {
+			isTaxIncl = false
+		}
 		preview := CalculateTaxPreview(TaxPreviewInput{
 			AmountMinor:        netConsideration,
 			GSTRateBps:         int64(rule.GSTRateBps),
 			CessBps:            int64(rule.CessBps),
-			IsTaxInclusive:     in.PricingMethod == "inclusive",
+			IsTaxInclusive:     isTaxIncl,
 			IsExempt:           rule.IsExempt,
 			IsNilRated:         rule.IsNilRated,
 			IsSection95:        sec95,
@@ -302,6 +306,7 @@ func ResolveAndCalculateOrderTaxTx(ctx context.Context, tx *sqlx.Tx, in Statutor
 			CessMinor:         preview.CessMinor,
 			LiabilityOwner:    preview.LiabilityOwner,
 			TaxRuleID:         rule.ID,
+			IsTaxInclusive:    isTaxIncl,
 			IsExempt:          rule.IsExempt,
 			IsNilRated:        rule.IsNilRated,
 			IsSection95:       sec95,
@@ -321,12 +326,23 @@ func ResolveAndCalculateOrderTaxTx(ctx context.Context, tx *sqlx.Tx, in Statutor
 		snap.CessMinor, _ = checkedAdd(snap.CessMinor, ls.CessMinor)
 	}
 
-	// Fee taxes (platform/delivery fees taxed at FeeGSTRateBps when exclusive or inclusive per policy)
-	if in.DeliveryFeeMinor > 0 && in.FeeGSTRateBps > 0 {
-		snap.DeliveryTaxMinor = roundHalfUp(in.DeliveryFeeMinor*in.FeeGSTRateBps, 10000)
+	// Fee taxes (resolve from approved tax_rules when FeeGSTRateBps is not explicitly supplied)
+	feeGSTRateBps := in.FeeGSTRateBps
+	if feeGSTRateBps == 0 && (in.DeliveryFeeMinor > 0 || in.PlatformFeeMinor > 0) {
+		var resolvedFeeBps int64
+		if err := tx.GetContext(ctx, &resolvedFeeBps, `SELECT gst_rate_bps FROM tax_rules
+			WHERE status='approved' AND scope_type='category' AND category_slug IN ('platform_fees','delivery_fees','additional_charges')
+			  AND effective_from <= $1 AND (effective_to IS NULL OR effective_to > $1)
+			  AND (state_code IS NULL OR state_code = $2)
+			ORDER BY state_code NULLS LAST, effective_from DESC LIMIT 1`, in.AtTime, in.PlaceOfSupplyState); err == nil {
+			feeGSTRateBps = resolvedFeeBps
+		}
 	}
-	if in.PlatformFeeMinor > 0 && in.FeeGSTRateBps > 0 {
-		snap.PlatformFeeTaxMinor = roundHalfUp(in.PlatformFeeMinor*in.FeeGSTRateBps, 10000)
+	if in.DeliveryFeeMinor > 0 && feeGSTRateBps > 0 {
+		snap.DeliveryTaxMinor = roundHalfUp(in.DeliveryFeeMinor*feeGSTRateBps, 10000)
+	}
+	if in.PlatformFeeMinor > 0 && feeGSTRateBps > 0 {
+		snap.PlatformFeeTaxMinor = roundHalfUp(in.PlatformFeeMinor*feeGSTRateBps, 10000)
 	}
 	feeTax := snap.DeliveryTaxMinor + snap.PlatformFeeTaxMinor
 	if interstate {
@@ -338,18 +354,25 @@ func ResolveAndCalculateOrderTaxTx(ctx context.Context, tx *sqlx.Tx, in Statutor
 	}
 
 	snap.TotalTaxMinor = snap.CGSTMinor + snap.SGSTMinor + snap.IGSTMinor + snap.CessMinor
-	if in.PricingMethod == "inclusive" {
-		// Customer pays net item price (after merchant + platform discount) + fees + fee taxes
-		itemPayable := snap.ItemGrossMinor - snap.MerchantDiscountMinor - snap.PlatformDiscountMinor
-		if itemPayable < 0 {
-			itemPayable = 0
+	if snap.PricingMethod == "" {
+		allIncl := len(snap.Lines) > 0
+		for _, ls := range snap.Lines {
+			if !ls.IsTaxInclusive {
+				allIncl = false
+				break
+			}
 		}
-		snap.GrandTotalMinor = itemPayable + snap.DeliveryFeeMinor + snap.PlatformFeeMinor + feeTax
-	} else {
-		snap.GrandTotalMinor = snap.TaxableTotalMinor - snap.PlatformDiscountMinor + snap.DeliveryFeeMinor + snap.PlatformFeeMinor + snap.TotalTaxMinor
-		if snap.GrandTotalMinor < 0 {
-			snap.GrandTotalMinor = 0
+		if allIncl {
+			snap.PricingMethod = "inclusive"
+		} else {
+			snap.PricingMethod = "exclusive"
 		}
+	}
+	// Uniformly: each line's customer payable is TaxableValue + line taxes, so TaxableTotal + TotalTaxMinor
+	// (minus platform discount) + fees equals grand total for inclusive, exclusive, and mixed carts.
+	snap.GrandTotalMinor = snap.TaxableTotalMinor - snap.PlatformDiscountMinor + snap.DeliveryFeeMinor + snap.PlatformFeeMinor + snap.TotalTaxMinor
+	if snap.GrandTotalMinor < 0 {
+		snap.GrandTotalMinor = 0
 	}
 	return snap, nil
 }

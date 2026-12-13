@@ -57,6 +57,29 @@ type BillingDocument struct {
 	PDFObjectKey       string `db:"pdf_object_key" json:"pdf_object_key,omitempty"`
 	PDFSHA256          string `db:"pdf_sha256" json:"pdf_sha256,omitempty"`
 	IssuedAt           string `db:"issued_at" json:"issued_at"`
+
+	// Enriched order/snapshot context for ORDER BILL SUMMARY PDF rendering
+	OrderReferenceCode    string `db:"-" json:"-"`
+	OrderDate             string `db:"-" json:"-"`
+	PaymentMethod         string `db:"-" json:"-"`
+	MerchantName          string `db:"-" json:"-"`
+	MerchantGSTIN         string `db:"-" json:"-"`
+	MerchantFSSAI         string `db:"-" json:"-"`
+	PlatformGSTIN         string `db:"-" json:"-"`
+	PlatformFSSAI         string `db:"-" json:"-"`
+	ItemGrossMinor        int64  `db:"-" json:"-"`
+	MerchantDiscountMinor int64  `db:"-" json:"-"`
+	DeliveryFeeMinor      int64  `db:"-" json:"-"`
+	DeliveryTaxMinor      int64  `db:"-" json:"-"`
+	PlatformFeeMinor      int64  `db:"-" json:"-"`
+	PlatformFeeTaxMinor   int64  `db:"-" json:"-"`
+	SnapTaxableTotalMinor int64  `db:"-" json:"-"`
+	SnapCGSTMinor         int64  `db:"-" json:"-"`
+	SnapSGSTMinor         int64  `db:"-" json:"-"`
+	SnapIGSTMinor         int64  `db:"-" json:"-"`
+	SnapTotalTaxMinor     int64  `db:"-" json:"-"`
+	SnapGrandTotalMinor   int64  `db:"-" json:"-"`
+	PricingMethod         string `db:"-" json:"-"`
 }
 
 type BillingDocumentLine struct {
@@ -463,6 +486,31 @@ func (s *Service) GeneratePDFForDocument(ctx context.Context, docID, actorID str
 	if doc.PDFStatus == "generated" && doc.PDFObjectKey != "" {
 		return doc.PDFObjectKey, doc.PDFSHA256, nil
 	}
+	// Enrich with order, merchant, and checkout tax snapshot details for ORDER BILL SUMMARY layout
+	_ = s.db.QueryRowxContext(ctx, `
+		SELECT COALESCE(o.reference_code,''), to_char(o.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Month YYYY'),
+		       COALESCE(o.payment_method,''), b.name,
+		       COALESCE((SELECT mtp.gstin FROM merchant_tax_profiles mtp WHERE mtp.business_id=b.id AND mtp.status='approved' ORDER BY mtp.effective_from DESC LIMIT 1), ''),
+		       COALESCE((SELECT cl.licence_number FROM compliance_licences cl WHERE cl.owner_type='merchant' AND cl.business_id=b.id AND cl.licence_type IN ('fssai_registration','fssai_state','fssai_central') AND cl.status='approved' ORDER BY cl.issued_at DESC LIMIT 1), ''),
+		       COALESCE((SELECT pr.registration_number FROM platform_registrations pr WHERE pr.registration_type='gst_regular' AND pr.status='approved' ORDER BY pr.approved_at DESC NULLS LAST LIMIT 1), ''),
+		       COALESCE((SELECT pr.registration_number FROM platform_registrations pr WHERE pr.registration_type='fssai_central' AND pr.status='approved' ORDER BY pr.approved_at DESC NULLS LAST LIMIT 1), ''),
+		       COALESCE(s.item_gross_minor, 0), COALESCE(s.merchant_discount_minor, 0),
+		       COALESCE(s.delivery_fee_minor, 0), COALESCE(s.delivery_tax_minor, 0),
+		       COALESCE(s.platform_fee_minor, 0), COALESCE(s.platform_fee_tax_minor, 0),
+		       COALESCE(s.taxable_total_minor, 0), COALESCE(s.cgst_minor, 0), COALESCE(s.sgst_minor, 0),
+		       COALESCE(s.igst_minor, 0), COALESCE(s.total_tax_minor, 0), COALESCE(s.grand_total_minor, 0),
+		       COALESCE(s.pricing_method, 'inclusive')
+		FROM customer_orders o
+		JOIN businesses b ON b.id = o.business_id
+		LEFT JOIN checkout_tax_snapshots s ON s.quote_id = COALESCE(o.checkout_quote_id, o.platform_checkout_quote_id)
+		WHERE o.id = $1::uuid
+		ORDER BY s.created_at DESC NULLS LAST LIMIT 1`, doc.OrderID).Scan(
+		&doc.OrderReferenceCode, &doc.OrderDate, &doc.PaymentMethod, &doc.MerchantName,
+		&doc.MerchantGSTIN, &doc.MerchantFSSAI, &doc.PlatformGSTIN, &doc.PlatformFSSAI,
+		&doc.ItemGrossMinor, &doc.MerchantDiscountMinor, &doc.DeliveryFeeMinor, &doc.DeliveryTaxMinor,
+		&doc.PlatformFeeMinor, &doc.PlatformFeeTaxMinor, &doc.SnapTaxableTotalMinor, &doc.SnapCGSTMinor,
+		&doc.SnapSGSTMinor, &doc.SnapIGSTMinor, &doc.SnapTotalTaxMinor, &doc.SnapGrandTotalMinor, &doc.PricingMethod,
+	)
 	pdfBytes, sha := BuildInvoicePDF(doc, lines)
 	objKey, err := storePrivatePDF(docID, pdfBytes)
 	if err != nil {

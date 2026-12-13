@@ -105,6 +105,9 @@ class CustomerOrder {
   final double deliveryFee;
   final double tax;
   final double grandTotal;
+  final Map<String, dynamic>? taxBreakdown;
+  final String? billingDocumentId;
+  final String? billingDocumentNumber;
   final int etaMinutes;
   final String? riderName;
   final String? riderPhone;
@@ -144,6 +147,9 @@ class CustomerOrder {
     this.deliveryFee = 0.0,
     this.tax = 0.0,
     required this.grandTotal,
+    this.taxBreakdown,
+    this.billingDocumentId,
+    this.billingDocumentNumber,
     this.etaMinutes = 30,
     this.riderName,
     this.riderPhone,
@@ -204,6 +210,9 @@ class CustomerOrder {
       deliveryFee: (json['delivery_fee'] as num?)?.toDouble() ?? 0,
       tax: (json['tax'] as num?)?.toDouble() ?? 0,
       grandTotal: (json['grand_total'] as num?)?.toDouble() ?? 0,
+      taxBreakdown: (json['tax_breakdown'] as Map?)?.cast<String, dynamic>(),
+      billingDocumentId: json['billing_document_id'] as String?,
+      billingDocumentNumber: json['billing_document_number'] as String?,
       etaMinutes: json['eta_minutes'] as int? ?? 0,
       tableGuests: type == OrderType.tableReservation
           ? json['guest_count'] as int?

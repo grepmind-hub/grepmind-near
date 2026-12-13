@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'about_abashyaka_screen.dart';
 
@@ -2105,12 +2106,30 @@ class _OfferCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 4),
                   Expanded(
-                    child: Text(
-                      '${offer['vertical'] ?? 'Order'} · ${offer['destination_locality'] ?? ''}, ${offer['destination_district'] ?? ''}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if ((offer['customer_name']?.toString() ?? '')
+                            .isNotEmpty)
+                          Text(
+                            offer['customer_name'].toString(),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                        Text(
+                          (offer['destination_address']?.toString() ?? '')
+                                  .isNotEmpty
+                              ? offer['destination_address'].toString()
+                              : '${offer['vertical'] ?? 'Order'} · ${offer['destination_locality'] ?? ''}, ${offer['destination_district'] ?? ''}',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                            color: context.abashyaka.textPrimary,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -2633,7 +2652,7 @@ class _AssignmentCard extends StatelessWidget {
                 ),
                 if ((value['contact_phone']?.toString() ?? '').isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(top: 4),
+                    padding: const EdgeInsets.only(top: 6),
                     child: Row(
                       children: [
                         const Icon(
@@ -2642,13 +2661,33 @@ class _AssignmentCard extends StatelessWidget {
                           color: AppTheme.primary,
                         ),
                         const SizedBox(width: 4),
-                        Text(
-                          'Contact · ${value['contact_phone']}',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.primary,
+                        Expanded(
+                          child: Text(
+                            'Contact · ${value['contact_phone']}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.primary,
+                            ),
                           ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final phone = value['contact_phone'].toString().trim();
+                            if (phone.isEmpty) return;
+                            final uri = Uri.parse('tel:$phone');
+                            if (await canLaunchUrl(uri)) {
+                              await launchUrl(uri);
+                            }
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppTheme.primary,
+                            side: const BorderSide(color: AppTheme.primary),
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                          ),
+                          icon: const Icon(Icons.call_rounded, size: 16),
+                          label: const Text('Call Customer'),
                         ),
                       ],
                     ),
