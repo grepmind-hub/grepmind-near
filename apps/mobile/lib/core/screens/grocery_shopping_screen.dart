@@ -699,6 +699,24 @@ class _LocalProductRow extends StatelessWidget {
                   )
                 else
                   const SizedBox.shrink(),
+                if (product.discountPercent case final discount?) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    _price((product.mrp! * 100).round(), product.currency),
+                    style: styles.bodySmall?.copyWith(
+                      decoration: TextDecoration.lineThrough,
+                      color: context.abashyaka.textMuted,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '$discount% off',
+                    style: styles.labelSmall?.copyWith(
+                      color: context.abashyaka.success,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
                 const SizedBox(width: 12),
                 product.packs.isNotEmpty
                     ? OutlinedButton(
