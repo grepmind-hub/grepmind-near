@@ -4,7 +4,7 @@ import { isAxiosError } from 'axios';
 import Image from 'next/image';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  createAdminMerchantProduct, getAdminMerchantProducts, updateAdminMerchantProduct, uploadMerchantProductImage,
+  api, createAdminMerchantProduct, getAdminMerchantProducts, updateAdminMerchantProduct, uploadMerchantProductImage,
   type AdminMerchantProduct, type MerchantStockStatus, type NewMerchantProduct, type MerchantProductPack, type MerchantDietaryType,
 } from '@/lib/api';
 
@@ -167,6 +167,13 @@ function ProductEditor({ businessId, allowPacks, isFood, product, onSaved, onCan
     const name = String(form.get('name')).trim();
     const description = String(form.get('description'));
     const price = form.get('price') === '' ? undefined : Number(form.get('price'));
+    const mrpRaw = form.get('mrp');
+    const mrp = mrpRaw === '' || mrpRaw === null ? null : Number(mrpRaw);
+    const unitLabel = String(form.get('unit_label') ?? '').trim();
+    const hsnSac = String(form.get('hsn_sac_code') ?? '').trim();
+    const gstBpsRaw = form.get('gst_rate_bps');
+    const gstBps = gstBpsRaw === '' || gstBpsRaw === null ? null : Number(gstBpsRaw);
+    const isTaxInclusive = form.get('is_tax_inclusive') === 'on';
     const stock = form.get('stock') as MerchantStockStatus;
     const quantity = Number(form.get('quantity'));
     const published = form.get('published') === 'on';
@@ -197,7 +204,8 @@ function ProductEditor({ businessId, allowPacks, isFood, product, onSaved, onCan
           creation.current = {
             key: creation.current?.key ?? crypto.randomUUID(),
             data: {
-              name, description, price, inventory_mode: inventoryMode, is_published: published,
+              name, description, price, mrp, ...(unitLabel && { unit_label: unitLabel }), ...(gstBps != null && { gst_rate_bps: gstBps }),
+              inventory_mode: inventoryMode, is_published: published,
               image_url: photo ? uploadedPhoto.current?.url : undefined,
               packs: packPayload,
               ...(dietary && { dietary_type: dietary }),
@@ -205,20 +213,41 @@ function ProductEditor({ businessId, allowPacks, isFood, product, onSaved, onCan
             },
           };
         }
-        onSaved(await createAdminMerchantProduct(businessId, creation.current.key, creation.current.data));
+        const created = await createAdminMerchantProduct(businessId, creation.current.key, creation.current.data);
+        // Apply product-level HSN/SAC and GST tax rule when both fields are supplied.
+        if (hsnSac && gstBps != null) {
+          await api.post(`/admin/products/${created.id}/tax`, {
+            hsn_sac_code: hsnSac,
+            gst_rate_bps: gstBps,
+            is_tax_inclusive: isTaxInclusive,
+          }).catch(() => {});
+        }
+        onSaved(created);
         return;
       }
-      onSaved(await updateAdminMerchantProduct(businessId, product.id, {
+      const updated = await updateAdminMerchantProduct(businessId, product.id, {
         updated_at: product.updated_at,
         packs: packPayload,
         ...(dietary !== undefined && dietary !== (product.dietary_type ?? '') && { dietary_type: dietary }),
         ...(name !== product.name && { name }),
         ...(description !== product.description && { description }),
         ...(price !== undefined && price !== product.price && { price }),
+        ...(mrp !== (product.mrp ?? null) && { mrp }),
+        ...(unitLabel !== (product.unit_label ?? '') && { unit_label: unitLabel }),
+        ...(gstBps !== (product.gst_rate_bps ?? null) && { gst_rate_bps: gstBps }),
         ...(!tracked && stock !== product.stock_status && { stock_status: stock }),
         ...(tracked && quantity !== product.available_quantity && { available_quantity: quantity }),
         ...(published !== product.is_published && { is_published: published }),
-      }));
+      });
+      if (hsnSac && gstBps != null) {
+        // Sync product-level HSN/SAC and GST tax rule after saving catalog fields.
+        await api.post(`/admin/products/${updated.id}/tax`, {
+          hsn_sac_code: hsnSac,
+          gst_rate_bps: gstBps,
+          is_tax_inclusive: isTaxInclusive,
+        }).catch(() => {});
+      }
+      onSaved(updated);
     } catch (failure) {
       const status = isAxiosError<{ error?: { message?: string } }>(failure) ? failure.response?.status : undefined;
       if (!product && creation.current && (status === undefined || status >= 500)) {
@@ -274,12 +303,21 @@ function ProductEditor({ businessId, allowPacks, isFood, product, onSaved, onCan
         </select>
       </div>}
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block text-sm font-medium">Price ({product?.currency ?? 'INR'})<input type="number" name="price" defaultValue={product?.price ?? ''} required={product?.price != null} min={0} max={9999999999.99} step={0.01} className={input} /></label>
+        <label className="block text-sm font-medium">Selling price ({product?.currency ?? 'INR'})<input type="number" name="price" defaultValue={product?.price ?? ''} required={product?.price != null} min={0} max={9999999999.99} step={0.01} className={input} /></label>
+        <label className="block text-sm font-medium">Regular price / MRP (optional)<input type="number" name="mrp" defaultValue={product?.mrp ?? ''} min={0} max={9999999999.99} step={0.01} className={input} /></label>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block text-sm font-medium">Unit / Pack label (e.g. Plate, 1 kg)<input type="text" name="unit_label" defaultValue={product?.unit_label ?? ''} maxLength={40} placeholder="Plate / 1 kg / 500 ml" className={input} /></label>
         {tracked
           ? <label className="block text-sm font-medium">Available quantity<input type="number" name="quantity" defaultValue={product?.available_quantity ?? ''} required min={0} max={1000000} step={1} className={input} /></label>
           : <label className="block text-sm font-medium">Stock status<select name="stock" defaultValue={product?.stock_status ?? 'unknown'} className={input}>
               {Object.entries(stockLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select></label>}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="block text-sm font-medium">HSN / SAC Code<input type="text" name="hsn_sac_code" maxLength={12} placeholder="e.g. 996331" className={input} /></label>
+        <label className="block text-sm font-medium">GST Rate (bps, e.g. 500 = 5%)<input type="number" name="gst_rate_bps" defaultValue={product?.gst_rate_bps ?? ''} min={0} max={4000} step={100} placeholder="0 / 500 / 1200 / 1800" className={input} /></label>
+        <label className="flex items-center gap-2 pt-6 text-sm font-medium"><input type="checkbox" name="is_tax_inclusive" defaultChecked />Tax-inclusive</label>
       </div>
       {(allowPacks || !!product?.packs?.length) && <section className="space-y-2 border-t border-slate-200 pt-3" aria-label="Pack sizes">
         <h5 className="font-semibold">Pack sizes</h5>

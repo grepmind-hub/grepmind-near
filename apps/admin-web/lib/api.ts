@@ -99,6 +99,9 @@ export interface AdminMerchantProduct {
   name: string;
   description: string;
   price: number | null;
+  mrp?: number | null; // Optional regular price / MRP shown with strikethrough when discounted.
+  unit_label?: string; // Pack or serving unit label (e.g. "Plate", "1 kg").
+  gst_rate_bps?: number | null; // Product-level GST rate in basis points (e.g. 500 = 5%).
   currency: string;
   stock_status: MerchantStockStatus;
   inventory_mode: 'finite' | 'untracked';
@@ -111,7 +114,7 @@ export interface AdminMerchantProduct {
 
 type MerchantProductChange = Pick<AdminMerchantProduct, 'updated_at'> & Partial<Pick<
   AdminMerchantProduct, 'name' | 'description' | 'stock_status' | 'is_published'
->> & { price?: number; available_quantity?: number; packs?: MerchantProductPack[]; dietary_type?: MerchantDietaryType | '' };
+>> & { price?: number; mrp?: number | null; unit_label?: string; gst_rate_bps?: number | null; available_quantity?: number; packs?: MerchantProductPack[]; dietary_type?: MerchantDietaryType | '' };
 
 export type NewMerchantProduct = Omit<MerchantProductChange, 'updated_at' | 'name'> & {
   name: string;

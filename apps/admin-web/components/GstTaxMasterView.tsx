@@ -48,12 +48,27 @@ type SimResult = {
   warnings?: string[];
 };
 
+type AdminProductTaxRow = {
+  id: string;
+  business_id: string;
+  merchant_name: string;
+  category_slug: string;
+  name: string;
+  price: number;
+  gst_rate_bps: number;
+  hsn_sac_code: string;
+  is_tax_inclusive: boolean;
+};
+
 const paise = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
 
 export function GstTaxMasterView() {
-  const [tab, setTab] = useState<'rules' | 'hsn' | 'section95' | 'simulator'>('rules');
+  const [tab, setTab] = useState<'rules' | 'hsn' | 'products' | 'section95' | 'simulator'>('rules');
   const [rules, setRules] = useState<TaxRule[]>([]);
   const [hsnRows, setHsnRows] = useState<HSNSACRow[]>([]);
+  const [productRows, setProductRows] = useState<AdminProductTaxRow[]>([]);
+  const [productQuery, setProductQuery] = useState('');
+  const [productDrafts, setProductDrafts] = useState<Record<string, { hsn: string; bps: number; incl: boolean }>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -99,18 +114,32 @@ export function GstTaxMasterView() {
     setLoading(true);
     setError('');
     try {
-      const [rRes, hRes] = await Promise.all([
+      const [rRes, hRes, pRes] = await Promise.all([
         api.get<{ data: TaxRule[] }>('/admin/finance/tax-master/rules'),
         api.get<{ data: HSNSACRow[] }>('/admin/finance/tax-master/hsn-sac'),
+        api.get<{ data: AdminProductTaxRow[] }>('/admin/products', {
+          params: productQuery.trim() ? { q: productQuery.trim() } : {},
+        }),
       ]);
       setRules(rRes.data.data ?? []);
       setHsnRows(hRes.data.data ?? []);
+      const prods = pRes.data.data ?? [];
+      setProductRows(prods);
+      const nextDrafts: Record<string, { hsn: string; bps: number; incl: boolean }> = {};
+      for (const p of prods) {
+        nextDrafts[p.id] = {
+          hsn: p.hsn_sac_code || '',
+          bps: p.gst_rate_bps ?? 0,
+          incl: p.is_tax_inclusive ?? true,
+        };
+      }
+      setProductDrafts(nextDrafts);
     } catch {
       setError('Could not load GST Tax Master records. Ensure finance read permissions are active.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [productQuery]);
 
   useEffect(() => {
     queueMicrotask(() => { void load(); });
@@ -228,6 +257,7 @@ export function GstTaxMasterView() {
           {[
             { id: 'rules', label: 'GST Rates & Rules', icon: FileSpreadsheet },
             { id: 'hsn', label: 'HSN / SAC Master', icon: ShieldCheck },
+            { id: 'products', label: 'Product GST & HSN', icon: Calculator },
             { id: 'section95', label: 'Section 9(5) & Liability', icon: CheckCircle2 },
             { id: 'simulator', label: 'Dry-Run Simulator', icon: Calculator },
           ].map((item) => {
@@ -427,6 +457,109 @@ export function GstTaxMasterView() {
                 ))}
                 {hsnRows.length === 0 && (
                   <tr><td colSpan={5} className="py-6 text-center text-[#667085]">No HSN/SAC entries recorded yet.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Inline editor for merchant product GST rates, HSN/SAC codes, and tax-inclusive flags */}
+      {tab === 'products' && (
+        <div className="rounded-2xl border border-[#E4E7EC] bg-white p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-base font-bold text-[#172033]">Merchant Products GST &amp; HSN/SAC ({productRows.length})</h3>
+            <div className="flex gap-2">
+              <input
+                value={productQuery}
+                onChange={(e) => setProductQuery(e.target.value)}
+                placeholder="Search product, merchant, or HSN…"
+                className="rounded-xl border border-[#D0D5DD] px-3 py-1.5 text-sm"
+              />
+              <button
+                type="button"
+                onClick={() => void load()}
+                className="rounded-xl bg-[#00545B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#123D36]"
+              >
+                Search
+              </button>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-[#E4E7EC] text-xs uppercase text-[#667085]">
+                <tr>
+                  <th className="py-2 pr-3">Product</th>
+                  <th className="py-2 pr-3">Merchant</th>
+                  <th className="py-2 pr-3">Price</th>
+                  <th className="py-2 pr-3">HSN / SAC</th>
+                  <th className="py-2 pr-3">GST (bps)</th>
+                  <th className="py-2 pr-3">Inclusive</th>
+                  <th className="py-2">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F2F4F7]">
+                {productRows.map((p) => {
+                  const d = productDrafts[p.id] ?? { hsn: p.hsn_sac_code || '', bps: p.gst_rate_bps ?? 0, incl: p.is_tax_inclusive };
+                  return (
+                    <tr key={p.id}>
+                      <td className="py-2 pr-3 font-medium text-[#172033]">{p.name}</td>
+                      <td className="py-2 pr-3 text-xs text-[#475467]">{p.merchant_name}</td>
+                      <td className="py-2 pr-3 text-xs">₹{p.price.toFixed(2)}</td>
+                      <td className="py-2 pr-3">
+                        <input
+                          value={d.hsn}
+                          onChange={(e) => setProductDrafts((prev) => ({ ...prev, [p.id]: { ...d, hsn: e.target.value } }))}
+                          placeholder="e.g. 996331"
+                          className="w-28 rounded-lg border border-[#D0D5DD] px-2 py-1 font-mono text-xs"
+                        />
+                      </td>
+                      <td className="py-2 pr-3">
+                        <input
+                          type="number"
+                          min={0}
+                          max={4000}
+                          list="tax-master-gst-rates"
+                          value={d.bps}
+                          onChange={(e) => setProductDrafts((prev) => ({ ...prev, [p.id]: { ...d, bps: Number(e.target.value) } }))}
+                          className="w-24 rounded-lg border border-[#D0D5DD] px-2 py-1 text-xs"
+                        />
+                      </td>
+                      <td className="py-2 pr-3">
+                        <input
+                          type="checkbox"
+                          checked={d.incl}
+                          onChange={(e) => setProductDrafts((prev) => ({ ...prev, [p.id]: { ...d, incl: e.target.checked } }))}
+                        />
+                      </td>
+                      <td className="py-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setError('');
+                            setNotice('');
+                            try {
+                              await api.post(`/admin/products/${p.id}/tax`, {
+                                hsn_sac_code: d.hsn.trim() || '996331',
+                                gst_rate_bps: d.bps,
+                                is_tax_inclusive: d.incl,
+                              });
+                              setNotice(`Updated GST & HSN/SAC for ${p.name}.`);
+                              await load();
+                            } catch {
+                              setError(`Failed to update GST & HSN/SAC for ${p.name}.`);
+                            }
+                          }}
+                          className="rounded-lg bg-[#00545B] px-3 py-1 text-xs font-semibold text-white hover:bg-[#123D36]"
+                        >
+                          Save
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {productRows.length === 0 && (
+                  <tr><td colSpan={7} className="py-6 text-center text-[#667085]">No products match the current search.</td></tr>
                 )}
               </tbody>
             </table>

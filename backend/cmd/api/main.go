@@ -1257,6 +1257,46 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 		}
 		writeJSON(w, http.StatusOK, envelope{"data": rows})
 	}))
+	// List merchant products with their latest approved product-level GST/HSN rule for Admin Tax Master.
+	mux.HandleFunc("GET /api/v1/admin/products", requireAdmin(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		type adminProductRow struct {
+			ID             string  `db:"id" json:"id"`
+			BusinessID     string  `db:"business_id" json:"business_id"`
+			MerchantName   string  `db:"merchant_name" json:"merchant_name"`
+			CategorySlug   string  `db:"category_slug" json:"category_slug"`
+			Name           string  `db:"name" json:"name"`
+			Price          float64 `db:"price" json:"price"`
+			GSTRateBps     int     `db:"gst_rate_bps" json:"gst_rate_bps"`
+			HSNSACCode     string  `db:"hsn_sac_code" json:"hsn_sac_code"`
+			IsTaxInclusive bool    `db:"is_tax_inclusive" json:"is_tax_inclusive"`
+		}
+		var rows []adminProductRow
+		err := db.SelectContext(r.Context(), &rows, `
+			SELECT p.id::text, p.business_id::text, b.name AS merchant_name, b.category_slug, p.name,
+				COALESCE(p.price, 0) AS price,
+				COALESCE(tr.gst_rate_bps, p.gst_rate_bps, 0) AS gst_rate_bps,
+				COALESCE(tr.hsn_sac_code, '') AS hsn_sac_code,
+				COALESCE(tr.is_tax_inclusive, true) AS is_tax_inclusive
+			FROM products p
+			JOIN businesses b ON b.id = p.business_id
+			LEFT JOIN LATERAL (
+				SELECT gst_rate_bps, hsn_sac_code, is_tax_inclusive
+				FROM tax_rules
+				WHERE scope_type='product' AND product_id=p.id AND status='approved'
+				ORDER BY effective_from DESC LIMIT 1
+			) tr ON true
+			WHERE ($1 = '' OR p.name ILIKE '%'||$1||'%' OR b.name ILIKE '%'||$1||'%' OR COALESCE(tr.hsn_sac_code,'') ILIKE '%'||$1||'%')
+			ORDER BY b.name, p.name LIMIT 100`, q)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to load products.")
+			return
+		}
+		if rows == nil {
+			rows = []adminProductRow{}
+		}
+		writeJSON(w, http.StatusOK, envelope{"data": rows})
+	}))
 	mux.HandleFunc("POST /api/v1/admin/products/{productId}/tax", requireAdmin(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		pid := r.PathValue("productId")
 		var in struct {
@@ -1272,7 +1312,12 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to update product GST rate.")
 			return
 		}
-		writeJSON(w, http.StatusOK, envelope{"data": map[string]any{"product_id": pid, "hsn_sac_code": strings.TrimSpace(in.HSNSACCode), "gst_rate_bps": in.GSTRateBps, "is_tax_inclusive": in.IsTaxInclusive}})
+		// Sync existing approved product tax_rules so Tax Master and Admin Catalog reflect updated HSN/GST immediately.
+		hsn := strings.TrimSpace(in.HSNSACCode)
+		_, _ = db.ExecContext(r.Context(), `
+			UPDATE tax_rules SET hsn_sac_code=$2, gst_rate_bps=$3, is_tax_inclusive=$4, updated_at=now()
+			WHERE scope_type='product' AND product_id=$1::uuid AND status='approved'`, pid, hsn, in.GSTRateBps, in.IsTaxInclusive)
+		writeJSON(w, http.StatusOK, envelope{"data": map[string]any{"product_id": pid, "hsn_sac_code": hsn, "gst_rate_bps": in.GSTRateBps, "is_tax_inclusive": in.IsTaxInclusive}})
 	}))
 	mux.HandleFunc("GET /api/v1/merchant/businesses/{businessId}/billing/documents", requireAuth(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		if businessID, ok := authorizeMerchantBusiness(w, r, db, uid, r.PathValue("businessId"), "manage"); ok {
