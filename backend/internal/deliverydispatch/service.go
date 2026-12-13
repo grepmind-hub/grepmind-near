@@ -21,7 +21,7 @@ import (
 	"abashyaka/backend/pkg/database"
 )
 
-const defaultOfferTimeout = 60 * time.Second
+const defaultOfferTimeout = 10 * time.Minute
 const defaultAvailabilityLease = 90 * time.Second
 
 type Service struct {

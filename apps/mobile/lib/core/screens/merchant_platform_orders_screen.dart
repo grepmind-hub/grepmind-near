@@ -188,12 +188,13 @@ class _MerchantPlatformOrdersScreenState
   }
 
   Future<void> _retryDispatch(Map<String, dynamic> order) async {
+    final businessId = _businessId;
     final orderId = order['id'] as String?;
-    if (orderId == null || orderId.isEmpty) return;
-    setState(() => _busyOrderId = orderId);
+    if (businessId == null || orderId == null || orderId.isEmpty) return;
+    setState(() => _busyOrder = orderId);
     try {
       await apiClient.post(
-        '/merchant/businesses/${widget.businessId}/platform-orders/$orderId/retry-dispatch',
+        '/merchant/businesses/$businessId/platform-orders/$orderId/retry-dispatch',
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -201,15 +202,15 @@ class _MerchantPlatformOrdersScreenState
           content: Text('Rider assignment retried. Dispatching to nearby riders.'),
         ),
       );
-      await _load();
+      await _refresh();
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_errorMessage(e))),
+        SnackBar(content: Text('Unable to retry rider assignment: $e')),
       );
     } finally {
       if (mounted) {
-        setState(() => _busyOrderId = null);
+        setState(() => _busyOrder = null);
       }
     }
   }
@@ -1104,10 +1105,7 @@ class _MerchantPlatformOrdersScreenState
                         color: AbashyakaColors.secondaryText,
                       ),
                     ),
-                    if (dispatch['rider_assigned'] != true &&
-                        (dispatch['execution_state'] == 'no_rider_available' ||
-                            dispatch['execution_state'] == 'unavailable' ||
-                            dispatch['execution_state'] == 'offer_expired')) ...[
+                    if (dispatch['rider_assigned'] != true) ...[
                       const SizedBox(height: 10),
                       OutlinedButton.icon(
                         key: ValueKey('retry_dispatch_${order['id']}'),
