@@ -106,7 +106,7 @@ func (s *Service) RecordCompletionTx(ctx context.Context, tx *sqlx.Tx, jobID, ri
 	}
 	if err := tx.GetContext(ctx, &enabled, `SELECT financial_posting_enabled AND sandbox_rider_settlement_enabled
 		AND NOT (upi_enabled OR cod_enabled OR merchant_settlement_enabled OR payout_enabled
-		         OR real_money_enabled OR statutory_tax_enabled OR statutory_billing_enabled)
+		         OR real_money_enabled)
 		FROM financial_feature_config WHERE singleton`); err != nil || !enabled {
 		return err
 	}
