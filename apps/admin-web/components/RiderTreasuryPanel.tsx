@@ -8,8 +8,17 @@ type Fund = { id: string; evidence_reference: string; amount_minor: number; veri
   verified_minor: number; reserved_minor: number; executed_minor: number; available_minor: number };
 type Reservation = { batch_id: string; fund_id: string; amount_minor: number; funding_status: string;
   release_requested_by: string | null; release_reason: string | null; settlement_status: string; transfer_id: string | null };
+type RiderSummary = {
+  rider_user_id: string;
+  rider_name: string;
+  unbatched_earnings_minor: number;
+  unremitted_cod_minor: number;
+  has_verified_beneficiary: boolean;
+};
 type Treasury = { sources: Source[]; funds: Fund[]; reservations: Reservation[];
-  pending_batches: { id: string; net_payout_minor: number; status: string }[]; can_configure: boolean; can_post: boolean };
+  pending_batches: { id: string; net_payout_minor: number; status: string }[];
+  rider_summaries?: RiderSummary[];
+  can_configure: boolean; can_post: boolean };
 const field = 'min-h-10 rounded-lg border px-2 text-sm';
 const button = 'min-h-10 rounded-lg border px-3 text-sm font-semibold text-[#00545B] disabled:opacity-50';
 const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
@@ -54,10 +63,10 @@ export function RiderTreasuryPanel() {
     }
   }
 
-  async function transition(path: string, reason: string) {
+  async function transition(path: string, reason: string, extra?: Record<string, string>) {
     setBusy(true); setError(''); setWorkflow('');
     try {
-      const result = await api.post<{ data?: { transfer_id?: string } }>(`/admin/finance/${path}`, { reason });
+      const result = await api.post<{ data?: { transfer_id?: string } }>(`/admin/finance/${path}`, { reason, ...extra });
       setWorkflow(result.data?.data?.transfer_id ? `Transfer ${result.data.data.transfer_id} created.` : 'Settlement action recorded.');
     } catch (err) {
       const response = (err as { response?: { status?: number; data?: { error?: { message?: string } } } }).response;
@@ -117,6 +126,57 @@ export function RiderTreasuryPanel() {
           <p>Verified {money(fund.verified_minor)} · Available {money(fund.available_minor)} · Reserved {money(fund.reserved_minor)} · Executed {money(fund.executed_minor)}</p>
           {data.can_configure && !fund.verified_by && actionForm('verify', fund.id, 'Verify funding')}
         </div>)}
+        <h4 className="font-semibold">Rider settlement readiness &amp; COD cash isolation</h4>
+        <div className="overflow-x-auto rounded-lg border">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b bg-slate-50 text-[#667085]">
+              <tr>
+                <th className="p-2">Rider</th>
+                <th className="p-2">Unbatched earnings</th>
+                <th className="p-2">Unremitted COD</th>
+                <th className="p-2">Verified bank</th>
+                <th className="p-2">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {(data.rider_summaries ?? []).map((rs) => {
+                const blockedByCod = rs.unremitted_cod_minor > 0;
+                const canCreate = data.can_post && !blockedByCod && rs.unbatched_earnings_minor > 0 && rs.has_verified_beneficiary;
+                return (
+                  <tr key={rs.rider_user_id}>
+                    <td className="p-2 font-medium">{rs.rider_name}</td>
+                    <td className="p-2">{money(rs.unbatched_earnings_minor)}</td>
+                    <td className={`p-2 font-semibold ${blockedByCod ? 'text-rose-700' : 'text-emerald-700'}`}>
+                      {money(rs.unremitted_cod_minor)}
+                      {blockedByCod && <span className="block text-[10px] font-normal">Remittance required before settlement</span>}
+                    </td>
+                    <td className="p-2">{rs.has_verified_beneficiary ? 'Verified' : 'Pending / missing'}</td>
+                    <td className="p-2">
+                      <button
+                        type="button"
+                        disabled={busy || !canCreate}
+                        onClick={() => void transition(
+                          `riders/${rs.rider_user_id}/settlement-batches`,
+                          'Create rider settlement batch from Admin treasury',
+                          {
+                            period_start: new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10),
+                            period_end: new Date().toISOString().slice(0, 10),
+                          },
+                        )}
+                        className={button}
+                      >
+                        Create batch
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {(data.rider_summaries ?? []).length === 0 && (
+                <tr><td colSpan={5} className="p-3 text-center text-[#667085]">No approved riders found.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
         <h4 className="font-semibold">Reservations and release history</h4>
         {data.can_post && data.pending_batches.map((batch) => <div key={batch.id} className="rounded-lg border p-3 text-sm">
           <p className="break-all">{batch.id} · {money(batch.net_payout_minor)} · {batch.status}</p>

@@ -380,6 +380,53 @@ func (s *Service) GetRiderBeneficiary(w http.ResponseWriter, r *http.Request, ri
 	writeJSON(w, 200, resp)
 }
 
+// ListBeneficiaries returns masked bank beneficiaries with owner names for Admin finance review.
+func (s *Service) ListBeneficiaries(w http.ResponseWriter, r *http.Request, actorID string) {
+	statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
+	type adminBeneficiaryRow struct {
+		ID                  string `db:"id" json:"id"`
+		BeneficiaryType     string `db:"beneficiary_type" json:"beneficiary_type"`
+		BusinessID          string `db:"business_id" json:"business_id"`
+		RiderUserID         string `db:"rider_user_id" json:"rider_user_id"`
+		OwnerName           string `db:"owner_name" json:"owner_name"`
+		AccountHolderName   string `db:"account_holder_name" json:"account_holder_name"`
+		AccountNumberMasked string `db:"account_number_masked" json:"account_number_masked"`
+		IFSC                string `db:"ifsc_code" json:"ifsc_code"`
+		BankName            string `db:"bank_name" json:"bank_name"`
+		VerificationStatus  string `db:"verification_status" json:"verification_status"`
+		CreatedAt           string `db:"created_at" json:"created_at"`
+	}
+	var rows []adminBeneficiaryRow
+	err := s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
+		if err := financialledger.AuthorizeReadTx(r.Context(), tx, actorID); err != nil {
+			return err
+		}
+		return tx.SelectContext(r.Context(), &rows, `SELECT
+			bb.id::text, bb.beneficiary_type, COALESCE(bb.business_id::text,'') AS business_id,
+			COALESCE(bb.rider_user_id::text,'') AS rider_user_id,
+			COALESCE(b.name, u.display_name, bb.account_holder_name) AS owner_name,
+			bb.account_holder_name, bb.account_number_masked, bb.ifsc_code, bb.bank_name,
+			bb.verification_status, bb.created_at::text AS created_at
+			FROM bank_beneficiaries bb
+			LEFT JOIN businesses b ON b.id = bb.business_id
+			LEFT JOIN users u ON u.id = bb.rider_user_id
+			WHERE ($1 = '' OR bb.verification_status = $1)
+			ORDER BY (bb.verification_status = 'pending_verification') DESC, bb.created_at DESC
+			LIMIT 100`, statusFilter)
+	})
+	if errors.Is(err, financialledger.ErrUnauthorized) {
+		writeError(w, 403, "FORBIDDEN", "Admin finance read permission is required")
+		return
+	} else if err != nil {
+		writeError(w, 500, "INTERNAL_ERROR", "Failed to list bank beneficiaries: "+err.Error())
+		return
+	}
+	if rows == nil {
+		rows = []adminBeneficiaryRow{}
+	}
+	writeJSON(w, 200, rows)
+}
+
 func (s *Service) GetBeneficiary(w http.ResponseWriter, r *http.Request, actorID, beneID string) {
 	if _, err := uuid.Parse(beneID); err != nil {
 		writeError(w, 400, "INVALID_ID", "Beneficiary ID must be a UUID")

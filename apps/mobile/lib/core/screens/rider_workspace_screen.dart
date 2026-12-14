@@ -4149,12 +4149,16 @@ class _RiderCashAccountabilityScreenState
       builder: (_) => const _RemittanceSubmissionDialog(),
     );
     if (input == null) return;
-    final rupees = int.tryParse(input['amount'] ?? '');
-    final reference = input['reference'] ?? '';
-    if (rupees == null || rupees <= 0 || reference.isEmpty) {
+    final parsedRupees = double.tryParse((input['amount'] ?? '').trim());
+    final amountMinor =
+        parsedRupees != null && parsedRupees.isFinite && parsedRupees > 0
+        ? (parsedRupees * 100).round()
+        : 0;
+    final reference = (input['reference'] ?? '').trim();
+    if (amountMinor <= 0 || reference.isEmpty) {
       if (mounted) {
         setState(
-          () => _error = 'Enter a positive whole-rupee amount and reference.',
+          () => _error = 'Enter a positive rupee amount and reference.',
         );
       }
       return;
@@ -4166,7 +4170,7 @@ class _RiderCashAccountabilityScreenState
     try {
       await apiClient.post(
         '/rider/cash-remittances',
-        data: {'amount_minor': rupees * 100, 'submission_reference': reference},
+        data: {'amount_minor': amountMinor, 'submission_reference': reference},
         options: Options(headers: {'Idempotency-Key': _uuid()}),
       );
       await _load();

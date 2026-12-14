@@ -17,6 +17,7 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
   const [batches, setBatches] = useState<Row[]>([]);
   const [adjustments, setAdjustments] = useState<Row[]>([]);
   const [exceptions, setExceptions] = useState<Row[]>([]);
+  const [beneficiaries, setBeneficiaries] = useState<Row[]>([]);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [policyForm, setPolicyForm] = useState({
     policy_key: '',
@@ -63,13 +64,14 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
     setLoading(true);
     setError(null);
     try {
-      const [p, e, a, b, adj, ex] = await Promise.all([
+      const [p, e, a, b, adj, ex, ben] = await Promise.all([
         api.get('/admin/finance/commission-policies'),
         api.get('/admin/finance/eligible-orders'),
         api.get('/admin/finance/payables'),
         api.get('/admin/finance/settlements'),
         api.get('/admin/finance/payable-adjustments'),
         api.get('/admin/finance/reconciliation-exceptions'),
+        api.get('/admin/finance/beneficiaries').catch(() => ({ data: { data: [] } })),
       ]);
       setPolicies(p.data?.data ?? []);
       setEligible(e.data?.data ?? []);
@@ -77,6 +79,7 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
       setBatches(b.data?.data ?? []);
       setAdjustments(adj.data?.data ?? []);
       setExceptions(ex.data?.data ?? []);
+      setBeneficiaries(ben.data?.data ?? []);
     } catch (e: any) {
       setError(
         e?.response?.data?.error?.message ??
@@ -489,6 +492,79 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
                 </p>
               )}
 
+              {/* Registered Beneficiaries Queue (Merchant & Rider) */}
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b text-[#667085]">
+                      <th className="pb-2">Owner</th>
+                      <th className="pb-2">Type</th>
+                      <th className="pb-2">Account / IFSC</th>
+                      <th className="pb-2">Status</th>
+                      <th className="pb-2">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F2F4F7]">
+                    {beneficiaries.map((b) => (
+                      <tr key={b.id}>
+                        <td className="py-2 font-medium text-[#172033]">
+                          {b.owner_name}
+                          <span className="block text-[11px] font-normal text-[#667085]">
+                            {b.account_holder_name}
+                          </span>
+                        </td>
+                        <td className="py-2 uppercase">{b.beneficiary_type}</td>
+                        <td className="py-2 font-mono">
+                          {b.account_number_masked} · {b.ifsc_code}
+                        </td>
+                        <td className="py-2">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              b.verification_status === 'verified'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : b.verification_status === 'rejected'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {b.verification_status}
+                          </span>
+                        </td>
+                        <td className="py-2 flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBeneId(b.id);
+                              setInspectedBene(b);
+                            }}
+                            className="rounded-lg border border-[#D0D5DD] px-2.5 py-1 text-[11px] font-semibold text-[#344054] hover:bg-slate-50"
+                          >
+                            Inspect
+                          </button>
+                          {canPost && b.verification_status === 'pending_verification' && (
+                            <button
+                              type="button"
+                              disabled={busy !== null}
+                              onClick={() => void verifyBeneficiary(b.id)}
+                              className="rounded-lg bg-[#16A085] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#12806a] disabled:opacity-50"
+                            >
+                              Verify
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {beneficiaries.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="py-3 text-center text-[#667085]">
+                          No bank beneficiaries registered yet. Register via Merchant or Rider app.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
               {inspectedBene && (
                 <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -858,7 +934,9 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
                       <th>Order / merchant</th>
                       <th>Customer gross</th>
                       <th>Supply</th>
-                      <th>Commission</th>
+                      <th>Product GST</th>
+                      <th>Commission (+GST)</th>
+                      <th>TCS / TDS</th>
                       <th>Net payable</th>
                       <th>Funding</th>
                     </tr>
@@ -888,7 +966,19 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
                         </td>
                         <td>{money(p.customer_gross_minor)}</td>
                         <td>{money(p.partner_gross_minor)}</td>
-                        <td>{money(p.commission_minor)}</td>
+                        <td>{money(p.product_gst_collected_minor ?? 0)}</td>
+                        <td>
+                          {money(p.commission_minor)}
+                          <span className="block text-[11px] text-[#667085]">
+                            +GST {money(p.commission_gst_minor ?? 0)}
+                          </span>
+                        </td>
+                        <td className="text-xs">
+                          TCS {money(p.gst_tcs_minor ?? 0)}
+                          <span className="block text-[#667085]">
+                            TDS {money(p.income_tax_tds_minor ?? 0)}
+                          </span>
+                        </td>
                         <td className="font-semibold">
                           {money(p.net_payable_minor)}
                           {p.refund_adjusted_payable_minor != null && (

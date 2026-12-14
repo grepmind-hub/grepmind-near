@@ -1410,6 +1410,10 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("GET /api/v1/rider/bank-beneficiary", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		payoutSvc.GetRiderBeneficiary(w, r, uid)
 	}))
+	mux.HandleFunc("GET /api/v1/admin/finance/beneficiaries", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		w.Header().Set("Cache-Control", "no-store")
+		payoutSvc.ListBeneficiaries(w, r, uid)
+	}))
 	mux.HandleFunc("POST /api/v1/admin/finance/beneficiaries/{id}/verify", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		payoutSvc.VerifyBeneficiary(w, r, uid, r.PathValue("id"))
 	}))

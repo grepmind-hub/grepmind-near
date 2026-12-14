@@ -88,8 +88,8 @@ func (s *Service) ListTreasury(w http.ResponseWriter, r *http.Request, actor str
 		if err := financialledger.AuthorizeReadTx(r.Context(), tx, actor); err != nil {
 			return err
 		}
-		// One statement gives a consistent view of balances and reservations.
-		var sources, funds, reservations, batches json.RawMessage
+		// One statement gives a consistent view of balances, reservations, and rider COD/earnings readiness.
+		var sources, funds, reservations, batches, riderSummaries json.RawMessage
 		var canConfigure, canPost bool
 		if err := tx.QueryRowxContext(r.Context(), `SELECT
 			(SELECT COALESCE(jsonb_agg(to_jsonb(x)),'[]') FROM
@@ -101,13 +101,26 @@ func (s *Service) ListTreasury(w http.ResponseWriter, r *http.Request, actor str
 			(SELECT COALESCE(jsonb_agg(to_jsonb(x)),'[]') FROM
 				(SELECT id,net_payout_minor,status FROM public.qa_rider_treasury_pending_batches
 				 ORDER BY created_at DESC,id LIMIT 200) x),
+			(SELECT COALESCE(jsonb_agg(to_jsonb(x)),'[]') FROM (
+				SELECT rp.user_id::text AS rider_user_id,
+					COALESCE(NULLIF(rp.display_name,''), u.display_name, rp.user_id::text) AS rider_name,
+					COALESCE((SELECT SUM(e.amount_minor) FROM rider_earning_entries e WHERE e.rider_user_id=rp.user_id AND e.entry_type<>'unpriced' AND e.amount_minor IS NOT NULL AND NOT EXISTS (SELECT 1 FROM rider_settlement_batch_items bi WHERE bi.earning_entry_id=e.id)), 0)::bigint AS unbatched_earnings_minor,
+					(COALESCE((SELECT SUM(c.amount_minor) FROM cod_collections c WHERE c.rider_user_id=rp.user_id), 0) - COALESCE((SELECT SUM(r.amount_minor) FROM cod_remittances r WHERE r.rider_user_id=rp.user_id AND r.state='verified'), 0))::bigint AS unremitted_cod_minor,
+					EXISTS(SELECT 1 FROM bank_beneficiaries bb WHERE bb.rider_user_id=rp.user_id AND bb.verification_status='verified') AS has_verified_beneficiary
+				FROM rider_profiles rp
+				JOIN users u ON u.id = rp.user_id
+				WHERE rp.status='approved'
+				ORDER BY rider_name
+				LIMIT 100
+			) x),
 			public.financial_actor_has_permission($1,'finance.configure'),
 			public.financial_actor_has_permission($1,'finance.post')
-		`, actor).Scan(&sources, &funds, &reservations, &batches, &canConfigure, &canPost); err != nil {
+		`, actor).Scan(&sources, &funds, &reservations, &batches, &riderSummaries, &canConfigure, &canPost); err != nil {
 			return err
 		}
 		data["sources"], data["funds"], data["reservations"] = sources, funds, reservations
 		data["pending_batches"] = batches
+		data["rider_summaries"] = riderSummaries
 		data["can_configure"], data["can_post"] = canConfigure, canPost
 		return nil
 	})
