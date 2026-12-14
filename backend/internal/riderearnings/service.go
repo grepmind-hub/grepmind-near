@@ -127,18 +127,22 @@ func (s *Service) RepriceUnpriced(w http.ResponseWriter, r *http.Request, actorI
 			return errForbidden
 		}
 		type unpricedRow struct {
-			ID           string `db:"id"`
-			LocalityID   string `db:"locality_id"`
-			BizSynthetic bool   `db:"is_synthetic"`
+			ID            string `db:"id"`
+			DeliveryJobID string `db:"delivery_job_id"`
+			OrderID       string `db:"order_id"`
+			AssignmentID  string `db:"assignment_id"`
+			LocalityID    string `db:"locality_id"`
+			BizSynthetic  bool   `db:"is_synthetic"`
 		}
 		var rows []unpricedRow
-		if err := tx.SelectContext(r.Context(), &rows, `SELECT e.id::text, j.locality_id::text, b.is_synthetic
+		if err := tx.SelectContext(r.Context(), &rows, `SELECT e.id::text, e.delivery_job_id::text, e.order_id::text, COALESCE(e.assignment_id::text,'') AS assignment_id, j.locality_id::text, b.is_synthetic
 			FROM rider_earning_entries e
 			JOIN delivery_jobs j ON j.id=e.delivery_job_id
 			JOIN customer_orders o ON o.id=e.order_id
 			JOIN businesses b ON b.id=o.business_id
-			WHERE e.rider_user_id=$1::uuid AND e.entry_type='unpriced'
-			FOR UPDATE OF e`, riderID); err != nil {
+			WHERE e.rider_user_id=$1::uuid
+			  AND e.entry_type='unpriced'
+			  AND NOT EXISTS (SELECT 1 FROM rider_earning_entries c WHERE c.idempotency_key = 'admin-reprice:' || e.id::text)`, riderID); err != nil {
 			return err
 		}
 		for _, row := range rows {
@@ -155,16 +159,24 @@ func (s *Service) RepriceUnpriced(w http.ResponseWriter, r *http.Request, actorI
 			if err != nil {
 				continue
 			}
-			if _, err := tx.ExecContext(r.Context(), `UPDATE rider_earning_entries
-				SET policy_id=$2::uuid, policy_version=$3, rate_snapshot_minor=$4, amount_minor=$4,
-					currency=$5, entry_type='delivery_earning', source_event='admin_repriced',
-					reason='Retroactively priced by Admin using active compensation policy', actor_user_id=$6::uuid
-				WHERE id=$1::uuid`, row.ID, policyID, version, amount, currency, actorID); err != nil {
-				return err
+			var newEntryID string
+			if err := tx.QueryRowxContext(r.Context(), `INSERT INTO rider_earning_entries(
+				rider_user_id, delivery_job_id, order_id, assignment_id, policy_id, policy_version,
+				rate_snapshot_minor, amount_minor, currency, entry_type, source_event, idempotency_key,
+				effective_at, actor_user_id, reason, metadata
+			) VALUES(
+				$1::uuid, $2::uuid, $3::uuid, NULLIF($4,'')::uuid, $5::uuid, $6,
+				$7, $7, $8, 'correction', 'admin_repriced', $9,
+				now(), $10::uuid, 'Retroactively priced by Admin using active compensation policy',
+				jsonb_build_object('repriced_entry_id', $11::text)
+			) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id::text`,
+				riderID, row.DeliveryJobID, row.OrderID, row.AssignmentID, policyID, version,
+				amount, currency, "admin-reprice:"+row.ID, actorID, row.ID).Scan(&newEntryID); err != nil {
+				continue
 			}
 			if _, err := tx.ExecContext(r.Context(), `INSERT INTO rider_earning_audit_events(entry_id,rider_user_id,actor_user_id,event_type,reason,metadata)
-				VALUES($1::uuid,$2::uuid,$3::uuid,'earning_recorded','Retroactively priced by Admin',jsonb_build_object('policy_id',$4::text,'amount_minor',$5::bigint))`,
-				row.ID, riderID, actorID, policyID, amount); err != nil {
+				VALUES($1::uuid,$2::uuid,$3::uuid,'earning_recorded','Retroactively priced by Admin',jsonb_build_object('policy_id',$4::text,'amount_minor',$5::bigint,'repriced_entry_id',$6::text))`,
+				newEntryID, riderID, actorID, policyID, amount, row.ID); err != nil {
 				return err
 			}
 			repriced++
