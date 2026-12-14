@@ -90,6 +90,56 @@ func (s *Service) ListTCSRulesAndEntries(w http.ResponseWriter, r *http.Request,
 	writeJSON(w, 200, map[string]any{"rules": rules, "entries": entries})
 }
 
+// ReconcileChallan matches pending TCS or TDS entries for a period_month to a deposited challan (BSR + serial + date).
+func (s *Service) ReconcileChallan(w http.ResponseWriter, r *http.Request, actorID string) {
+	var in struct {
+		RegisterType  string `json:"register_type"`
+		PeriodMonth   string `json:"period_month"`
+		BSRCode       string `json:"bsr_code"`
+		ChallanSerial string `json:"challan_serial"`
+		DepositDate   string `json:"deposit_date"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil {
+		writeError(w, 400, "VALIDATION_ERROR", "Invalid challan reconciliation payload.")
+		return
+	}
+	reg := strings.ToLower(strings.TrimSpace(in.RegisterType))
+	period := strings.TrimSpace(in.PeriodMonth)
+	bsr := strings.TrimSpace(in.BSRCode)
+	serial := strings.TrimSpace(in.ChallanSerial)
+	depDate := strings.TrimSpace(in.DepositDate)
+	if (reg != "tcs" && reg != "tds") || len(period) != 7 || bsr == "" || serial == "" || depDate == "" {
+		writeError(w, 400, "VALIDATION_ERROR", "register_type (tcs|tds), period_month (YYYY-MM), bsr_code, challan_serial, and deposit_date are required.")
+		return
+	}
+	if _, err := time.Parse(time.DateOnly, depDate); err != nil {
+		writeError(w, 400, "VALIDATION_ERROR", "deposit_date must be YYYY-MM-DD.")
+		return
+	}
+	ref := fmt.Sprintf("BSR:%s/CH:%s/%s", bsr, serial, depDate)
+	var updated int64
+	err := s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
+		if err := financialledger.AuthorizeTx(r.Context(), tx, actorID, "finance.post"); err != nil {
+			return err
+		}
+		table := "gst_tcs_entries"
+		if reg == "tds" {
+			table = "income_tax_tds_entries"
+		}
+		res, err := tx.ExecContext(r.Context(), fmt.Sprintf(`UPDATE %s SET remittance_reference=$1 WHERE period_month=$2 AND (remittance_reference IS NULL OR remittance_reference='')`, table), ref, period)
+		if err != nil {
+			return err
+		}
+		updated, _ = res.RowsAffected()
+		return nil
+	})
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"register_type": reg, "period_month": period, "remittance_reference": ref, "updated_count": updated})
+}
+
 func (s *Service) CreateTCSRule(w http.ResponseWriter, r *http.Request, actorID string) {
 	var in struct {
 		RuleName      string `json:"rule_name"`

@@ -8,7 +8,8 @@ const paise = (m: number) => `₹${(Number(m || 0) / 100).toFixed(2)}`;
 type ReportScope = 'non_synthetic' | 'synthetic_only' | 'combined';
 type ReportPage = { title: string; headers: string[]; rows: string[][]; total: number; page: number; page_size: number };
 const registers = [
-  ['gst_summary', 'GST summary'], ['tcs_register', 'GST TCS'], ['tds_register', 'Income-tax TDS'],
+  ['gst_summary', 'GST summary'], ['gstr1_hsn_summary', 'GSTR-1 Table 12 (HSN summary)'],
+  ['tcs_register', 'GST TCS'], ['tds_register', 'Income-tax TDS'],
   ['invoice_register', 'Invoices and credit notes'], ['chart_of_accounts', 'Chart of accounts'],
   ['trial_balance', 'Trial balance', 'combined'], ['journal_register', 'Journal register', 'combined'],
   ['general_ledger', 'General ledger', 'combined'], ['recognized_income_expense', 'Recognized income and expenses', 'combined'],

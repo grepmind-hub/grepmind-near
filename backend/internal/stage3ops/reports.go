@@ -252,6 +252,44 @@ func (s *Service) buildCAReportData(ctx context.Context, r *http.Request, report
 	}
 
 	switch reportType {
+	case "gstr1_hsn_summary":
+		q := `SELECT COALESCE(NULLIF(l.hsn_sac_code,''),'UNSPECIFIED') AS hsn_sac_code,
+			l.gst_rate_bps,
+			COALESCE(SUM(l.quantity),0) AS total_quantity,
+			COALESCE(SUM(l.taxable_value_minor),0) AS taxable_value_minor,
+			COALESCE(SUM(l.igst_minor),0) AS igst_minor,
+			COALESCE(SUM(l.cgst_minor),0) AS cgst_minor,
+			COALESCE(SUM(l.sgst_minor),0) AS sgst_minor,
+			COALESCE(SUM(l.cess_minor),0) AS cess_minor,
+			COALESCE(SUM(l.line_gross_minor),0) AS total_value_minor
+			FROM order_line_tax_components l
+			JOIN order_tax_snapshots s ON s.id=l.order_snapshot_id
+			WHERE ` + scopePredicate(scope, "s.is_synthetic_qa")
+		var args []any
+		if bizID != "" {
+			args = append(args, bizID)
+			q += fmt.Sprintf(" AND s.seller_business_id=$%d::uuid", len(args))
+		}
+		q, args = addDates(q, args, "s.created_at")
+		q += ` GROUP BY COALESCE(NULLIF(l.hsn_sac_code,''),'UNSPECIFIED'), l.gst_rate_bps ORDER BY hsn_sac_code, l.gst_rate_bps`
+		rows, err := scanRows(ctx, s.db, q, args...)
+		if err != nil {
+			return nil, err
+		}
+		out := &caReportTable{
+			SheetName:   "GSTR-1 HSN Summary",
+			Headers:     []string{"hsn_sac_code", "gst_rate_bps", "total_quantity", "taxable_value_minor", "igst_minor", "cgst_minor", "sgst_minor", "cess_minor", "total_value_minor"},
+			NumericCols: map[int]bool{1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true, 8: true},
+		}
+		for _, row := range rows {
+			out.Rows = append(out.Rows, []string{
+				fmt.Sprint(row["hsn_sac_code"]), fmt.Sprint(row["gst_rate_bps"]), fmt.Sprint(row["total_quantity"]),
+				fmt.Sprint(row["taxable_value_minor"]), fmt.Sprint(row["igst_minor"]), fmt.Sprint(row["cgst_minor"]),
+				fmt.Sprint(row["sgst_minor"]), fmt.Sprint(row["cess_minor"]), fmt.Sprint(row["total_value_minor"]),
+			})
+		}
+		return out, nil
+
 	case "gst_summary":
 		q := `SELECT financial_year, issuer_type, document_type, place_of_supply_state,
 			COUNT(*) AS doc_count,

@@ -151,7 +151,7 @@ export function RiderTreasuryPanel() {
                       {blockedByCod && <span className="block text-[10px] font-normal">Remittance required before settlement</span>}
                     </td>
                     <td className="p-2">{rs.has_verified_beneficiary ? 'Verified' : 'Pending / missing'}</td>
-                    <td className="p-2">
+                    <td className="p-2 flex flex-wrap gap-1.5">
                       <button
                         type="button"
                         disabled={busy || !canCreate}
@@ -167,6 +167,16 @@ export function RiderTreasuryPanel() {
                       >
                         Create batch
                       </button>
+                      {data.can_post && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void transition(`riders/${rs.rider_user_id}/reprice-unpriced`, 'Retroactively price unpriced rider deliveries')}
+                          className={button}
+                        >
+                          Reprice unpriced
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );

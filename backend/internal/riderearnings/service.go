@@ -114,6 +114,78 @@ func (s *Service) RecordCompletionTx(ctx context.Context, tx *sqlx.Tx, jobID, ri
 	return err
 }
 
+// RepriceUnpriced retroactively prices unpriced rider_earning_entries using the active locality compensation policy.
+func (s *Service) RepriceUnpriced(w http.ResponseWriter, r *http.Request, actorID, riderID string) {
+	if _, err := uuid.Parse(riderID); err != nil {
+		writeError(w, 400, "VALIDATION_ERROR", "Rider ID must be a UUID.")
+		return
+	}
+	var repriced int
+	err := s.db.Transaction(ctxWithTimeout(r.Context()), func(tx *sqlx.Tx) error {
+		var authorized bool
+		if err := tx.GetContext(r.Context(), &authorized, `SELECT public.financial_actor_has_permission($1::uuid, 'finance.post')`, actorID); err != nil || !authorized {
+			return errForbidden
+		}
+		type unpricedRow struct {
+			ID           string `db:"id"`
+			LocalityID   string `db:"locality_id"`
+			BizSynthetic bool   `db:"is_synthetic"`
+		}
+		var rows []unpricedRow
+		if err := tx.SelectContext(r.Context(), &rows, `SELECT e.id::text, j.locality_id::text, b.is_synthetic
+			FROM rider_earning_entries e
+			JOIN delivery_jobs j ON j.id=e.delivery_job_id
+			JOIN customer_orders o ON o.id=e.order_id
+			JOIN businesses b ON b.id=o.business_id
+			WHERE e.rider_user_id=$1::uuid AND e.entry_type='unpriced'
+			FOR UPDATE OF e`, riderID); err != nil {
+			return err
+		}
+		for _, row := range rows {
+			var policyID, currency string
+			var version int
+			var amount int64
+			err := tx.QueryRowxContext(r.Context(), `SELECT id::text, version, currency, fixed_amount_minor
+				FROM rider_compensation_policies
+				WHERE status='active' AND effective_from <= now() AND (effective_until IS NULL OR effective_until > now())
+				  AND (locality_id=$1::uuid OR locality_id IS NULL)
+				  AND is_synthetic=$2
+				ORDER BY (locality_id IS NOT NULL) DESC, effective_from DESC, version DESC LIMIT 1`, row.LocalityID, row.BizSynthetic).
+				Scan(&policyID, &version, &currency, &amount)
+			if err != nil {
+				continue
+			}
+			if _, err := tx.ExecContext(r.Context(), `UPDATE rider_earning_entries
+				SET policy_id=$2::uuid, policy_version=$3, rate_snapshot_minor=$4, amount_minor=$4,
+					currency=$5, entry_type='delivery_earning', source_event='admin_repriced',
+					reason='Retroactively priced by Admin using active compensation policy', actor_user_id=$6::uuid
+				WHERE id=$1::uuid`, row.ID, policyID, version, amount, currency, actorID); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(r.Context(), `INSERT INTO rider_earning_audit_events(entry_id,rider_user_id,actor_user_id,event_type,reason,metadata)
+				VALUES($1::uuid,$2::uuid,$3::uuid,'earning_recorded','Retroactively priced by Admin',jsonb_build_object('policy_id',$4::text,'amount_minor',$5::bigint))`,
+				row.ID, riderID, actorID, policyID, amount); err != nil {
+				return err
+			}
+			repriced++
+		}
+		return nil
+	})
+	if errors.Is(err, errForbidden) {
+		writeError(w, 403, "FORBIDDEN", "finance.post permission is required to reprice rider earnings.")
+		return
+	}
+	if err != nil {
+		writeError(w, 500, "INTERNAL_ERROR", "Unable to reprice unpriced rider earnings.")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"rider_user_id": riderID, "repriced_count": repriced})
+}
+
+var errForbidden = errors.New("forbidden")
+
+func ctxWithTimeout(ctx context.Context) context.Context { return ctx }
+
 func currencyOrINR(value string, priced bool) string {
 	if priced && value != "" {
 		return value

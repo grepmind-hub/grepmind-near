@@ -75,59 +75,6 @@ class _MerchantEarningsScreenState
     final palette = context.abashyaka;
     return Scaffold(
       backgroundColor: palette.canvas,
-      floatingActionButton: _businessId == null
-          ? null
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                FloatingActionButton.extended(
-                  heroTag: 'merchant_statements_fab',
-                  backgroundColor: Colors.white,
-                  foregroundColor: const Color(0xFF00545B),
-                  icon: const Icon(Icons.summarize_outlined),
-                  label: const Text('Statements'),
-                  onPressed: () {
-                    final bName = ref
-                            .read(merchantProfileProvider(''))
-                            .profile?['name']
-                            ?.toString() ??
-                        'Merchant Store';
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => MerchantStatementsScreen(
-                          businessId: _businessId!,
-                          businessName: bName,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 10),
-                FloatingActionButton.extended(
-                  heroTag: 'merchant_billing_fab',
-                  backgroundColor: const Color(0xFF00545B),
-                  foregroundColor: Colors.white,
-                  icon: const Icon(Icons.receipt_long_outlined),
-                  label: const Text('Invoices & Billing'),
-                  onPressed: () {
-                    final bName = ref
-                            .read(merchantProfileProvider(''))
-                            .profile?['name']
-                            ?.toString() ??
-                        'Merchant Store';
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => MerchantBillingDocumentsScreen(
-                          businessId: _businessId!,
-                          businessName: bName,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ],
-            ),
       body: Column(
         children: [
           AbashyakaWaveHeader(
@@ -142,6 +89,69 @@ class _MerchantEarningsScreenState
               ),
             ],
           ),
+          if (_businessId != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const Key('merchant_statements_btn'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF00545B),
+                        side: const BorderSide(color: Color(0xFF00545B)),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                      ),
+                      icon: const Icon(Icons.summarize_outlined, size: 18),
+                      label: const Text('Statements'),
+                      onPressed: () {
+                        final bName = ref
+                                .read(merchantProfileProvider(''))
+                                .profile?['name']
+                                ?.toString() ??
+                            'Merchant Store';
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => MerchantStatementsScreen(
+                              businessId: _businessId!,
+                              businessName: bName,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      key: const Key('merchant_billing_btn'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF00545B),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                      ),
+                      icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                      label: const Text('Invoices & Billing'),
+                      onPressed: () {
+                        final bName = ref
+                                .read(merchantProfileProvider(''))
+                                .profile?['name']
+                                ?.toString() ??
+                            'Merchant Store';
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => MerchantBillingDocumentsScreen(
+                              businessId: _businessId!,
+                              businessName: bName,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: _businessError != null
                 ? _BusinessErrorState(

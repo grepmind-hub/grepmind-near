@@ -192,6 +192,7 @@ func main() {
 	dispatchCtx, stopDispatch := context.WithCancel(context.Background())
 	dispatchSvc.Start(dispatchCtx)
 	go merchantfinance.RunAccountingWorker(dispatchCtx, db, cfg.Env)
+	go merchantfinance.RunScheduledSettlementWorker(dispatchCtx, db, cfg.Env)
 	merchantfinance.CycleObserver = func(success bool) { appMetrics.WorkerCycle("accounting", success) }
 
 	quit := make(chan os.Signal, 1)
@@ -1357,6 +1358,9 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("POST /api/v1/admin/finance/gst-tcs/rules/{id}/decision", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		stage3Svc.DecideTCSRule(w, r, uid, r.PathValue("id"))
 	}))
+	mux.HandleFunc("POST /api/v1/admin/finance/withholdings/challan-match", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		stage3Svc.ReconcileChallan(w, r, uid)
+	}))
 	mux.HandleFunc("GET /api/v1/admin/finance/income-tax-tds", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		stage3Svc.ListTDSRulesAndEntries(w, r, uid)
 	}))
@@ -1436,6 +1440,9 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	}))
 	mux.HandleFunc("POST /api/v1/admin/finance/rider-treasury/{action}", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		payoutSvc.TreasuryAction(w, r, uid, r.PathValue("action"))
+	}))
+	mux.HandleFunc("POST /api/v1/admin/finance/riders/{riderId}/reprice-unpriced", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		earningsSvc.RepriceUnpriced(w, r, uid, r.PathValue("riderId"))
 	}))
 	mux.HandleFunc("POST /api/v1/admin/finance/riders/{riderId}/settlement-batches", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		var req payouts.CreateRiderSettlementRequest
