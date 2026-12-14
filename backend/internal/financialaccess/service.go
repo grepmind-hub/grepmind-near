@@ -107,16 +107,23 @@ func (s *Service) Capabilities(w http.ResponseWriter, r *http.Request, actor str
 		return
 	}
 	var read, post bool
+	var displayName, email string
 	err := s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
 		read = financialledger.AuthorizeReadTx(r.Context(), tx, actor) == nil
 		post = financialledger.AuthorizeTx(r.Context(), tx, actor, "finance.post") == nil
+		_ = tx.QueryRowxContext(r.Context(), `SELECT COALESCE(display_name,''), COALESCE(email,'') FROM users WHERE id=$1::uuid`, actor).Scan(&displayName, &email)
 		return nil
 	})
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	write(w, http.StatusOK, map[string]bool{"finance_read": read, "finance_post": post})
+	write(w, http.StatusOK, map[string]any{
+		"finance_read": read,
+		"finance_post": post,
+		"display_name": displayName,
+		"email":        email,
+	})
 }
 
 type requestBody struct {

@@ -19,6 +19,8 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
   const [exceptions, setExceptions] = useState<Row[]>([]);
   const [beneficiaries, setBeneficiaries] = useState<Row[]>([]);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const [batchFilter, setBatchFilter] = useState<'all' | 'scheduled_t1' | 'draft' | 'reviewed' | 'approved' | 'reconciled'>('all');
+  const [batchSearch, setBatchSearch] = useState('');
   const [policyForm, setPolicyForm] = useState({
     policy_key: '',
     version: '1',
@@ -1073,9 +1075,44 @@ export function MerchantSettlementFinanceView({ canPost = false }: { canPost?: b
               </article>
 
               <article className={card}>
-                <h2 className="font-bold text-[#172033]">Settlement batches</h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-bold text-[#172033]">Settlement batches</h2>
+                  <div className="flex flex-wrap gap-2">
+                    <select
+                      aria-label="Filter settlement batches"
+                      value={batchFilter}
+                      onChange={(e) => setBatchFilter(e.target.value as typeof batchFilter)}
+                      className="rounded-lg border border-[#D0D5DD] px-2 py-1 text-xs"
+                    >
+                      <option value="all">All batches</option>
+                      <option value="scheduled_t1">Scheduled T+1</option>
+                      <option value="draft">Draft</option>
+                      <option value="reviewed">Reviewed</option>
+                      <option value="approved">Approved</option>
+                      <option value="reconciled">Reconciled</option>
+                    </select>
+                    <input
+                      value={batchSearch}
+                      onChange={(e) => setBatchSearch(e.target.value)}
+                      placeholder="Search batch ID, merchant, UTR…"
+                      className="rounded-lg border border-[#D0D5DD] px-2.5 py-1 text-xs"
+                    />
+                  </div>
+                </div>
                 <div className="mt-3 space-y-3">
-                  {batches.map((b) => (
+                  {batches
+                    .filter((b) => {
+                      if (batchFilter === 'scheduled_t1' && b.funding_mode !== 'scheduled_t1') return false;
+                      if (['draft', 'reviewed', 'approved', 'reconciled'].includes(batchFilter) && b.status !== batchFilter) return false;
+                      const q = batchSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        String(b.id ?? '').toLowerCase().includes(q) ||
+                        String(b.merchant_name ?? '').toLowerCase().includes(q) ||
+                        String(b.utr ?? '').toLowerCase().includes(q)
+                      );
+                    })
+                    .map((b) => (
                     <div key={b.id} className="rounded-xl border p-3">
                       <div className="flex flex-wrap justify-between gap-2">
                         <strong className="text-sm">

@@ -14,6 +14,8 @@ interface AdminHeaderProps {
   onRefresh: () => void;
   onSignOut: () => void;
   onSelectRecord: (record: AdminSearchRecord) => void;
+  adminName?: string;
+  adminEmail?: string;
 }
 
 export const AdminHeader: React.FC<AdminHeaderProps> = ({
@@ -26,7 +28,16 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
   onRefresh,
   onSignOut,
   onSelectRecord,
+  adminName,
+  adminEmail,
 }) => {
+  const displayLabel = adminName?.trim() || adminEmail?.trim() || 'Admin session';
+  const initials = displayLabel
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('') || 'AD';
   return (
     <header className="sticky top-0 z-30 flex min-h-16 w-full flex-wrap items-center justify-between gap-2 border-b border-[#E4E7EC] bg-white/95 px-3 py-2 backdrop-blur-sm shadow-xs sm:px-6">
       {/* Left: Branding & System Status */}
@@ -103,16 +114,16 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
         <div className="flex items-center gap-3 border-l border-[#E4E7EC] pl-3">
           <div className="flex items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#0F766E] text-xs font-bold text-white shadow-xs">
-              AD
+              {initials}
             </div>
             <div className="hidden md:block text-left">
               <div className="flex items-center gap-1.5">
-                <span className="text-xs font-semibold text-[#172033]">Admin session</span>
+                <span className="text-xs font-semibold text-[#172033]">{displayLabel}</span>
                 <span className="rounded bg-[#0F766E]/10 px-1.5 py-0.2 text-[9px] font-bold text-[#0F766E]">
                   VERIFIED
                 </span>
               </div>
-              <div className="text-[10px] text-[#667085]">Role checked by API</div>
+              <div className="text-[10px] text-[#667085]">{adminEmail?.trim() || 'Role checked by API'}</div>
             </div>
           </div>
 

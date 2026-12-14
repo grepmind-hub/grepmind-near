@@ -110,6 +110,7 @@ export function AdminPortalClient({ initialTab = 'overview', initialPaymentOrder
   const [accessLoading, setAccessLoading] = useState(true);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [financeCapabilities, setFinanceCapabilities] = useState({ finance_read: false, finance_post: false });
+  const [adminIdentity, setAdminIdentity] = useState<{ name?: string; email?: string }>({});
 
   // Live state from API
   const [stats, setStats] = useState<Stats | null>(null);
@@ -148,7 +149,7 @@ export function AdminPortalClient({ initialTab = 'overview', initialPaymentOrder
         getBusinessClaims(),
         getListingActivity(selectedCity, selectedRange),
         getUserAccess(),
-        api.get<{ data: { finance_read?: boolean; finance_post?: boolean } }>('/admin/finance/capabilities'),
+        api.get<{ data: { finance_read?: boolean; finance_post?: boolean; display_name?: string; email?: string } }>('/admin/finance/capabilities'),
       ]);
 
       setStats(s);
@@ -170,6 +171,10 @@ export function AdminPortalClient({ initialTab = 'overview', initialPaymentOrder
       setUserAccess(access.users);
       setCanManageRoles(access.canManageRoles);
       setFinanceCapabilities({ finance_read: capabilities.data?.data?.finance_read === true, finance_post: capabilities.data?.data?.finance_post === true });
+      setAdminIdentity({
+        name: capabilities.data?.data?.display_name,
+        email: capabilities.data?.data?.email,
+      });
       setAccessError(null);
       setAccessLoading(false);
     } catch (err) {
@@ -361,6 +366,8 @@ export function AdminPortalClient({ initialTab = 'overview', initialPaymentOrder
         onRefresh={initSessionAndLoad}
         onSignOut={handleSignOut}
         onSelectRecord={openSearchRecord}
+        adminName={adminIdentity.name}
+        adminEmail={adminIdentity.email}
       />
 
       {/* Main Layout: Sidebar + Dynamic View */}

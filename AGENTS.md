@@ -473,3 +473,63 @@ Authoritative showcase reference: `Abashyaka UI_UX App Showcase.png` (archived i
     - Interactive Hotel Room Booking Sheet: Check-in/Check-out stay duration, guest count, room tier selection, amenities showcase, and confirmed stay voucher dialog.
     - Seed Data: Seeded 8 authentic Odia & Mughlai dishes for *Spice Garden Restaurant* (Bhubaneswar) and luxury 5-star beachfront *Mayfair Coastal Lagoon & Resort* (Puri) with 3 room tiers.
     - Verification: `flutter analyze` 100% clean with zero errors, zero warnings.
+
+---
+
+## Current Implementation Status, Pending Items & Build Commands (December 2026)
+
+### Already Implemented (Active on `abashyaka-dev-16-production`)
+- **Commerce, GST, HSN/SAC & Billing:**
+  - Server-authoritative GST calculation (`order_tax_snapshots` & `order_line_tax_components`): inclusive/exclusive product GST + 18% GST on delivery/platform charges, CGST/SGST split, no double-counting.
+  - Customer `ORDER BILL SUMMARY` PDF with rounded Abashyaka logo, Odia header, GSTIN/FSSAI, HSN/SAC column, and GST summary.
+  - Admin **GST Tax Master → Product GST & HSN** (`GET /api/v1/admin/products`, `POST /api/v1/admin/products/{productId}/tax`) and **Merchant Registry → Product Catalog** (Selling price, MRP, Unit/Pack, HSN/SAC, GST bps, Tax-inclusive).
+  - **Accounting & Reports:** `gstr1_hsn_summary` (**GSTR-1 Table 12 (HSN summary)**) export; **TCS & TDS Withholdings:** `POST /api/v1/admin/finance/withholdings/challan-match` (**Challan Reconciliation**).
+- **COD Accountability, Rider Earnings & Settlements:**
+  - Rider decimal COD remittance support (`apps/mobile/lib/core/screens/rider_workspace_screen.dart`), Admin COD verification (`CODFinanceView.tsx`), and strict COD-to-earnings isolation (`COD_REMITTANCE_REQUIRED`).
+  - Migration `109_qa_rider_treasury_allow_statutory.sql` + `riderearnings/service.go` updated so QA rider treasury & earnings operate alongside statutory tax/billing flags.
+  - Admin `RepriceUnpriced` (`POST /api/v1/admin/finance/riders/{riderId}/reprice-unpriced`) inserting append-only `'correction'` entries, plus `Reprice unpriced` UI button in `RiderTreasuryPanel.tsx`.
+  - Admin Beneficiary Queue (`GET /api/v1/admin/finance/beneficiaries`), full statutory deduction columns on Payables, Rider COD/earnings readiness table, T+1/UTR batch filter, and signed-in Admin identity in `AdminHeader.tsx`.
+  - Automated T+1 scheduled settlement draft batching worker (`RunScheduledSettlementWorker`, gated on `MERCHANT_SETTLEMENT_SCHEDULE_ENABLED=true`).
+  - Merchant mobile app: `GST X%` badge in `merchant_catalog_screen.dart` and non-overlapping `Statements` / `Invoices & Billing` bar in `merchant_earnings_screen.dart`.
+- **Production Provider Interfaces & Live Paths (Fail-Closed Until Keys Added):**
+  - `backend/pkg/config/config.go`, `backend/internal/payments/production_providers.go`, `backend/internal/payouts/production_providers.go`: Razorpay / RazorpayX and Cashfree PG / Cashfree Payouts adapters, constant-time HMAC-SHA256 webhooks, and `ProductionProviderForConfig` factories.
+  - `backend/internal/merchantfinance/service.go` & `backend/internal/codcash/service.go`: Live-mode paths (`APP_ENV=production|staging`, `MERCHANT_SETTLEMENT_LIVE_ENABLED=true`, `real_money_enabled=true`, `b.is_synthetic=false`), keeping `real_money_enabled = false` until live credentials are supplied.
+- **Operational Guides (`docs/operations/`):**
+  - `SETTLEMENT_OPERATIONS_GUIDE.md`, `LIVE_PAYMENT_PAYOUT_ACTIVATION_GUIDE.md`, `PRODUCTION_FINANCE_USER_GUIDE.md`, `PRODUCTION_IMPLEMENTATION_PLAN.md`.
+
+### Pending (Requires Live Provider Credentials / Final Cutover)
+- **Payment & Payout Provider Credentials:** Add Razorpay/RazorpayX or Cashfree/Cashfree Payouts keys & webhook secrets to `/opt/abashyaka/secrets/deployment.env` and wire the Flutter live UPI checkout SDK (`razorpay://` / `cashfree://`) in `apps/mobile`.
+- **Real SMS OTP:** Configure `SMS_PROVIDER=fast2sms` credentials and set `FCM_TEST_OTP_ENABLED=false` for physical device testing.
+- **Production Cutover:** Set `APP_ENV=production`, `MERCHANT_SETTLEMENT_LIVE_ENABLED=true`, `MERCHANT_SETTLEMENT_SCHEDULE_ENABLED=true`, and enable live flags in `financial_feature_config` (disabling all `sandbox_*` flags) per `docs/operations/LIVE_PAYMENT_PAYOUT_ACTIVATION_GUIDE.md`.
+- **Verification & Parity:** Run the full Go integration suite with a disposable `TEST_DATABASE_DSN` (PostGIS) and verify `apps/merchant-web` parity for the updated GST/TCS/TDS and PDF views.
+
+### Authoritative Build, Test & Deploy Commands (Windows Host → WSL)
+
+- **Backend Go Tests:**
+  ```powershell
+  wsl bash -lc "cd /mnt/d/abashyaka-hub/backend && go test -count=1 ./..."
+  ```
+- **Build & Deploy Go API + Admin Web Portal (Docker Compose):**
+  ```powershell
+  wsl bash -lc "cd /mnt/d/abashyaka-hub/deploy/abashyaka && docker compose --env-file /opt/abashyaka/secrets/deployment.env up -d --build api admin"
+  ```
+- **Build & Deploy Full Stack (API, Admin Web, Merchant Web, Customer Web, Nginx):**
+  ```powershell
+  wsl bash -lc "cd /mnt/d/abashyaka-hub/deploy/abashyaka && docker compose --env-file /opt/abashyaka/secrets/deployment.env up -d --build"
+  ```
+- **Flutter Static Analysis (Targeted File):**
+  ```powershell
+  wsl bash -lc "cd /mnt/d/abashyaka-hub/apps/mobile && flutter analyze lib/core/screens/merchant_catalog_screen.dart"
+  ```
+- **Build Authoritative Development Debug APK (QA / Multi-Emulator):**
+  ```powershell
+  wsl bash -lc "cd /mnt/d/abashyaka-hub/apps/mobile && flutter build apk --debug --no-pub --flavor development --dart-define=API_BASE_URL=https://api.abashyaka.com --dart-define=FCM_TEST_OTP_ENABLED=true --dart-define=GOOGLE_SERVER_CLIENT_ID=666331814501-v2vtkg0t27b5ld6edavtqkm8dlkr94l3.apps.googleusercontent.com"
+  ```
+- **Install APK on Assigned Emulators:**
+  ```powershell
+  $apk = "d:\abashyaka-hub\apps\mobile\build\app\outputs\flutter-apk\app-development-debug.apk"
+  (Get-FileHash $apk -Algorithm SHA256).Hash
+  adb -s emulator-5554 install -r $apk
+  adb -s emulator-5556 install -r $apk
+  adb -s emulator-5558 install -r $apk
+  ```

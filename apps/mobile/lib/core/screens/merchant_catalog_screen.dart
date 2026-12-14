@@ -500,6 +500,27 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
                         if (p.unitLabel case final String unit
                             when unit.isNotEmpty)
                           Text(unit, style: const TextStyle(fontSize: 12)),
+                        if (p.gstRateBasisPoints case final int bps when bps > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF00545B).withValues(
+                                alpha: 0.1,
+                              ),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              'GST ${(bps / 100).toStringAsFixed(bps % 100 == 0 ? 0 : 1)}%',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF00545B),
+                              ),
+                            ),
+                          ),
                         _buildStockStatusBadge(p.stockStatus),
                       ],
                     ),
