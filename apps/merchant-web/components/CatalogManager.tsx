@@ -63,6 +63,9 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
   const [newProductStock, setNewProductStock] = useState('in_stock');
   const [newProductDescription, setNewProductDescription] = useState('');
   const [uploadedImageUrl, setUploadedImageUrl] = useState('');
+  const [gstRateBps, setGstRateBps] = useState('0');
+  const [customGstMode, setCustomGstMode] = useState(false);
+  const [customGstPercent, setCustomGstPercent] = useState('');
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
@@ -95,7 +98,9 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
       available_quantity: finite ? number('quantity') : null,
       ...(field('unit') ? { unit_label: field('unit') } : {}),
       mrp: number('mrp'),
-      gst_rate_bps: number('gst'),
+      gst_rate_bps: customGstMode
+        ? Math.max(0, Math.min(10000, Math.round((parseFloat(customGstPercent) || 0) * 100)))
+        : (parseInt(gstRateBps, 10) || 0),
       barcode: field('barcode'),
       grocery_category: field('grocery_category'),
       ...(allowDietary ? { dietary_type: field('dietary_type') } : {}),
@@ -189,6 +194,7 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
               onClick={() => {
                 setEditingProduct(null); setNewProductName(''); setNewProductPrice(''); setNewProductStock('in_stock');
                 setNewProductDescription(''); setUploadedImageUrl(''); setProductError(''); setUploadError(null);
+                setGstRateBps('0'); setCustomGstMode(false); setCustomGstPercent('');
                 setPacks([]); setPacksChanged(false); setFinite(false); setIsAddProductOpen(true);
               }}
               className="flex items-center space-x-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-primary-dark transition-colors"
@@ -250,6 +256,11 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
                     <span className="text-base font-black text-slateText-main">
                       ₹{p.price}
                     </span>
+                    {p.gstRateBps != null && p.gstRateBps > 0 && (
+                      <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 border border-amber-200">
+                        GST {Number((p.gstRateBps / 100).toFixed(2))}%
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -259,7 +270,19 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
                 >
                   {p.stockStatus === 'in_stock' ? 'Mark Out of Stock' : 'Mark In Stock'}
                 </button>
-                <button aria-label={`Edit ${p.name}`} onClick={() => { setEditingProduct(p); setPacks(p.packs ?? []); setPacksChanged(false); setFinite(p.inventoryMode === 'finite'); setNewProductName(p.name); setNewProductPrice(String(p.price)); setNewProductDescription(p.description); setNewProductStock(p.stockStatus); setUploadedImageUrl(p.imageUrl || ''); setIsAddProductOpen(true); }} className="ml-2 rounded-lg border border-borderMuted p-2 text-slateText-secondary hover:bg-blue-50 hover:text-primary"><Pencil size={14}/></button>
+                <button aria-label={`Edit ${p.name}`} onClick={() => {
+                  const bps = p.gstRateBps ?? 0;
+                  const presets = Array.from(new Set([0, 500, 1200, 1800, 2800, 4000, ...gstOptions]));
+                  setEditingProduct(p); setPacks(p.packs ?? []); setPacksChanged(false); setFinite(p.inventoryMode === 'finite');
+                  setNewProductName(p.name); setNewProductPrice(String(p.price)); setNewProductDescription(p.description);
+                  setNewProductStock(p.stockStatus); setUploadedImageUrl(p.imageUrl || '');
+                  if (presets.includes(bps)) {
+                    setCustomGstMode(false); setGstRateBps(String(bps)); setCustomGstPercent('');
+                  } else {
+                    setCustomGstMode(true); setGstRateBps(String(bps)); setCustomGstPercent(String(bps / 100));
+                  }
+                  setIsAddProductOpen(true);
+                }} className="ml-2 rounded-lg border border-borderMuted p-2 text-slateText-secondary hover:bg-blue-50 hover:text-primary"><Pencil size={14}/></button>
                 <button onClick={() => onDeleteProduct(p)} className="ml-2 rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50">Delete</button>
               </div>
             </div>
@@ -376,10 +399,63 @@ export const CatalogManager: React.FC<CatalogManagerProps> = ({
               <div className="grid gap-3 sm:grid-cols-2 [&_label]:text-xs [&_input:not([type=checkbox])]:block [&_input:not([type=checkbox])]:w-full [&_input:not([type=checkbox])]:rounded-lg [&_input:not([type=checkbox])]:border [&_input:not([type=checkbox])]:p-2">
                 <label>Unit<input name="unit" defaultValue={editingProduct?.unitLabel} maxLength={40} /></label>
                 <label>MRP (₹)<input name="mrp" type="number" min={0} step="0.01" defaultValue={editingProduct?.mrp} /></label>
-                <label>GST rate (basis points)<input name="gst" list="merchant-gst-rates" type="number" min={0} max={10000} defaultValue={editingProduct?.gstRateBps} /></label>
-                <datalist id="merchant-gst-rates">
-                  {gstOptions.map((rate) => <option key={rate} value={rate} label={`${rate / 100}%`} />)}
-                </datalist>
+                <div className="sm:col-span-2 space-y-1.5">
+                  <span className="block text-xs font-semibold text-slateText-main">GST Rate (%)</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Array.from(new Set([0, 500, 1200, 1800, 2800, 4000, ...gstOptions]))
+                      .sort((a, b) => a - b)
+                      .map((bps) => {
+                        const active = !customGstMode && gstRateBps === String(bps);
+                        return (
+                          <button
+                            key={bps}
+                            type="button"
+                            onClick={() => { setCustomGstMode(false); setGstRateBps(String(bps)); }}
+                            className={`rounded-lg px-2.5 py-1 text-xs font-bold border transition-colors ${
+                              active
+                                ? 'bg-primary text-white border-primary'
+                                : 'bg-background text-slateText-main border-borderMuted hover:border-primary'
+                            }`}
+                          >
+                            {bps === 0 ? '0% (Exempt)' : `${Number((bps / 100).toFixed(2))}%`}
+                          </button>
+                        );
+                      })}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomGstMode(true);
+                        if (!customGstPercent && gstRateBps !== '0') {
+                          setCustomGstPercent(String(Number(gstRateBps) / 100));
+                        }
+                      }}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-bold border transition-colors ${
+                        customGstMode
+                          ? 'bg-primary text-white border-primary'
+                          : 'bg-background text-slateText-main border-borderMuted hover:border-primary'
+                      }`}
+                    >
+                      Custom %
+                    </button>
+                  </div>
+                  {customGstMode && (
+                    <div className="flex items-center gap-2 pt-1">
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.01"
+                        placeholder="Enter custom GST % (e.g. 3 or 12.5)"
+                        value={customGstPercent}
+                        onChange={(e) => setCustomGstPercent(e.target.value)}
+                        className="w-48 rounded-lg border border-borderMuted bg-background p-2 text-xs text-slateText-main focus:border-primary focus:outline-none"
+                      />
+                      <span className="text-[11px] text-slateText-secondary">
+                        = {Math.max(0, Math.min(10000, Math.round((parseFloat(customGstPercent) || 0) * 100)))} bps
+                      </span>
+                    </div>
+                  )}
+                </div>
                 <label>Barcode<input name="barcode" defaultValue={editingProduct?.barcode} /></label>
                 <label>Grocery category<input name="grocery_category" defaultValue={editingProduct?.groceryCategory} /></label>
                 {allowDietary && <label>Dietary type <select name="dietary_type" defaultValue={editingProduct?.dietaryType ?? ''}>

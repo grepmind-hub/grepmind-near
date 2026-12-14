@@ -81,6 +81,8 @@ export interface MerchantFinanceOverview {
 export interface MerchantPayableRow {
   id: string; order_id: string; reference_code: string; currency: string;
   customer_gross_minor: number; partner_gross_minor: number; commission_minor: number;
+  product_gst_collected_minor?: number; commission_gst_minor?: number;
+  gst_tcs_minor?: number; income_tax_tds_minor?: number;
   net_payable_minor: number; payment_source: string; policy_version: number;
   created_at: string; adjustment_minor: number; state: string;
 }

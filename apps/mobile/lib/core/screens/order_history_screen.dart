@@ -2,16 +2,19 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:printing/printing.dart';
 import 'package:abashyaka_mobile/core/models/customer_order.dart';
 import 'package:abashyaka_mobile/core/providers/app_provider.dart';
 import 'package:abashyaka_mobile/core/providers/cart_provider.dart';
 import 'package:abashyaka_mobile/core/providers/customer_orders_provider.dart';
+import 'package:abashyaka_mobile/core/screens/billing_pdf_viewer_screen.dart';
 import 'package:abashyaka_mobile/core/screens/checkout_review_screen.dart';
 import 'package:abashyaka_mobile/core/screens/customer_cart_screen.dart';
 import 'package:abashyaka_mobile/core/screens/order_tracking_screen.dart';
 import 'package:abashyaka_mobile/core/models/business.dart';
 import 'package:abashyaka_mobile/core/network/api_client.dart';
 import 'package:abashyaka_mobile/core/screens/service_request_status_screen.dart';
+import 'package:abashyaka_mobile/core/services/billing_document_service.dart';
 import 'package:abashyaka_mobile/core/theme/app_theme.dart';
 import 'package:abashyaka_mobile/core/widgets/category_placeholder.dart';
 
@@ -686,11 +689,9 @@ class _OrderCard extends ConsumerWidget {
   }
 
   void _showReceipt(BuildContext context) {
-    showModalBottomSheet<void>(
+    showDialog<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => _ReceiptModalSheet(order: order),
+      builder: (ctx) => _ReceiptBillDialog(order: order),
     );
   }
 
@@ -1006,332 +1007,479 @@ class _OrderCard extends ConsumerWidget {
   }
 }
 
-/// Point 2: 2026 Digital Receipt Bottom Sheet
-class _ReceiptModalSheet extends StatelessWidget {
+/// Order Bill Dialog with View & Download PDF options
+class _ReceiptBillDialog extends StatefulWidget {
   final CustomerOrder order;
 
-  const _ReceiptModalSheet({required this.order});
+  const _ReceiptBillDialog({required this.order});
+
+  @override
+  State<_ReceiptBillDialog> createState() => _ReceiptBillDialogState();
+}
+
+class _ReceiptBillDialogState extends State<_ReceiptBillDialog> {
+  BillingDocument? _readyDoc;
+  bool _loadingDoc = true;
+  bool _downloading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDocument();
+  }
+
+  Future<void> _loadDocument() async {
+    try {
+      final res = await apiClient.get('/orders/${widget.order.id}/documents');
+      final raw = res.data is List
+          ? res.data as List<dynamic>
+          : (res.data as Map<String, dynamic>?)?['data'] as List<dynamic>? ??
+              const [];
+      final docs = raw
+          .whereType<Map<String, dynamic>>()
+          .map(BillingDocument.fromJson)
+          .toList(growable: false);
+      BillingDocument? picked;
+      for (final d in docs) {
+        if (d.pdfStatus == 'generated') {
+          picked = d;
+          break;
+        }
+      }
+      picked ??= docs.isNotEmpty ? docs.first : null;
+      if (!mounted) return;
+      setState(() {
+        _readyDoc = picked;
+        _loadingDoc = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingDoc = false);
+    }
+  }
+
+  String? get _docId {
+    final doc = _readyDoc;
+    if (doc != null && doc.id.isNotEmpty) return doc.id;
+    final fallback = widget.order.billingDocumentId ?? '';
+    return fallback.isNotEmpty ? fallback : null;
+  }
+
+  String get _docNumber {
+    final doc = _readyDoc;
+    if (doc != null && doc.documentNumber.isNotEmpty) {
+      return doc.documentNumber;
+    }
+    final fallback = widget.order.billingDocumentNumber ?? '';
+    if (fallback.isNotEmpty) return fallback;
+    final id = widget.order.id;
+    return 'BILL-${id.length > 8 ? id.substring(0, 8).toUpperCase() : id.toUpperCase()}';
+  }
+
+  Future<void> _viewBillPdf() async {
+    final docId = _docId;
+    if (docId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Official PDF bill is not generated for this order yet.'),
+        ),
+      );
+      return;
+    }
+    final docNum = _docNumber;
+    final isSynthetic = _readyDoc?.isSyntheticQa ?? false;
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    navigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) => BillingPdfViewerScreen(
+          title: docNum,
+          documentNumber: docNum,
+          pdfPath: '/billing/documents/$docId/pdf',
+          service: BillingDocumentService(apiClient.dio),
+          isSyntheticQa: isSynthetic,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _downloadBillPdf() async {
+    final docId = _docId;
+    if (docId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Official PDF bill is not generated for this order yet.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _downloading = true);
+    try {
+      final service = BillingDocumentService(apiClient.dio);
+      final bytes = await service.fetchPdfBytes('/billing/documents/$docId/pdf');
+      await Printing.sharePdf(
+        bytes: bytes,
+        filename: BillingDocumentService.sanitizeFilename(_docNumber),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not download PDF bill. Please try again.')),
+      );
+    } finally {
+      if (mounted) setState(() => _downloading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: context.abashyaka.card,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+    final order = widget.order;
+    final palette = context.abashyaka;
+    return Dialog(
+      backgroundColor: palette.card,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: palette.border),
       ),
-      padding: EdgeInsets.fromLTRB(
-        20,
-        12,
-        20,
-        MediaQuery.of(context).padding.bottom + 20,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Drag handle
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: context.abashyaka.border,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-
-          // Header
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Column(
+              // Header
+              Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Text(
-                        order.businessName,
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: context.abashyaka.textPrimary,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                order.businessName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                  color: palette.textPrimary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Icon(
+                              Icons.verified_rounded,
+                              size: 16,
+                              color: palette.accent,
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      Icon(
-                        Icons.verified_rounded,
-                        size: 16,
-                        color: context.abashyaka.accent,
-                      ),
-                    ],
+                        const SizedBox(height: 3),
+                        Text(
+                          'Order #${order.id.length > 8 ? order.id.substring(0, 8).toUpperCase() : order.id.toUpperCase()}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: palette.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    'Order #${order.id.length > 8 ? order.id.substring(0, 8).toUpperCase() : order.id.toUpperCase()}',
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.successSurface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: palette.success.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Text(
+                      order.statusDisplay.toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color: palette.success,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    onPressed: () => Navigator.pop(context),
+                    icon: Icon(Icons.close, size: 18, color: palette.textSecondary),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 12),
+              Divider(color: palette.border),
+              const SizedBox(height: 10),
+
+              // Itemized Table
+              Text(
+                'ITEMS BREAKDOWN (${order.items.length})',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: palette.textMuted,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              const SizedBox(height: 8),
+
+              if (order.items.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Text(
+                    order.orderType == OrderType.tableReservation
+                        ? 'Table reservation for ${order.tableGuests ?? 2} guests'
+                        : 'Order package fulfillment',
                     style: TextStyle(
-                      fontSize: 12,
-                      color: context.abashyaka.textSecondary,
+                      fontSize: 13,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                )
+              else
+                for (final item in order.items)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${item.quantity}x ${item.name}',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '₹${item.subtotal.toStringAsFixed(2)}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+              const SizedBox(height: 10),
+              Divider(color: palette.border),
+              const SizedBox(height: 8),
+
+              // Total Calculation
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Item total',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                  Text(
+                    '₹${order.itemTotal > 0 ? order.itemTotal.toStringAsFixed(2) : order.grandTotal.toStringAsFixed(2)}',
+                    style: TextStyle(
+                      fontSize: 13,
                       fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
                     ),
                   ),
                 ],
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: context.abashyaka.successSurface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: context.abashyaka.success.withValues(alpha: 0.25),
+              const SizedBox(height: 4),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Delivery fee',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: palette.textSecondary,
+                    ),
                   ),
-                ),
-                child: Text(
-                  order.statusDisplay.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: context.abashyaka.success,
+                  Text(
+                    order.deliveryFee > 0
+                        ? '₹${order.deliveryFee.toStringAsFixed(2)}'
+                        : 'FREE',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: palette.success,
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
-          ),
-
-          const SizedBox(height: 16),
-          Divider(color: context.abashyaka.border),
-          const SizedBox(height: 12),
-
-          // Itemized Table
-          Text(
-            'ITEMS BREAKDOWN (${order.items.length})',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              color: context.abashyaka.textMuted,
-              letterSpacing: 0.5,
-            ),
-          ),
-          const SizedBox(height: 8),
-
-          if (order.items.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                order.orderType == OrderType.tableReservation
-                    ? 'Table reservation for ${order.tableGuests ?? 2} guests'
-                    : 'Order package fulfillment',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: context.abashyaka.textSecondary,
-                ),
-              ),
-            )
-          else
-            for (final item in order.items)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
+              if (order.tax > 0) ...[
+                const SizedBox(height: 4),
+                Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: Text(
-                        '${item.quantity}x ${item.name}',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: context.abashyaka.textPrimary,
-                        ),
+                    Text(
+                      'Taxes & Charges (GST)',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: palette.textSecondary,
                       ),
                     ),
                     Text(
-                      '₹${item.subtotal.toStringAsFixed(2)}',
+                      '₹${order.tax.toStringAsFixed(2)}',
                       style: TextStyle(
                         fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: context.abashyaka.textPrimary,
+                        fontWeight: FontWeight.w600,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 8),
+              Divider(color: palette.border),
+              const SizedBox(height: 8),
+
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Grand Total',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    '₹${order.grandTotal.toStringAsFixed(2)}',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      color: palette.success,
+                    ),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: palette.cardElevated,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: palette.border),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.payment_rounded,
+                      size: 16,
+                      color: palette.success,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Payment: ${order.paymentMethod?.toUpperCase() ?? (order.paymentStatus == 'paid' ? 'PAID ONLINE' : 'CASH ON DELIVERY')}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: palette.textSecondary,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
 
-          const SizedBox(height: 12),
-          Divider(color: context.abashyaka.border),
-          const SizedBox(height: 10),
-
-          // Total Calculation
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Item total',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: context.abashyaka.textSecondary,
-                ),
-              ),
-              Text(
-                '₹${order.itemTotal > 0 ? order.itemTotal.toStringAsFixed(2) : order.grandTotal.toStringAsFixed(2)}',
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Delivery fee',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: context.abashyaka.textSecondary,
-                ),
-              ),
-              Text(
-                order.deliveryFee > 0
-                    ? '₹${order.deliveryFee.toStringAsFixed(2)}'
-                    : 'FREE',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: context.abashyaka.success,
-                ),
-              ),
-            ],
-          ),
-          if (order.tax > 0) ...[
-            const SizedBox(height: 4),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Taxes & Charges',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: context.abashyaka.textSecondary,
-                  ),
-                ),
-                Text(
-                  '₹${order.tax.toStringAsFixed(2)}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ],
-          const SizedBox(height: 8),
-          Divider(color: context.abashyaka.border),
-          const SizedBox(height: 8),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Grand Total',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: context.abashyaka.textPrimary,
-                ),
-              ),
-              Text(
-                '₹${order.grandTotal.toStringAsFixed(2)}',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  color: context.abashyaka.success,
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: context.abashyaka.cardElevated,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: context.abashyaka.border),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.payment_rounded,
-                  size: 16,
-                  color: context.abashyaka.success,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'Payment: ${order.paymentMethod?.toUpperCase() ?? (order.paymentStatus == 'paid' ? 'PAID ONLINE' : 'CASH ON DELIVERY')}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: context.abashyaka.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: context.abashyaka.success,
-                    side: const BorderSide(color: Color(0xFFB8F2DC)),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                  onPressed: () {
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Receipt downloaded to device.'),
+              if (_loadingDoc)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Row(
+                    children: [
+                      const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       ),
-                    );
-                  },
-                  icon: const Icon(Icons.download_rounded, size: 18),
-                  label: const Text(
-                    'Download',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Checking invoice PDF...',
+                        style: TextStyle(fontSize: 12, color: palette.textSecondary),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF059669),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: palette.success,
+                        side: BorderSide(color: palette.success.withValues(alpha: 0.4)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      onPressed: (_loadingDoc || _downloading) ? null : _downloadBillPdf,
+                      icon: _downloading
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.download_rounded, size: 18),
+                      label: Text(
+                        _downloading ? 'Saving...' : 'Download',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
                     ),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
                   ),
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text(
-                    'Close',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF059669),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      onPressed: _loadingDoc ? null : _viewBillPdf,
+                      icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                      label: const Text(
+                        'View',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
