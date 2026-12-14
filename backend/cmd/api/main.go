@@ -211,7 +211,7 @@ func main() {
 func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *moderation.Service, mediaSvc *media.Service, notifHub *notifications.Hub, opsSvc *operations.Service, platformCommerceSvc *platformcommerce.Service, services ...any) *http.ServeMux {
 	mux := http.NewServeMux()
 	fulfillmentSvc := platformfulfillment.NewService(authSvc.DB())
-	paymentSvc := payments.NewServiceWithProvider(authSvc.DB(), payments.ProviderForEnvironment(config.Load().Env))
+	paymentSvc := payments.NewServiceWithProvider(authSvc.DB(), payments.ProductionProviderForConfig(config.Load()))
 	if opsSvc != nil {
 		opsSvc.SetSandboxUPIAvailability(paymentSvc.MerchantSandboxAvailable)
 	}
@@ -387,13 +387,9 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	})
 	billingSvc := billing.NewService(authSvc.DB())
 	stage3Svc := stage3ops.NewService(authSvc.DB())
-	var payoutProvider payouts.PayoutProvider
-	if config.Load().Env == "qa" || config.Load().Env == "test" {
-		payoutProvider = payouts.NewIsolatedQAPayoutProvider([]byte(os.Getenv("PAYOUT_SANDBOX_WEBHOOK_SECRET")))
-	} else {
-		payoutProvider = payouts.NewDisabledProductionProvider("production payouts disabled")
-	}
-	payoutSvc := payouts.NewService(authSvc.DB(), payoutProvider, config.Load().Env)
+	cfg := config.Load()
+	payoutProvider := payouts.ProductionProviderForConfig(cfg)
+	payoutSvc := payouts.NewService(authSvc.DB(), payoutProvider, cfg.Env)
 	riderSvc, riderSvcErr := riders.NewService(authSvc.DB(), config.Load())
 	var dispatchSvc *deliverydispatch.Service
 	var earningsSvc *riderearnings.Service
@@ -1529,8 +1525,8 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 		}
 		writeJSON(w, 200, res)
 	}))
-	mux.HandleFunc("POST /api/v1/payouts/webhooks/abashyaka_qa_payout", func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
+	mux.HandleFunc("POST /api/v1/payouts/webhooks/{provider}", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 64*1024))
 		if err := payoutSvc.ProcessWebhook(r.Context(), r.Header, body); err != nil {
 			writeError(w, 400, "WEBHOOK_FAILED", err.Error())
 			return

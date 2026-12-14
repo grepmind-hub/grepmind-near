@@ -51,7 +51,11 @@ func (s *Service) allowed(ctx context.Context, tx *sqlx.Tx) bool {
 		return false
 	}
 	var enabled bool
-	return tx.GetContext(ctx, &enabled, `SELECT financial_posting_enabled AND sandbox_cod_enabled AND NOT upi_enabled AND NOT cod_enabled AND NOT merchant_settlement_enabled AND NOT real_money_enabled FROM financial_feature_config WHERE singleton=true`) == nil && enabled
+	return tx.GetContext(ctx, &enabled, `SELECT financial_posting_enabled AND (
+		(sandbox_cod_enabled AND NOT upi_enabled AND NOT cod_enabled AND NOT merchant_settlement_enabled AND NOT real_money_enabled)
+		OR
+		(cod_enabled AND real_money_enabled AND NOT sandbox_cod_enabled)
+	) FROM financial_feature_config WHERE singleton=true`) == nil && enabled
 }
 
 // RecordCollectionTx is called only after customer delivery OTP verification,

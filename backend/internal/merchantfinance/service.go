@@ -28,8 +28,13 @@ import (
 const merchantSimulatedSettlementTotalQuery = `SELECT COALESCE(sum(simulated_net_minor),0)::bigint FROM merchant_settlement_batches WHERE business_id=$1 AND status IN ('simulated','reconciled')`
 
 type Service struct {
-	db            *database.DB
-	qaEnvironment bool
+	db              *database.DB
+	qaEnvironment   bool
+	liveEnvironment bool
+}
+
+func (s *Service) availableEnvironment() bool {
+	return s.qaEnvironment || s.liveEnvironment
 }
 
 func merchantReadOnlyFinanceAvailable(liveSettlementEnabled, realMoneyEnabled bool) bool {
@@ -39,7 +44,13 @@ func merchantReadOnlyFinanceAvailable(liveSettlementEnabled, realMoneyEnabled bo
 const insertSettlementCreatedEventQuery = `INSERT INTO merchant_settlement_events(batch_id,actor_user_id,event_type,reason,metadata) VALUES($1,$2,'created','Settlement draft prepared for isolated simulation',jsonb_build_object('simulated_net_minor',$3::bigint,'funding_mode',$4::text))`
 
 func NewService(db *database.DB, environment string) *Service {
-	return &Service{db: db, qaEnvironment: environment == "qa" || environment == "test"}
+	isProd := environment == "production" || environment == "staging"
+	liveEnabled := isProd && strings.EqualFold(strings.TrimSpace(os.Getenv("MERCHANT_SETTLEMENT_LIVE_ENABLED")), "true")
+	return &Service{
+		db:              db,
+		qaEnvironment:   environment == "qa" || environment == "test",
+		liveEnvironment: liveEnabled,
+	}
 }
 
 type apiError struct {
@@ -84,11 +95,15 @@ func decode(w http.ResponseWriter, r *http.Request, out any) error {
 	return nil
 }
 func (s *Service) featureEnabled(ctx context.Context, tx *sqlx.Tx) bool {
-	if !s.qaEnvironment {
-		return false
+	if s.qaEnvironment {
+		var enabled bool
+		return tx.GetContext(ctx, &enabled, `SELECT financial_posting_enabled AND sandbox_merchant_settlement_enabled AND NOT upi_enabled AND NOT cod_enabled AND NOT merchant_settlement_enabled AND NOT real_money_enabled FROM financial_feature_config WHERE singleton=true`) == nil && enabled
 	}
-	var enabled bool
-	return tx.GetContext(ctx, &enabled, `SELECT financial_posting_enabled AND sandbox_merchant_settlement_enabled AND NOT upi_enabled AND NOT cod_enabled AND NOT merchant_settlement_enabled AND NOT real_money_enabled FROM financial_feature_config WHERE singleton=true`) == nil && enabled
+	if s.liveEnvironment {
+		var enabled bool
+		return tx.GetContext(ctx, &enabled, `SELECT financial_posting_enabled AND merchant_settlement_enabled AND real_money_enabled AND NOT sandbox_merchant_settlement_enabled FROM financial_feature_config WHERE singleton=true`) == nil && enabled
+	}
+	return false
 }
 func authorize(ctx context.Context, tx *sqlx.Tx, actor, permission string) error {
 	if err := financialledger.AuthorizeTx(ctx, tx, actor, permission); err != nil {
@@ -366,8 +381,8 @@ func resolvePaymentMethod(method, paymentStatus string, verifiedSandboxCapture b
 }
 
 func (s *Service) Accrue(w http.ResponseWriter, r *http.Request, actor string) {
-	if !s.qaEnvironment {
-		writeError(w, financeError(404, "NOT_FOUND", "Merchant finance simulation is available only in isolated QA."))
+	if !s.availableEnvironment() {
+		writeError(w, financeError(404, "NOT_FOUND", "Merchant finance is not enabled in this environment."))
 		return
 	}
 	orderID := r.PathValue("orderId")
@@ -392,15 +407,18 @@ func (s *Service) Accrue(w http.ResponseWriter, r *http.Request, actor string) {
 			FROM customer_orders o
 			JOIN businesses b ON b.id=o.business_id
 			LEFT JOIN order_tax_snapshots s ON s.order_id=o.id
-			WHERE o.id=$1 AND (o.order_source='platform_catalog' OR (o.order_source IN ('merchant','merchant_catalog') AND b.is_synthetic=true AND s.id IS NOT NULL)) FOR UPDATE OF o`, orderID).Scan(&business, &vertical, &orderSource, &orderStatus, &paymentStatus, &paymentMethod, &currency, &created, &customerGross, &bizSynthetic)
+			WHERE o.id=$1 AND (o.order_source='platform_catalog' OR (o.order_source IN ('merchant','merchant_catalog') AND s.id IS NOT NULL)) FOR UPDATE OF o`, orderID).Scan(&business, &vertical, &orderSource, &orderStatus, &paymentStatus, &paymentMethod, &currency, &created, &customerGross, &bizSynthetic)
 		if errors.Is(err, sql.ErrNoRows) {
 			return financeError(404, "NOT_FOUND", "Eligible order was not found.")
 		}
 		if err != nil {
 			return err
 		}
-		if !testing.Testing() && strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "qa") && !bizSynthetic {
+		if s.qaEnvironment && !testing.Testing() && !bizSynthetic {
 			return financeError(403, "SYNTHETIC_ISOLATION_REQUIRED", "Merchant payable simulation in QA is restricted to synthetic QA businesses.")
+		}
+		if s.liveEnvironment && bizSynthetic {
+			return financeError(403, "SYNTHETIC_BUSINESS_FORBIDDEN", "Synthetic QA businesses cannot accrue real-money payables in production.")
 		}
 		// Return the immutable result before re-resolving effective policies.
 		var postedPayable string
@@ -694,8 +712,8 @@ func (s *Service) ListEligibleOrders(w http.ResponseWriter, r *http.Request, act
 }
 
 func (s *Service) MerchantOverview(w http.ResponseWriter, r *http.Request, actor, business string) {
-	if !s.qaEnvironment {
-		writeError(w, financeError(404, "NOT_FOUND", "Merchant finance simulation is available only in isolated QA."))
+	if !s.availableEnvironment() {
+		writeError(w, financeError(404, "NOT_FOUND", "Merchant finance is not available in this environment."))
 		return
 	}
 	var result map[string]any
@@ -715,8 +733,11 @@ func (s *Service) MerchantOverview(w http.ResponseWriter, r *http.Request, actor
 		// when posting and sandbox settlement are disabled so merchants can see
 		// a truthful empty state. Continue to fail closed if live settlement or
 		// real-money processing is enabled in the QA database.
-		if !merchantReadOnlyFinanceAvailable(liveSettlementEnabled, realMoneyEnabled) {
+		if s.qaEnvironment && !merchantReadOnlyFinanceAvailable(liveSettlementEnabled, realMoneyEnabled) {
 			return financeError(503, "FINANCE_UNAVAILABLE", "Merchant finance visibility is unavailable while live money movement is enabled.")
+		}
+		if s.liveEnvironment && (!liveSettlementEnabled || !realMoneyEnabled) {
+			return financeError(503, "FINANCE_UNAVAILABLE", "Live merchant settlement is disabled.")
 		}
 		result = map[string]any{}
 		var currency string
@@ -747,8 +768,8 @@ func (s *Service) MerchantOverview(w http.ResponseWriter, r *http.Request, actor
 }
 
 func (s *Service) MerchantPayables(w http.ResponseWriter, r *http.Request, actor, business string) {
-	if !s.qaEnvironment {
-		writeError(w, financeError(404, "NOT_FOUND", "Merchant finance simulation is available only in isolated QA."))
+	if !s.availableEnvironment() {
+		writeError(w, financeError(404, "NOT_FOUND", "Merchant finance is not available in this environment."))
 		return
 	}
 	var rows []map[string]any
@@ -772,8 +793,8 @@ func (s *Service) MerchantPayables(w http.ResponseWriter, r *http.Request, actor
 }
 
 func (s *Service) MerchantSettlements(w http.ResponseWriter, r *http.Request, actor, business string) {
-	if !s.qaEnvironment {
-		writeError(w, financeError(404, "NOT_FOUND", "Merchant finance simulation is available only in isolated QA."))
+	if !s.availableEnvironment() {
+		writeError(w, financeError(404, "NOT_FOUND", "Merchant finance is not available in this environment."))
 		return
 	}
 	var rows []map[string]any
@@ -879,8 +900,8 @@ func reservedFundingRelation(ctx context.Context, tx *sqlx.Tx) (string, error) {
 }
 
 func (s *Service) CreateSettlement(w http.ResponseWriter, r *http.Request, actor string) {
-	if !s.qaEnvironment {
-		writeError(w, financeError(404, "NOT_FOUND", "Merchant finance simulation is available only in isolated QA."))
+	if !s.availableEnvironment() {
+		writeError(w, financeError(404, "NOT_FOUND", "Merchant finance is not available in this environment."))
 		return
 	}
 	var in createBatchInput
@@ -1132,8 +1153,8 @@ func (s *Service) ListSettlements(w http.ResponseWriter, r *http.Request, actor 
 }
 
 func (s *Service) TransitionSettlement(w http.ResponseWriter, r *http.Request, actor, action string) {
-	if !s.qaEnvironment {
-		writeError(w, financeError(404, "NOT_FOUND", "Merchant finance simulation is available only in isolated QA."))
+	if !s.availableEnvironment() {
+		writeError(w, financeError(404, "NOT_FOUND", "Merchant finance is not available in this environment."))
 		return
 	}
 	var in struct {

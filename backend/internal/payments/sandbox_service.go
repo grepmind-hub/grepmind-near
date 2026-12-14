@@ -34,8 +34,8 @@ type paymentAttempt struct {
 // outside the database transaction. The provider idempotency reference is
 // stable so retrying an ambiguous call cannot create another sandbox session.
 func (s *Service) CreateSandboxSession(w http.ResponseWriter, r *http.Request, userID string) {
-	if s.provider == nil || s.provider.Name() != sandboxProviderName {
-		writeFailure(w, http.StatusServiceUnavailable, "SANDBOX_PROVIDER_DISABLED", "Sandbox payments are unavailable.")
+	if s.provider == nil || s.provider.Name() == "unconfigured" {
+		writeFailure(w, http.StatusServiceUnavailable, "SANDBOX_PROVIDER_DISABLED", "Payment provider is unavailable.")
 		return
 	}
 	if r.ContentLength > 0 {
@@ -76,8 +76,13 @@ func (s *Service) CreateSandboxSession(w http.ResponseWriter, r *http.Request, u
 		if err := tx.QueryRowxContext(r.Context(), `SELECT sandbox_payment_enabled,payment_attempt_creation_enabled,upi_enabled,real_money_enabled FROM financial_feature_config WHERE singleton=true FOR SHARE`).Scan(&sandboxEnabled, &attemptEnabled, &upiEnabled, &realMoney); err != nil {
 			return err
 		}
-		if !sandboxEnabled || !attemptEnabled || upiEnabled || realMoney {
+		isSandbox := s.provider.Name() == sandboxProviderName
+		isLive := s.provider.Name() == providerRazorpay || s.provider.Name() == providerCashfree
+		if isSandbox && (!sandboxEnabled || !attemptEnabled || upiEnabled || realMoney) {
 			return &apiFailure{503, "SANDBOX_PROVIDER_DISABLED", "Sandbox payment sessions are disabled."}
+		}
+		if isLive && (!attemptEnabled || !upiEnabled || !realMoney || sandboxEnabled) {
+			return &apiFailure{503, "PAYMENT_PROVIDER_DISABLED", "Live UPI payment sessions are disabled."}
 		}
 		var intentID string
 		var amount int64
@@ -200,9 +205,16 @@ func (s *Service) ReceiveSandboxWebhook(w http.ResponseWriter, r *http.Request) 
 		writeFailure(w, 401, "WEBHOOK_SIGNATURE_INVALID", "Provider webhook authentication failed.")
 		return
 	}
-	if verified.Provider != sandboxProviderName || verified.EventID == "" || verified.ProviderReference == "" || verified.AmountMinor <= 0 || verified.Currency != "INR" || !validProviderStatus(verified.Status) || verified.EventAt.IsZero() {
+	if verified.Provider != s.provider.Name() || verified.EventID == "" || verified.ProviderReference == "" || verified.AmountMinor <= 0 || verified.Currency != "INR" || !validProviderStatus(verified.Status) || verified.EventAt.IsZero() {
 		writeFailure(w, 400, "WEBHOOK_EVENT_INVALID", "Provider event is invalid.")
 		return
+	}
+	sigHeader := r.Header.Get("X-Abashyaka-Sandbox-Signature")
+	if sigHeader == "" {
+		sigHeader = r.Header.Get("X-Razorpay-Signature")
+	}
+	if sigHeader == "" {
+		sigHeader = r.Header.Get("x-webhook-signature")
 	}
 	if verified.ObjectType == "" {
 		verified.ObjectType = "payment"
@@ -212,7 +224,7 @@ func (s *Service) ReceiveSandboxWebhook(w http.ResponseWriter, r *http.Request) 
 			writeFailure(w, 400, "WEBHOOK_EVENT_INVALID", "Refund event status is invalid.")
 			return
 		}
-		result, err := s.processVerifiedRefundEvent(r.Context(), verified, body, r.Header.Get("X-Abashyaka-Sandbox-Signature"))
+		result, err := s.processVerifiedRefundEvent(r.Context(), verified, body, sigHeader)
 		if errors.Is(err, ErrWebhookReplayConflict) {
 			writeFailure(w, 409, "WEBHOOK_EVENT_CONFLICT", "Provider event ID was previously received with different content.")
 			return
@@ -234,7 +246,7 @@ func (s *Service) ReceiveSandboxWebhook(w http.ResponseWriter, r *http.Request) 
 		writeFailure(w, 400, "WEBHOOK_EVENT_INVALID", "Provider event object type is invalid.")
 		return
 	}
-	result, err := s.processVerifiedEvent(r.Context(), verified, body, r.Header.Get("X-Abashyaka-Sandbox-Signature"))
+	result, err := s.processVerifiedEvent(r.Context(), verified, body, sigHeader)
 	if errors.Is(err, ErrWebhookReplayConflict) {
 		writeFailure(w, 409, "WEBHOOK_EVENT_CONFLICT", "Provider event ID was previously received with different content.")
 		return

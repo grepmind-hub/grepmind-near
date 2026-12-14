@@ -78,6 +78,24 @@ type Config struct {
 	SyntheticEarningsRequested bool
 	PaymentSandboxRequested    bool
 
+	// Live payment gateway and bank payout provider configuration (disabled unless
+	// explicit provider selection and credentials are supplied).
+	PaymentProvider             string
+	RazorpayKeyID               string
+	RazorpayKeySecret           string
+	RazorpayWebhookSecret       string
+	CashfreeClientID            string
+	CashfreeClientSecret        string
+	CashfreeWebhookSecret       string
+	CashfreeBaseURL             string
+	PayoutProvider              string
+	RazorpayXAccountNumber      string
+	RazorpayXPayoutWebhookSecret string
+	CashfreePayoutClientID      string
+	CashfreePayoutClientSecret  string
+	CashfreePayoutWebhookSecret string
+	CashfreePayoutBaseURL       string
+
 	CORSOrigins []string
 
 	RateLimitAuth string
@@ -204,6 +222,22 @@ func Load() *Config {
 		SandboxCODRequested:        sandboxCODRequested,
 		SyntheticEarningsRequested: syntheticRequested,
 		PaymentSandboxRequested:    paymentSandboxRequested,
+
+		PaymentProvider:              strings.ToLower(strings.TrimSpace(getenv("PAYMENT_PROVIDER", "disabled"))),
+		RazorpayKeyID:                strings.TrimSpace(os.Getenv("RAZORPAY_KEY_ID")),
+		RazorpayKeySecret:            strings.TrimSpace(os.Getenv("RAZORPAY_KEY_SECRET")),
+		RazorpayWebhookSecret:        strings.TrimSpace(os.Getenv("RAZORPAY_WEBHOOK_SECRET")),
+		CashfreeClientID:             strings.TrimSpace(os.Getenv("CASHFREE_CLIENT_ID")),
+		CashfreeClientSecret:         strings.TrimSpace(os.Getenv("CASHFREE_CLIENT_SECRET")),
+		CashfreeWebhookSecret:        strings.TrimSpace(os.Getenv("CASHFREE_WEBHOOK_SECRET")),
+		CashfreeBaseURL:              strings.TrimRight(getenv("CASHFREE_BASE_URL", "https://api.cashfree.com/pg"), "/"),
+		PayoutProvider:               strings.ToLower(strings.TrimSpace(getenv("PAYOUT_PROVIDER", "disabled"))),
+		RazorpayXAccountNumber:       strings.TrimSpace(os.Getenv("RAZORPAYX_ACCOUNT_NUMBER")),
+		RazorpayXPayoutWebhookSecret: strings.TrimSpace(os.Getenv("RAZORPAYX_WEBHOOK_SECRET")),
+		CashfreePayoutClientID:       strings.TrimSpace(os.Getenv("CASHFREE_PAYOUT_CLIENT_ID")),
+		CashfreePayoutClientSecret:   strings.TrimSpace(os.Getenv("CASHFREE_PAYOUT_CLIENT_SECRET")),
+		CashfreePayoutWebhookSecret:  strings.TrimSpace(os.Getenv("CASHFREE_PAYOUT_WEBHOOK_SECRET")),
+		CashfreePayoutBaseURL:        strings.TrimRight(getenv("CASHFREE_PAYOUT_BASE_URL", "https://payout-api.cashfree.com"), "/"),
 
 		CORSOrigins: corsOrigins,
 
