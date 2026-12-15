@@ -213,6 +213,11 @@ func BuildInvoicePDF(doc BillingDocument, lines []BillingDocumentLine) ([]byte, 
 		gstTotal = doc.TotalTaxMinor
 		grandTotal = doc.GrandTotalMinor
 	}
+	if doc.SnapIGSTMinor == 0 && doc.IGSTMinor == 0 && (cgstTotal+sgstTotal) > 0 {
+		combined := cgstTotal + sgstTotal
+		cgstTotal = combined / 2
+		sgstTotal = combined - cgstTotal
+	}
 	itemTax := gstTotal - feeTax
 	if itemTax < 0 {
 		itemTax = 0

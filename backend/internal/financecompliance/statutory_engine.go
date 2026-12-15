@@ -348,9 +348,9 @@ func ResolveAndCalculateOrderTaxTx(ctx context.Context, tx *sqlx.Tx, in Statutor
 	if interstate {
 		snap.IGSTMinor += feeTax
 	} else {
-		cg := feeTax / 2
-		snap.CGSTMinor += cg
-		snap.SGSTMinor += feeTax - cg
+		combinedGST := snap.CGSTMinor + snap.SGSTMinor + feeTax
+		snap.CGSTMinor = combinedGST / 2
+		snap.SGSTMinor = combinedGST - snap.CGSTMinor
 	}
 
 	snap.TotalTaxMinor = snap.CGSTMinor + snap.SGSTMinor + snap.IGSTMinor + snap.CessMinor
