@@ -164,20 +164,47 @@ type DeliveryDistrict struct {
 	Localities []DeliveryLocality `json:"localities"`
 }
 type DeliveryLocality struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	DeliveryEnabled bool   `json:"delivery_enabled"`
+	ID                          string   `json:"id"`
+	Name                        string   `json:"name"`
+	DeliveryEnabled             bool     `json:"delivery_enabled"`
+	PinCodes                    []string `json:"pin_codes"`
+	LaunchStatus                string   `json:"launch_status"`
+	CustomerRegistrationEnabled bool     `json:"customer_registration_enabled"`
 }
 
 // ListDeliveryLocations exposes the configured location hierarchy and rollout
 // status. IDs, not locality labels, are used for catalog delivery filtering.
+// When called on /serviceability/locations (or with active_only=true), it returns
+// only active, customer-enabled localities and supports exact ?pin_code= filtering.
 func (s *Service) ListDeliveryLocations(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.QueryxContext(r.Context(), `
-		SELECT d.id::text,d.name,l.id::text,l.name,l.delivery_enabled
-		FROM platform_districts d LEFT JOIN platform_delivery_localities l
-		  ON l.district_id=d.id AND l.is_active
-		WHERE d.state_code='OD' AND d.is_active
-		ORDER BY d.name,l.name`)
+	pinCode := strings.TrimSpace(r.URL.Query().Get("pin_code"))
+	activeOnly := r.URL.Query().Get("active_only") == "true" || strings.Contains(r.URL.Path, "/serviceability/locations")
+
+	joinClause := `LEFT JOIN platform_delivery_localities l ON l.district_id=d.id AND l.is_active`
+	args := []any{}
+	whereExtra := ""
+	if activeOnly {
+		joinClause = `INNER JOIN platform_delivery_localities l ON l.district_id=d.id
+			AND l.is_active
+			AND l.delivery_enabled
+			AND COALESCE(l.launch_status, 'active') = 'active'
+			AND COALESCE(l.customer_registration_enabled, true)`
+	}
+	if pinCode != "" {
+		args = append(args, pinCode)
+		whereExtra = ` AND $1 = ANY(COALESCE(l.pin_codes, ARRAY[]::text[]))`
+	}
+
+	query := `
+		SELECT d.id::text, d.name, l.id::text, l.name, l.delivery_enabled,
+		       COALESCE(to_json(l.pin_codes), '[]'::json),
+		       COALESCE(l.launch_status, 'active'),
+		       COALESCE(l.customer_registration_enabled, true)
+		FROM platform_districts d ` + joinClause + `
+		WHERE d.state_code='OD' AND d.is_active` + whereExtra + `
+		ORDER BY d.name, l.name`
+
+	rows, err := s.db.QueryxContext(r.Context(), query, args...)
 	if err != nil {
 		responseFailure(w, err)
 		return
@@ -188,8 +215,10 @@ func (s *Service) ListDeliveryLocations(w http.ResponseWriter, r *http.Request) 
 	for rows.Next() {
 		var districtID, districtName string
 		var localityID, localityName sql.NullString
-		var enabled sql.NullBool
-		if err := rows.Scan(&districtID, &districtName, &localityID, &localityName, &enabled); err != nil {
+		var enabled, regEnabled sql.NullBool
+		var pinCodesRaw []byte
+		var launchStatus sql.NullString
+		if err := rows.Scan(&districtID, &districtName, &localityID, &localityName, &enabled, &pinCodesRaw, &launchStatus, &regEnabled); err != nil {
 			responseFailure(w, err)
 			return
 		}
@@ -200,7 +229,21 @@ func (s *Service) ListDeliveryLocations(w http.ResponseWriter, r *http.Request) 
 			items = append(items, DeliveryDistrict{ID: districtID, Name: districtName, Localities: []DeliveryLocality{}})
 		}
 		if localityID.Valid {
-			items[index].Localities = append(items[index].Localities, DeliveryLocality{ID: localityID.String, Name: localityName.String, DeliveryEnabled: enabled.Bool})
+			var pins []string
+			if len(pinCodesRaw) > 0 {
+				_ = json.Unmarshal(pinCodesRaw, &pins)
+			}
+			if pins == nil {
+				pins = []string{}
+			}
+			items[index].Localities = append(items[index].Localities, DeliveryLocality{
+				ID:                          localityID.String,
+				Name:                        localityName.String,
+				DeliveryEnabled:             enabled.Bool,
+				PinCodes:                    pins,
+				LaunchStatus:                launchStatus.String,
+				CustomerRegistrationEnabled: !regEnabled.Valid || regEnabled.Bool,
+			})
 		}
 	}
 	if err := rows.Err(); err != nil {

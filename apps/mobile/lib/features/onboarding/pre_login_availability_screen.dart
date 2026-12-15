@@ -43,6 +43,71 @@ class _PreLoginAvailabilityScreenState
   String _pinCode = '';
   double? _lat;
   double? _lng;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _requestLocationOnStart();
+    });
+  }
+
+  Future<void> _requestLocationOnStart() async {
+    try {
+      var serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled && mounted) {
+        final openSettings = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(
+              _t('Enable Location', 'ଲୋକେସନ୍ ଅନ୍ କରନ୍ତୁ'),
+            ),
+            content: Text(
+              _t(
+                'Please enable device location (GPS) so Abashyaka can verify service availability and PIN code in your area.',
+                'ଆପଣଙ୍କ ଅଞ୍ଚଳରେ ସେବା ଉପଲବ୍ଧତା ଏବଂ ପିନ୍ କୋଡ୍ ଯାଞ୍ଚ କରିବା ପାଇଁ ଦୟାକରି ମୋବାଇଲ୍ ଲୋକେସନ୍ (GPS) ଅନ୍ କରନ୍ତୁ।',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(_t('Not now', 'ପରେ')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(_t('Enable GPS', 'GPS ଅନ୍ କରନ୍ତୁ')),
+              ),
+            ],
+          ),
+        );
+        if (openSettings == true) {
+          await Geolocator.openLocationSettings();
+          serviceEnabled = await Geolocator.isLocationServiceEnabled();
+        }
+      }
+
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (serviceEnabled &&
+          (perm == LocationPermission.always ||
+              perm == LocationPermission.whileInUse)) {
+        final pos = await Geolocator.getCurrentPosition(
+          desiredAccuracy: LocationAccuracy.medium,
+          timeLimit: const Duration(seconds: 6),
+        );
+        if (mounted) {
+          setState(() {
+            _lat = pos.latitude;
+            _lng = pos.longitude;
+          });
+        }
+      }
+    } catch (_) {
+      // Non-fatal: user can still enter PIN code or pick locality manually.
+    }
+  }
   Map<String, dynamic> _capabilities = const {};
   List<Map<String, dynamic>> _matchingLocalities = const [];
 
@@ -161,22 +226,30 @@ class _PreLoginAvailabilityScreenState
 
   Future<void> _openManualLocalityPicker() async {
     setState(() => _checking = true);
+    final typedPin = _pinCtrl.text.trim();
+    final filterPin = typedPin.length == 6 ? typedPin : '';
     try {
-      final res = await apiClient.get('/serviceability/locations');
+      final res = await apiClient.get(
+        '/serviceability/locations',
+        queryParameters: {
+          'active_only': 'true',
+          if (filterPin.isNotEmpty) 'pin_code': filterPin,
+        },
+      );
       final districts = ((res.data as Map<String, dynamic>)['data'] as List? ?? [])
           .whereType<Map<String, dynamic>>()
           .toList(growable: false);
       if (!mounted) return;
       setState(() => _checking = false);
 
-      final selectedId = await showModalBottomSheet<String>(
+      final selected = await showModalBottomSheet<({String id, String pin})>(
         context: context,
         isScrollControlled: true,
         builder: (ctx) {
           String query = '';
           return StatefulBuilder(
             builder: (ctx, setSheet) {
-              final entries = <({String id, String name, String district})>[];
+              final entries = <({String id, String name, String district, List<String> pins})>[];
               for (final d in districts) {
                 final dName = (d['name'] ?? '').toString();
                 final locs = (d['localities'] as List? ?? [])
@@ -184,11 +257,20 @@ class _PreLoginAvailabilityScreenState
                 for (final l in locs) {
                   final lName = (l['name'] ?? '').toString();
                   final lId = (l['id'] ?? '').toString();
+                  final pins = (l['pin_codes'] as List? ?? [])
+                      .map((e) => e.toString())
+                      .where((e) => e.isNotEmpty)
+                      .toList(growable: false);
                   if (lId.isEmpty) continue;
-                  if (query.isEmpty ||
-                      lName.toLowerCase().contains(query.toLowerCase()) ||
-                      dName.toLowerCase().contains(query.toLowerCase())) {
-                    entries.add((id: lId, name: lName, district: dName));
+                  if (filterPin.isNotEmpty && !pins.contains(filterPin)) {
+                    continue;
+                  }
+                  final q = query.trim().toLowerCase();
+                  if (q.isEmpty ||
+                      lName.toLowerCase().contains(q) ||
+                      dName.toLowerCase().contains(q) ||
+                      pins.any((p) => p.contains(q))) {
+                    entries.add((id: lId, name: lName, district: dName, pins: pins));
                   }
                 }
               }
@@ -202,7 +284,7 @@ class _PreLoginAvailabilityScreenState
                         child: TextField(
                           onChanged: (v) => setSheet(() => query = v),
                           decoration: InputDecoration(
-                            hintText: _t('Search locality or district...', 'ଅଞ୍ଚଳ କିମ୍ବା ଜିଲ୍ଲା ଖୋଜନ୍ତୁ...'),
+                            hintText: _t('Search locality, district or PIN...', 'ଅଞ୍ଚଳ, ଜିଲ୍ଲା କିମ୍ବା ପିନ୍ ଖୋଜନ୍ତୁ...'),
                             prefixIcon: const Icon(Icons.search),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
@@ -212,16 +294,37 @@ class _PreLoginAvailabilityScreenState
                       ),
                       Expanded(
                         child: entries.isEmpty
-                            ? Center(child: Text(_t('No matching localities.', 'କୌଣସି ଅଞ୍ଚଳ ମିଳିଲା ନାହିଁ।')))
+                            ? Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Text(
+                                    filterPin.isNotEmpty
+                                        ? _t(
+                                            'No enabled service localities found for PIN $filterPin.',
+                                            'ପିନ୍ $filterPin ପାଇଁ କୌଣସି ସକ୍ରିୟ ସେବା ଅଞ୍ଚଳ ମିଳିଲା ନାହିଁ।',
+                                          )
+                                        : _t('No matching localities.', 'କୌଣସି ଅଞ୍ଚଳ ମିଳିଲା ନାହିଁ।'),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
+                              )
                             : ListView.builder(
                                 itemCount: entries.length,
                                 itemBuilder: (_, i) {
                                   final e = entries[i];
+                                  final pinLabel = e.pins.isNotEmpty
+                                      ? ' · PIN: ${e.pins.join(', ')}'
+                                      : '';
                                   return ListTile(
                                     leading: const Icon(Icons.location_on_outlined, color: _kVibrantTeal),
                                     title: Text(e.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                                    subtitle: Text(e.district),
-                                    onTap: () => Navigator.pop(ctx, e.id),
+                                    subtitle: Text('${e.district}$pinLabel'),
+                                    onTap: () => Navigator.pop(ctx, (
+                                      id: e.id,
+                                      pin: filterPin.isNotEmpty
+                                          ? filterPin
+                                          : (e.pins.isNotEmpty ? e.pins.first : ''),
+                                    )),
                                   );
                                 },
                               ),
@@ -234,8 +337,13 @@ class _PreLoginAvailabilityScreenState
           );
         },
       );
-      if (selectedId != null && selectedId.isNotEmpty) {
-        await _checkAvailability(localityId: selectedId);
+      if (selected != null && selected.id.isNotEmpty) {
+        await _checkAvailability(
+          localityId: selected.id,
+          pinCode: selected.pin,
+          lat: _lat,
+          lng: _lng,
+        );
       }
     } catch (_) {
       if (!mounted) return;
@@ -494,7 +602,7 @@ class _PreLoginAvailabilityScreenState
           ),
           onPressed: _checking
               ? null
-              : () {
+              : () async {
                   final pin = _pinCtrl.text.trim();
                   if (pin.length != 6) {
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -502,7 +610,14 @@ class _PreLoginAvailabilityScreenState
                     );
                     return;
                   }
-                  _checkAvailability(pinCode: pin);
+                  if (_lat == null || _lng == null) {
+                    await _requestLocationOnStart();
+                  }
+                  await _checkAvailability(
+                    pinCode: pin,
+                    lat: _lat,
+                    lng: _lng,
+                  );
                 },
           child: Text(
             _checking ? _t('Checking...', 'ଯାଞ୍ଚ ହେଉଛି...') : _t('Check Availability', 'ଉପଲବ୍ଧତା ଯାଞ୍ଚ କରନ୍ତୁ'),

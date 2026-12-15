@@ -331,8 +331,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
   );
 
   Widget _buildPage(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = context.abashyaka;
+    final primaryText = tokens.textPrimary;
+    final secondaryText = tokens.textSecondary;
+    final accentColor = isDark
+        ? const Color(0xFF2DD4BF)
+        : AbashyakaColors.metallicTeal;
+
     return Scaffold(
-      backgroundColor: context.abashyaka.canvas,
+      backgroundColor: tokens.canvas,
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -368,9 +376,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                                   onPressed: _sending
                                       ? null
                                       : _useDifferentNumber,
-                                  icon: const Icon(
+                                  icon: Icon(
                                     Icons.arrow_back_rounded,
-                                    color: AbashyakaColors.inkBlack,
+                                    color: primaryText,
                                   ),
                                 ),
                               if (!_otpSent)
@@ -406,16 +414,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                                               ? Icons.person_outline
                                               : Icons.storefront_outlined,
                                           size: 16,
-                                          color: AbashyakaColors.metallicTeal,
+                                          color: accentColor,
                                         ),
                                         label: Text(
                                           _isMerchantMode
                                               ? 'Switch to Customer Login'
                                               : 'Merchant Partner? Sign in here',
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w600,
-                                            color: AbashyakaColors.metallicTeal,
+                                            color: accentColor,
                                           ),
                                         ),
                                       ),
@@ -438,14 +446,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                             Text(
                               'Abashyaka',
                               textAlign: TextAlign.center,
-                              style:
-                                  AbashyakaTypography.brandWordmark(
-                                    
-                                  ).copyWith(
-                                    fontSize: 24,
-                                    letterSpacing: -0.3,
-                                    fontWeight: FontWeight.w800,
-                                  ),
+                              style: AbashyakaTypography.brandWordmark(
+                                color: isDark
+                                    ? Colors.white
+                                    : AbashyakaColors.metallicTealDark,
+                              ).copyWith(
+                                fontSize: 24,
+                                letterSpacing: -0.3,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                             const SizedBox(height: 10),
                           ],
@@ -460,6 +469,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                             textAlign: TextAlign.center,
                             style: AbashyakaTypography.displayHeading(
                               fontSize: 25,
+                              color: primaryText,
                             ).copyWith(fontWeight: FontWeight.w800),
                           ),
                           const SizedBox(height: 6),
@@ -472,6 +482,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                             textAlign: TextAlign.center,
                             style: AbashyakaTypography.supportingText(
                               fontSize: 13.5,
+                              color: secondaryText,
                             ),
                           ),
                           if (_otpSent) ...[
@@ -480,8 +491,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                               child: InkWell(
                                 onTap: _sending ? null : _useDifferentNumber,
                                 borderRadius: BorderRadius.circular(8),
-                                child: const Padding(
-                                  padding: EdgeInsets.symmetric(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
                                     horizontal: 8,
                                     vertical: 4,
                                   ),
@@ -490,7 +501,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
-                                      color: AbashyakaColors.metallicTeal,
+                                      color: accentColor,
                                       decoration: TextDecoration.underline,
                                     ),
                                   ),
@@ -507,10 +518,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                             const SizedBox(height: 20),
                             Row(
                               children: [
-                                const Expanded(
-                                  child: Divider(
-                                    color: AbashyakaColors.silverGlass,
-                                  ),
+                                Expanded(
+                                  child: Divider(color: tokens.border),
                                 ),
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
@@ -521,13 +530,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                                     textAlign: TextAlign.center,
                                     style: AbashyakaTypography.supportingText(
                                       fontSize: 12.5,
+                                      color: secondaryText,
                                     ),
                                   ),
                                 ),
-                                const Expanded(
-                                  child: Divider(
-                                    color: AbashyakaColors.silverGlass,
-                                  ),
+                                Expanded(
+                                  child: Divider(color: tokens.border),
                                 ),
                               ],
                             ),
@@ -547,10 +555,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                               ),
                               style: OutlinedButton.styleFrom(
                                 minimumSize: const Size.fromHeight(52),
-                                foregroundColor: AbashyakaColors.inkBlack,
-                                backgroundColor: AbashyakaColors.pureWhite,
-                                side: const BorderSide(
-                                  color: AbashyakaColors.silverGlass,
+                                foregroundColor: primaryText,
+                                backgroundColor: tokens.card,
+                                side: BorderSide(
+                                  color: tokens.border,
                                   width: 1.2,
                                 ),
                                 shape: RoundedRectangleBorder(
@@ -581,16 +589,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                             textAlign: TextAlign.center,
                             style: AbashyakaTypography.supportingText(
                               fontSize: 12,
+                              color: secondaryText,
                             ),
                           ),
                           const SizedBox(height: 3),
-                          const Text(
+                          Text(
                             'Terms & Privacy Policy',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: AbashyakaColors.metallicTeal,
+                              color: accentColor,
                             ),
                           ),
                         ],
@@ -654,10 +663,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
             label,
             textAlign: TextAlign.center,
             maxLines: 1,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,
-              color: AbashyakaColors.inkBlack,
+              color: context.abashyaka.textPrimary,
             ),
           ),
         ),
@@ -672,7 +681,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
       children: [
         Container(
           decoration: BoxDecoration(
-            color: AbashyakaColors.pureWhite,
+            color: context.abashyaka.card,
             borderRadius: BorderRadius.circular(16),
             boxShadow: AbashyakaShadows.card,
           ),
@@ -683,28 +692,24 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
             keyboardType: TextInputType.phone,
             textInputAction: TextInputAction.done,
             maxLength: 10,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w600,
-              color: AbashyakaColors.inkBlack,
+              color: context.abashyaka.textPrimary,
             ),
             decoration: InputDecoration(
               labelText: 'Mobile number',
               hintText: '98765 43210',
               counterText: '',
               filled: true,
-              fillColor: AbashyakaColors.pureWhite,
+              fillColor: context.abashyaka.card,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(16),
-                borderSide: const BorderSide(
-                  color: AbashyakaColors.silverGlass,
-                ),
+                borderSide: BorderSide(color: context.abashyaka.border),
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(16),
-                borderSide: const BorderSide(
-                  color: AbashyakaColors.silverGlass,
-                ),
+                borderSide: BorderSide(color: context.abashyaka.border),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(16),
@@ -720,11 +725,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                   children: [
                     const Text('🇮🇳', style: TextStyle(fontSize: 19)),
                     const SizedBox(width: 7),
-                    const Text(
+                    Text(
                       '+91',
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
-                        color: AbashyakaColors.inkBlack,
+                        color: context.abashyaka.textPrimary,
                         fontSize: 15,
                       ),
                     ),
@@ -732,7 +737,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                     Container(
                       width: 1,
                       height: 22,
-                      color: AbashyakaColors.silverGlass,
+                      color: context.abashyaka.border,
                     ),
                   ],
                 ),
@@ -788,12 +793,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
           ),
         ),
         const SizedBox(height: 12),
-        const Text(
+        Text(
           'We’ll send a one-time code to verify your account.',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 11.5,
-            color: AbashyakaColors.secondaryText,
+            color: context.abashyaka.textSecondary,
           ),
         ),
       ],
@@ -912,14 +917,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                           height: 58,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: AbashyakaColors.pureWhite,
+                            color: context.abashyaka.card,
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
                               color: selected
                                   ? AbashyakaColors.metallicTeal
                                   : (hasDigit
                                         ? AbashyakaColors.metallicTealDark
-                                        : AbashyakaColors.silverGlass),
+                                        : context.abashyaka.border),
                               width: selected ? 2.0 : 1.2,
                             ),
                             boxShadow: selected
@@ -937,8 +942,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
                             fit: BoxFit.scaleDown,
                             child: Text(
                               hasDigit ? digits[index] : '',
-                              style: const TextStyle(
-                                color: AbashyakaColors.inkBlack,
+                              style: TextStyle(
+                                color: context.abashyaka.textPrimary,
                                 fontWeight: FontWeight.w800,
                                 fontSize: 22,
                               ),
