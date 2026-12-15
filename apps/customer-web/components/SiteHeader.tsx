@@ -59,9 +59,9 @@ export function SiteHeader() {
       }`}
     >
       <div className="bg-gradient-to-r from-teal-ocean via-teal-deep to-[#08454C] text-white backdrop-blur-xl">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2.5 px-4 py-3">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2.5 px-4 py-2.5 md:flex-nowrap">
           {/* Brand */}
-          <Link href="/" className="group flex items-center gap-2.5">
+          <Link href="/" className="group flex shrink-0 items-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/customer/abashyaka_logo.png"
@@ -69,10 +69,10 @@ export function SiteHeader() {
               className="h-9 w-9 rounded-xl bg-white p-1 shadow-sm transition-transform duration-200 group-hover:scale-105"
             />
             <div className="leading-tight">
-              <span className="block text-base font-extrabold tracking-tight sm:text-lg">
+              <span className="block text-base font-extrabold tracking-tight whitespace-nowrap">
                 Abashyaka <span className="font-bold text-teal-200/90">| ଆବଶ୍ୟକ</span>
               </span>
-              <span className="hidden text-[10px] font-medium tracking-wide text-teal-100/80 sm:block">
+              <span className="hidden text-[10px] font-medium tracking-wide text-teal-100/80 xl:block">
                 {t('Everything Nearby. One Tap Away.', 'ସବୁକିଛି ନିକଟରେ। ଗୋଟିଏ ଟ୍ୟାପ୍‌ରେ।')}
               </span>
             </div>
@@ -83,13 +83,13 @@ export function SiteHeader() {
             type="button"
             onClick={() => setLocationModalOpen(true)}
             aria-label={t('Change location', 'ସ୍ଥାନ ପରିବର୍ତ୍ତନ କରନ୍ତୁ')}
-            className="ml-1 flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-left text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/20"
+            className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-left text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/20"
           >
             <span className="relative flex h-2 w-2 text-emerald-400">
               <span className="pulse-ring h-2 w-2 rounded-full bg-emerald-400" />
             </span>
-            <MapPin size={14} className="shrink-0 text-teal-200" />
-            <span className="max-w-[140px] truncate sm:max-w-[190px]">
+            <MapPin size={13} className="shrink-0 text-teal-200" />
+            <span className="max-w-[130px] truncate lg:max-w-[180px]">
               {location.locality}, {location.city}
               {location.pinCode ? ` · ${location.pinCode}` : ''}
             </span>
@@ -98,7 +98,7 @@ export function SiteHeader() {
 
           {/* Search Bar with Live Autocomplete */}
           <form
-            className="relative order-3 flex w-full items-center gap-2 rounded-full border border-white/20 bg-white/95 px-3.5 py-2 shadow-sm transition focus-within:ring-2 focus-within:ring-teal-200/60 sm:order-none sm:ml-auto sm:w-72 lg:w-80 dark:bg-[#0B1726]/95"
+            className="relative order-3 flex w-full items-center gap-2 rounded-full border border-white/20 bg-white/95 px-3.5 py-2 shadow-sm transition focus-within:ring-2 focus-within:ring-teal-200/60 md:order-none md:flex-1 md:max-w-sm lg:max-w-md dark:bg-[#0B1726]/95"
             onSubmit={(e) => {
               e.preventDefault();
               setShowSug(false);
@@ -139,10 +139,10 @@ export function SiteHeader() {
           </form>
 
           {/* Actions */}
-          <nav className="ml-auto flex items-center gap-1 sm:ml-0">
+          <nav className="ml-auto flex shrink-0 items-center gap-1 md:ml-0">
             <Link
               href="/transport"
-              className="hidden items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/20 md:inline-flex"
+              className="hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/20 lg:inline-flex"
             >
               <Car size={14} />
               <span>{t('Rides & Cargo', 'ଯାତାୟାତ')}</span>

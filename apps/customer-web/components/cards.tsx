@@ -1,9 +1,9 @@
 'use client';
 
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { ArrowRight, BadgeCheck, ChevronLeft, ChevronRight, Clock3, MapPin, ShoppingBag, Star, Store, Tag } from 'lucide-react';
+import { ArrowRight, BadgeCheck, ChevronLeft, ChevronRight, Clock3, MapPin, ShoppingBag, Star, Stethoscope, Store, Tag, Wrench } from 'lucide-react';
 import type { Business, CatalogItem, Offer } from '@/lib/types';
 import { formatINR } from '@/lib/store';
 
@@ -18,7 +18,58 @@ export function SponsoredPill() {
 export function imageUrl(url?: string | null): string | undefined {
   if (!url) return undefined;
   const trimmed = url.trim();
-  return trimmed === '' ? undefined : trimmed;
+  if (trimmed === '') return undefined;
+  if (trimmed.startsWith('https://api.abashyaka.com/api/v1/')) {
+    return trimmed.replace('https://api.abashyaka.com', '');
+  }
+  if (trimmed.startsWith('http://api:8080/api/v1/')) {
+    return trimmed.replace('http://api:8080', '');
+  }
+  return trimmed;
+}
+
+export function SafeCardImage({
+  src,
+  alt,
+  kind = 'business',
+  sizes = '(max-width: 768px) 50vw, 320px',
+  className = 'object-cover transition-transform duration-500 ease-out group-hover:scale-105',
+}: {
+  src?: string;
+  alt: string;
+  kind?: 'business' | 'product' | 'service' | 'doctor';
+  sizes?: string;
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  if (!src || failed) {
+    const Icon =
+      kind === 'doctor'
+        ? Stethoscope
+        : kind === 'service'
+          ? Wrench
+          : kind === 'product'
+            ? ShoppingBag
+            : Store;
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-teal-500/10 via-teal-50 to-emerald-500/10 text-teal/65 dark:from-teal-900/30 dark:via-[#122233] dark:to-emerald-900/20 dark:text-teal-300/60">
+        <Icon size={32} strokeWidth={1.75} />
+      </div>
+    );
+  }
+
+  return (
+    <Image
+      src={src}
+      alt={alt}
+      fill
+      unoptimized
+      sizes={sizes}
+      onError={() => setFailed(true)}
+      className={className}
+    />
+  );
 }
 
 export function ItemCard({ item }: { item: CatalogItem }) {
@@ -27,25 +78,21 @@ export function ItemCard({ item }: { item: CatalogItem }) {
       ? `/doctors/${item.id}`
       : `/businesses/${item.business_id}${item.type === 'product' ? `?product=${item.id}` : ''}`;
   const img = imageUrl(item.image_url);
+  const fallbackKind =
+    item.type === 'doctor'
+      ? 'doctor'
+      : item.type === 'service'
+        ? 'service'
+        : item.type === 'product'
+          ? 'product'
+          : 'business';
   return (
     <Link
       href={href}
       className="card-lift group overflow-hidden rounded-2xl border border-teal-100/80 bg-white dark:border-slate-800 dark:bg-[#112031]"
     >
       <div className="relative h-36 overflow-hidden bg-gradient-to-br from-teal-50 to-emerald-50 dark:from-slate-800 dark:to-slate-900">
-        {img ? (
-          <Image
-            src={img}
-            alt={item.name}
-            fill
-            sizes="(max-width: 768px) 50vw, 320px"
-            className="object-cover transition-transform duration-500 ease-out group-hover:scale-105"
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center text-teal/50">
-            <ShoppingBag size={32} />
-          </div>
-        )}
+        <SafeCardImage src={img} alt={item.name} kind={fallbackKind} />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/25 to-transparent" />
         {item.sponsored && <SponsoredPill />}
         <span className="absolute bottom-2.5 left-2.5 rounded-full border border-white/40 bg-white/90 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-teal-deep backdrop-blur-md dark:border-slate-700 dark:bg-[#0B1623]/90 dark:text-teal-200">
@@ -81,19 +128,7 @@ export function BusinessCard({ business }: { business: Business }) {
       className="card-lift group overflow-hidden rounded-2xl border border-teal-100/80 bg-white dark:border-slate-800 dark:bg-[#112031]"
     >
       <div className="relative h-40 overflow-hidden bg-gradient-to-br from-teal-50 to-cyan-50 dark:from-slate-800 dark:to-slate-900">
-        {img ? (
-          <Image
-            src={img}
-            alt={business.name}
-            fill
-            sizes="(max-width: 768px) 50vw, 320px"
-            className="object-cover transition-transform duration-500 ease-out group-hover:scale-105"
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center text-teal/50">
-            <Store size={34} />
-          </div>
-        )}
+        <SafeCardImage src={img} alt={business.name} kind="business" />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/35 to-transparent" />
         <span
           className={`absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold text-white backdrop-blur-md ${

@@ -2,11 +2,10 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
-import { Eye, Minus, Plus, ShoppingBag } from 'lucide-react';
+import { Eye, Minus, Plus } from 'lucide-react';
 import type { Product } from '@/lib/types';
 import { formatINR, useCart } from '@/lib/store';
-import { imageUrl } from './cards';
+import { SafeCardImage, imageUrl } from './cards';
 import { ProductQuickViewModal } from './ProductQuickViewModal';
 
 /** Product card with real price + quick-view modal + one-tap add-to-cart / live stepper. */
@@ -23,19 +22,7 @@ export function ProductCard({ product, businessName }: { product: Product; busin
       <article className="card-lift group overflow-hidden rounded-2xl border border-teal-100/80 bg-white dark:border-slate-800 dark:bg-[#112031]">
         <div className="relative h-36 overflow-hidden bg-gradient-to-br from-teal-50 to-emerald-50 dark:from-slate-800 dark:to-slate-900">
           <Link href={`/businesses/${product.business_id}?product=${product.id}`} className="block h-full w-full">
-            {img ? (
-              <Image
-                src={img}
-                alt={product.name}
-                fill
-                sizes="(max-width: 768px) 50vw, 320px"
-                className="object-cover transition-transform duration-500 ease-out group-hover:scale-105"
-              />
-            ) : (
-              <div className="flex h-full items-center justify-center text-teal/50">
-                <ShoppingBag size={30} />
-              </div>
-            )}
+            <SafeCardImage src={img} alt={product.name} kind="product" />
           </Link>
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/20 to-transparent" />
           <span className="absolute left-2.5 top-2.5 rounded-full border border-white/40 bg-white/90 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-teal-deep backdrop-blur-md dark:border-slate-700 dark:bg-[#0B1623]/90 dark:text-teal-200">
