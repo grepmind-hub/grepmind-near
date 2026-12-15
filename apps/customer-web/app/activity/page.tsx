@@ -3,9 +3,10 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { Clock3, ReceiptText } from 'lucide-react';
 import { api, apiErrorMessage, envelopeData, getAccessToken } from '@/lib/api';
 import { fetchBusinessProducts } from '@/lib/data';
-import { formatINR, useCart } from '@/lib/store';
+import { formatINR, useAppUI, useCart } from '@/lib/store';
 import type { CatalogItem } from '@/lib/types';
 
 type Activity = {
@@ -27,6 +28,7 @@ type BookAgain = CatalogItem & { price_min?: number; price_max?: number };
 export default function ActivityPage() {
   const router = useRouter();
   const cart = useCart();
+  const { t, toast } = useAppUI();
   const [buyAgain, setBuyAgain] = useState<BuyAgain[]>([]);
   const [bookAgain, setBookAgain] = useState<BookAgain[]>([]);
   const [timeline, setTimeline] = useState<Activity[]>([]);
@@ -79,6 +81,7 @@ export default function ActivityPage() {
         imageUrl: product.image_url,
       });
       setMsg(`Added ${product.name} to cart at ${formatINR(product.price)}.`);
+      toast(`${product.name} added to cart`, 'success');
     } catch {
       setMsg('Could not refresh that product. Please try again.');
     }
@@ -97,16 +100,28 @@ export default function ActivityPage() {
   const empty = buyAgain.length === 0 && bookAgain.length === 0 && timeline.length === 0;
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-6">
-      <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">My Activity</h1>
-      {error && <p className="mt-4 rounded-card border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-      {msg && <p className="mt-4 rounded-card border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{msg}</p>}
+    <div className="mx-auto max-w-4xl px-4 pb-20 pt-6">
+      <div className="glass-teal relative overflow-hidden rounded-3xl p-6 text-white">
+        <div className="flex items-center gap-3.5">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15 backdrop-blur-md">
+            <Clock3 size={24} />
+          </span>
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight">{t('My Activity', 'ମୋ କାର୍ଯ୍ୟକଳାପ')}</h1>
+            <p className="text-xs text-teal-100/90">
+              {t('Quickly reorder items, rebook services & view your timeline', 'ପୁନଃ ଅର୍ଡର କରନ୍ତୁ ଏବଂ ଟାଇମଲାଇନ୍ ଦେଖନ୍ତୁ')}
+            </p>
+          </div>
+        </div>
+      </div>
+      {error && <p className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+      {msg && <p className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{msg}</p>}
 
       {empty && (
-        <div className="mt-10 text-center">
-          <p className="text-4xl">🧾</p>
-          <p className="mt-3 font-bold text-slate-800 dark:text-white">No activity yet</p>
-          <p className="mt-1 text-sm text-slate-500">Your orders, service bookings and appointments will appear here.</p>
+        <div className="mt-10 rounded-3xl border border-teal-100 bg-white p-10 text-center dark:border-slate-800 dark:bg-[#112031]">
+          <ReceiptText size={38} className="mx-auto text-teal/50" />
+          <p className="mt-3 font-extrabold text-slate-800 dark:text-white">{t('No activity yet', 'ଏବେ କୌଣସି କାର୍ଯ୍ୟକଳାପ ନାହିଁ')}</p>
+          <p className="mt-1 text-xs text-slate-500">{t('Your orders, service bookings and appointments will appear here.', 'ଆପଣଙ୍କ ଅର୍ଡର ଏବଂ ବୁକିଂ ଏଠାରେ ଦେଖାଯିବ।')}</p>
         </div>
       )}
 

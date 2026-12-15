@@ -3,13 +3,13 @@
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { BadgeIndianRupee, MapPin, Search, Store, Wrench } from 'lucide-react';
-import { fetchBusinessDetail, fetchBusinesses, fetchBusinessProducts, getLocation } from '@/lib/data';
+import { BadgeCheck, BadgeIndianRupee, Clock3, MapPin, Search, Store, Truck, Wrench } from 'lucide-react';
+import { fetchBusinessDetail, fetchBusinesses, fetchBusinessProducts } from '@/lib/data';
 import { curatedBySlug } from '@/lib/categories';
 import type { Business, BusinessDetail, Product, Service } from '@/lib/types';
 import { BusinessCard } from '@/components/cards';
 import { ProductCard } from '@/components/ProductCard';
-import { formatINR } from '@/lib/store';
+import { formatINR, useAppUI } from '@/lib/store';
 
 type Tab = 'all' | 'products' | 'services' | 'places';
 
@@ -38,9 +38,14 @@ function CategoryInner() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
   const curated = curatedBySlug(slug);
-  const { city, locality } = getLocation();
+  const { location } = useAppUI();
+  const city = location.city;
+  const locality = location.locality;
 
   const [tab, setTab] = useState<Tab>('all');
+  const [openOnly, setOpenOnly] = useState(false);
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [deliveryOnly, setDeliveryOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [businesses, setBusinesses] = useState<Business[]>([]);
@@ -98,25 +103,36 @@ function CategoryInner() {
     };
   }, [slug, city]);
 
+  const filteredBusinesses = useMemo(
+    () =>
+      businesses.filter((b) => {
+        if (openOnly && !b.is_open_now) return false;
+        if (verifiedOnly && b.verification_status !== 'verified') return false;
+        if (deliveryOnly && !b.delivery_enabled) return false;
+        return true;
+      }),
+    [businesses, openOnly, verifiedOnly, deliveryOnly],
+  );
+
   const showProducts = tab === 'all' || tab === 'products';
   const showServices = tab === 'all' || tab === 'services';
   const showPlaces = tab === 'all' || tab === 'places';
-  const hasAny = products.length + services.length + businesses.length > 0;
+  const hasAny = products.length + services.length + filteredBusinesses.length > 0;
   const otherCity = city === 'Jajpur' ? 'Cuttack' : 'Jajpur';
 
   const counts = useMemo(
     () => [
-      { id: 'all' as Tab, label: 'All', count: products.length + services.length + businesses.length },
+      { id: 'all' as Tab, label: 'All', count: products.length + services.length + filteredBusinesses.length },
       { id: 'products' as Tab, label: 'Products', count: products.length },
       { id: 'services' as Tab, label: 'Services', count: services.length },
-      { id: 'places' as Tab, label: 'Places', count: businesses.length },
+      { id: 'places' as Tab, label: 'Places', count: filteredBusinesses.length },
     ],
-    [products.length, services.length, businesses.length],
+    [products.length, services.length, filteredBusinesses.length],
   );
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-16">
-      <section className="relative left-1/2 mt-4 w-screen -translate-x-1/2 overflow-hidden bg-gradient-to-br from-teal-ocean via-teal-deep to-teal px-4 py-8 text-white">
+    <div className="mx-auto max-w-6xl px-4 pb-20">
+      <section className="glass-teal relative mt-4 overflow-hidden rounded-3xl px-6 py-8 text-white">
         <div className="mx-auto max-w-6xl">
           <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-teal-100">
             <MapPin size={13} /> {locality}, {city}
@@ -144,13 +160,49 @@ function CategoryInner() {
             onClick={() => setTab(c.id)}
             className={`rounded-full px-3.5 py-1.5 text-sm font-bold transition active:scale-95 ${
               tab === c.id
-                ? 'bg-teal text-white'
-                : 'border border-teal-100 bg-white text-teal-deep dark:border-slate-700 dark:bg-[#152232] dark:text-teal-100'
+                ? 'metallic-btn text-white'
+                : 'border border-teal-100 bg-white text-teal-deep dark:border-slate-700 dark:bg-[#112031] dark:text-teal-100'
             }`}
           >
             {c.label} <span className={tab === c.id ? 'text-teal-100' : 'text-slate-400'}>({c.count})</span>
           </button>
         ))}
+
+        <div className="ml-auto flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => setOpenOnly((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition ${
+              openOnly
+                ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-[#112031] dark:text-slate-300'
+            }`}
+          >
+            <Clock3 size={12} /> Open now
+          </button>
+          <button
+            type="button"
+            onClick={() => setVerifiedOnly((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition ${
+              verifiedOnly
+                ? 'border-teal bg-teal-50 text-teal-deep dark:bg-teal/20 dark:text-teal-200'
+                : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-[#112031] dark:text-slate-300'
+            }`}
+          >
+            <BadgeCheck size={12} /> Verified
+          </button>
+          <button
+            type="button"
+            onClick={() => setDeliveryOnly((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition ${
+              deliveryOnly
+                ? 'border-teal bg-teal-50 text-teal-deep dark:bg-teal/20 dark:text-teal-200'
+                : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-[#112031] dark:text-slate-300'
+            }`}
+          >
+            <Truck size={12} /> Delivery
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -241,13 +293,13 @@ function CategoryInner() {
             </section>
           )}
 
-          {showPlaces && businesses.length > 0 && (
+          {showPlaces && filteredBusinesses.length > 0 && (
             <section>
               <h2 className="mb-3 flex items-center gap-2 text-base font-extrabold text-slate-900 dark:text-white">
                 <Store size={17} className="text-teal" /> Places in {loadedCity}
               </h2>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {businesses.map((b) => (
+                {filteredBusinesses.map((b) => (
                   <BusinessCard key={b.id} business={b} />
                 ))}
               </div>

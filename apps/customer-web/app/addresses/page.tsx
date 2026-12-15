@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api, apiErrorMessage, envelopeData, getAccessToken } from '@/lib/api';
 import { addressToForm, emptyAddressForm, type AddressFormValues, type CustomerAddress } from '@/lib/address';
+import { useAppUI } from '@/lib/store';
 
 const fieldCls =
   'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal dark:border-slate-700 dark:bg-[#0B1320] dark:text-white';
@@ -13,6 +14,7 @@ const labelCls = 'mb-1 block text-xs font-semibold text-slate-500';
 
 export default function AddressesPage() {
   const router = useRouter();
+  const { t, toast } = useAppUI();
   const [items, setItems] = useState<CustomerAddress[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -45,6 +47,7 @@ export default function AddressesPage() {
     if (!window.confirm('Delete this address?')) return;
     try {
       await api.delete(`/customer/addresses/${id}`);
+      toast(t('Address deleted', 'ଠିକଣା ଡିଲିଟ୍ ହୋଇଛି'), 'info');
       await load();
     } catch (err) {
       setError(apiErrorMessage(err, 'Could not delete this address.'));
@@ -52,20 +55,31 @@ export default function AddressesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-6">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">Saved addresses</h1>
-        <button
-          className="inline-flex items-center gap-1.5 rounded-full bg-teal px-4 py-2 text-sm font-bold text-white hover:bg-teal-deep"
-          onClick={() => {
-            setEditing(null);
-            setShowForm((v) => !v);
-          }}
-        >
-          <Plus size={16} /> Add address
-        </button>
+    <div className="mx-auto max-w-3xl px-4 pb-20 pt-6">
+      <div className="glass-teal relative overflow-hidden rounded-3xl p-6 text-white">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5">
+            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15 backdrop-blur-md">
+              <MapPin size={24} />
+            </span>
+            <div>
+              <h1 className="text-2xl font-extrabold tracking-tight">{t('Saved addresses', 'ସେଭ୍ ଠିକଣା')}</h1>
+              <p className="text-xs text-teal-100/90">
+                {t('Manage delivery locations, PIN codes and contact details', 'ଡେଲିଭରି ଠିକଣା ଏବଂ ପିନ୍ କୋଡ୍ ପରିଚାଳନା କରନ୍ତୁ')}
+              </p>
+            </div>
+          </div>
+          <button
+            className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-extrabold text-teal-deep shadow-md transition hover:scale-105"
+            onClick={() => {
+              setEditing(null);
+              setShowForm((v) => !v);
+            }}
+          >
+            <Plus size={15} /> {t('Add address', 'ନୂଆ ଠିକଣା')}
+          </button>
+        </div>
       </div>
-      <p className="mt-1 text-sm text-slate-500">Manage delivery locations and contact details.</p>
 
       {error && <p className="mt-4 rounded-card border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
 
@@ -97,7 +111,7 @@ export default function AddressesPage() {
           {items.map((a) => (
             <article
               key={a.id}
-              className="flex items-start gap-3 rounded-card border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#152232]"
+              className="card-lift flex items-start gap-3 rounded-2xl border border-teal-100/80 bg-white p-4 dark:border-slate-800 dark:bg-[#112031]"
             >
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-teal-50 text-teal dark:bg-[#12323B]">
                 <MapPin size={18} />
