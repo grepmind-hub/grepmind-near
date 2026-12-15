@@ -1,8 +1,9 @@
 'use client';
 
+import { useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { ArrowRight, BadgeCheck, Clock3, MapPin, ShoppingBag, Star, Store, Tag } from 'lucide-react';
+import { ArrowRight, BadgeCheck, ChevronLeft, ChevronRight, Clock3, MapPin, ShoppingBag, Star, Store, Tag } from 'lucide-react';
 import type { Business, CatalogItem, Offer } from '@/lib/types';
 import { formatINR } from '@/lib/store';
 
@@ -192,12 +193,35 @@ export function SectionHeading({
 }
 
 export function Rail({ children, labelledBy }: { children: React.ReactNode; labelledBy?: string }) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const scrollBy = (dir: 1 | -1) =>
+    trackRef.current?.scrollBy({ left: dir * 340, behavior: 'smooth' });
+
   return (
-    <div
-      aria-labelledby={labelledBy}
-      className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
-    >
-      {children}
+    <div className="group/rail relative">
+      <button
+        type="button"
+        aria-label="Scroll left"
+        onClick={() => scrollBy(-1)}
+        className="absolute -left-3 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-teal-100/80 bg-white/90 text-teal-deep shadow-lg backdrop-blur-md transition hover:scale-105 hover:bg-white sm:flex sm:opacity-0 sm:group-hover/rail:opacity-100 dark:border-slate-700 dark:bg-[#0F1E2E]/90 dark:text-teal-200"
+      >
+        <ChevronLeft size={18} />
+      </button>
+      <div
+        ref={trackRef}
+        aria-labelledby={labelledBy}
+        className="no-scrollbar -mx-1 flex snap-x snap-mandatory gap-3.5 overflow-x-auto px-1 py-1 [&>*]:w-[46vw] [&>*]:max-w-[240px] [&>*]:shrink-0 [&>*]:snap-start sm:[&>*]:w-[225px]"
+      >
+        {children}
+      </div>
+      <button
+        type="button"
+        aria-label="Scroll right"
+        onClick={() => scrollBy(1)}
+        className="absolute -right-3 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-teal-100/80 bg-white/90 text-teal-deep shadow-lg backdrop-blur-md transition hover:scale-105 hover:bg-white sm:flex sm:opacity-0 sm:group-hover/rail:opacity-100 dark:border-slate-700 dark:bg-[#0F1E2E]/90 dark:text-teal-200"
+      >
+        <ChevronRight size={18} />
+      </button>
     </div>
   );
 }

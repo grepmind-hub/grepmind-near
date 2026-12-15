@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Bookmark, ShoppingCart, UserRound } from 'lucide-react';
+import { Bookmark, Car, Clock3, MapPin, Package, ShoppingCart, UserRound } from 'lucide-react';
 import { api, apiErrorMessage, clearAuthToken, envelopeData, getAccessToken } from '@/lib/api';
 import { fetchBusinessProducts } from '@/lib/data';
 import { formatINR, useCart } from '@/lib/store';
@@ -70,37 +70,51 @@ export default function ProfilePage() {
   const quietOn = !!(prefs?.quiet_hours?.start && prefs?.quiet_hours?.end);
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-6">
-      <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">My Profile</h1>
+    <div className="mx-auto max-w-3xl px-4 py-6 pb-20">
+      <div className="glass-teal relative overflow-hidden rounded-3xl p-6 text-white">
+        <div className="flex items-center gap-4">
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/15 backdrop-blur-md">
+            <UserRound size={28} />
+          </span>
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight">My Profile</h1>
+            <p className="text-xs text-teal-100/90">Manage orders, transport requests, saved places &amp; preferences</p>
+          </div>
+        </div>
+      </div>
       {error && <p className="mt-4 rounded-card border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
       {savedMsg && <p className="mt-4 rounded-card border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{savedMsg}</p>}
 
       <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Link href="/activity" className="rounded-card border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#152232]">
-          <p className="text-2xl">🧾</p>
-          <p className="mt-1 font-bold text-slate-900 dark:text-white">My Activity</p>
-          <p className="text-xs text-slate-500">Buy again, book again &amp; timeline</p>
+        <Link href="/activity" className="card-lift rounded-2xl border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#112031]">
+          <Clock3 size={20} className="text-teal" />
+          <p className="mt-2 font-bold text-slate-900 dark:text-white">My Activity</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Buy again, book again &amp; timeline</p>
         </Link>
-        <Link href="/orders" className="rounded-card border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#152232]">
-          <p className="text-2xl">📦</p>
-          <p className="mt-1 font-bold text-slate-900 dark:text-white">My Orders</p>
-          <p className="text-xs text-slate-500">Track, invoices &amp; support</p>
+        <Link href="/orders" className="card-lift rounded-2xl border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#112031]">
+          <Package size={20} className="text-teal" />
+          <p className="mt-2 font-bold text-slate-900 dark:text-white">My Orders</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Track, GST invoices &amp; support</p>
         </Link>
-        <Link href="/addresses" className="rounded-card border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#152232]">
-          <p className="text-2xl">📍</p>
-          <p className="mt-1 font-bold text-slate-900 dark:text-white">Saved addresses</p>
-          <p className="text-xs text-slate-500">Delivery &amp; service locations</p>
+        <Link href="/transport" className="card-lift rounded-2xl border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#112031]">
+          <Car size={20} className="text-teal" />
+          <p className="mt-2 font-bold text-slate-900 dark:text-white">Rides &amp; Cargo</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Nearby autos, cabs &amp; goods vehicles</p>
         </Link>
-        <Link href="/saved" className="rounded-card border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#152232]">
-          <p className="text-2xl">🔖</p>
-          <p className="mt-1 font-bold text-slate-900 dark:text-white">Saved places</p>
-          <p className="text-xs text-slate-500">Bookmarked shops &amp; pros</p>
+        <Link href="/addresses" className="card-lift rounded-2xl border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#112031]">
+          <MapPin size={20} className="text-teal" />
+          <p className="mt-2 font-bold text-slate-900 dark:text-white">Saved addresses</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Delivery &amp; service locations</p>
         </Link>
-        <Link href="/cart" className="rounded-card border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#152232]">
-          <p className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
-            <ShoppingCart size={16} className="text-teal" /> Cart ({cart.count})
-          </p>
-          <p className="text-xs text-slate-500">{formatINR(cart.subtotal)}</p>
+        <Link href="/saved" className="card-lift rounded-2xl border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#112031]">
+          <Bookmark size={20} className="text-teal" />
+          <p className="mt-2 font-bold text-slate-900 dark:text-white">Saved places</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Bookmarked shops &amp; pros</p>
+        </Link>
+        <Link href="/cart" className="card-lift rounded-2xl border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#112031]">
+          <ShoppingCart size={20} className="text-teal" />
+          <p className="mt-2 font-bold text-slate-900 dark:text-white">Cart ({cart.count})</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{formatINR(cart.subtotal)}</p>
         </Link>
       </div>
 

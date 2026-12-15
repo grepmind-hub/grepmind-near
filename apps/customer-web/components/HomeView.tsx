@@ -448,7 +448,12 @@ export default function HomeView() {
 
         {/* All categories — horizontal slider directly below the banner */}
         <section data-reveal aria-label="All categories" className="mt-4">
-          <CategorySlider supply={supply} openSlug={openSlug} onToggle={(c) => void toggleCategory(c)} />
+          <CategorySlider
+            supply={supply}
+            openSlug={openSlug}
+            enabledCategories={location.categories}
+            onToggle={(c) => void toggleCategory(c)}
+          />
         </section>
 
         {/* Inline category expansion (same page, smooth reveal) */}
@@ -602,18 +607,35 @@ export default function HomeView() {
   );
 }
 
+function isCategoryEnabledForLocation(
+  slug: string,
+  enabled?: Record<string, boolean>,
+): boolean {
+  if (!enabled) return true;
+  if (slug === 'food' && enabled.food_delivery_enabled === false) return false;
+  if (slug === 'grocery' && enabled.grocery_delivery_enabled === false) return false;
+  if (slug === 'medicines' && enabled.medicines_delivery_enabled === false) return false;
+  if (slug === 'cab_auto' && enabled.transport_enabled === false) return false;
+  return true;
+}
+
 function CategorySlider({
   supply,
   openSlug,
+  enabledCategories,
   onToggle,
 }: {
   supply: Map<string, { businesses: number; products: number; services: number }>;
   openSlug: string | null;
+  enabledCategories?: Record<string, boolean>;
   onToggle: (cat: CuratedCategory) => void;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const scrollBy = (dir: 1 | -1) =>
     trackRef.current?.scrollBy({ left: dir * 320, behavior: 'smooth' });
+  const visibleCategories = ALL_CURATED.filter((c) =>
+    isCategoryEnabledForLocation(c.slug, enabledCategories),
+  );
   return (
     <div>
       <div className="mb-3 flex items-end justify-between gap-3">
@@ -643,7 +665,7 @@ function CategorySlider({
         className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1"
         aria-label="All categories"
       >
-        {ALL_CURATED.map((c) => {
+        {visibleCategories.map((c) => {
           const Icon = categoryIcons[c.slug] ?? (c.tone === 'pro' ? Wrench : Store);
           const sup = supply.get(c.slug);
           const countLabel =

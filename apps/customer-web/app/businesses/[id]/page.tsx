@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useParams, useSearchParams } from 'next/navigation';
-import { BadgeCheck, Clock3, MapPin, Phone, Star } from 'lucide-react';
+import { BadgeCheck, Clock3, MapPin, Phone, Star, Store } from 'lucide-react';
 import { fetchBusinessDetail } from '@/lib/data';
 import type { BusinessDetail, Product, Service } from '@/lib/types';
 import { formatINR, useCart } from '@/lib/store';
@@ -85,14 +85,16 @@ function BusinessInner() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-16">
-      <div className="relative -mx-4 h-56 overflow-hidden bg-teal-100 sm:h-72 dark:bg-slate-800">
+      <div className="relative mt-4 h-56 overflow-hidden rounded-3xl bg-gradient-to-br from-teal-ocean to-teal-deep shadow-xl sm:h-72 dark:bg-slate-800">
         {cover ? (
           <Image src={cover} alt={business.name} fill priority sizes="100vw" className="object-cover" />
         ) : (
-          <div className="flex h-full items-center justify-center text-5xl">🏪</div>
+          <div className="flex h-full items-center justify-center text-white/40">
+            <Store size={56} />
+          </div>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/55 to-transparent" />
-        <div className="absolute bottom-4 left-4 right-4 text-white">
+        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent" />
+        <div className="absolute bottom-5 left-5 right-5 text-white">
           <h1 className="text-2xl font-extrabold sm:text-3xl">{business.name}</h1>
           <p className="mt-1 flex flex-wrap items-center gap-3 text-sm">
             <span className="inline-flex items-center gap-1">
@@ -150,8 +152,10 @@ function BusinessInner() {
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold ${
-              tab === id ? 'bg-teal text-white' : 'border border-teal-100 bg-white text-teal-deep dark:border-slate-700 dark:bg-[#152232] dark:text-teal-100'
+            className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold transition ${
+              tab === id
+                ? 'metallic-btn text-white'
+                : 'border border-teal-100 bg-white text-teal-deep hover:border-teal/40 dark:border-slate-700 dark:bg-[#112031] dark:text-teal-100'
             }`}
           >
             {label}

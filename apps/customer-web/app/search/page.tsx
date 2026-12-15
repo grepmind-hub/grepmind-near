@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Stethoscope } from 'lucide-react';
+import { BadgeCheck, Clock3, Search, Stethoscope, Truck } from 'lucide-react';
 import { fetchBusinesses, getLocation, searchUniversal } from '@/lib/data';
 import type { Business } from '@/lib/types';
 import { BusinessCard, ItemCard } from '@/components/cards';
@@ -52,6 +52,9 @@ function SearchInner() {
   const [services, setServices] = useState<Awaited<ReturnType<typeof searchUniversal>>['services']>([]);
   const [doctors, setDoctors] = useState<Awaited<ReturnType<typeof searchUniversal>>['doctors']>([]);
   const [searched, setSearched] = useState(false);
+  const [openOnly, setOpenOnly] = useState(false);
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [deliveryOnly, setDeliveryOnly] = useState(false);
 
   async function run(q: string, grp: string, cat: string) {
     const { city, locality } = getLocation();
@@ -106,24 +109,31 @@ function SearchInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, group, category]);
 
+  const filteredBusinesses = businesses.filter((b) => {
+    if (openOnly && !b.is_open_now) return false;
+    if (verifiedOnly && b.verification_status !== 'verified') return false;
+    if (deliveryOnly && !b.delivery_enabled) return false;
+    return true;
+  });
+
   const showBusinesses = group === '' || group === 'businesses';
   const showProducts = group === '' || group === 'products';
   const showServices = group === '' || group === 'services';
   const showDoctors = group === '' || group === 'doctors';
   const hasAny =
-    businesses.length + products.length + services.length + doctors.length > 0;
+    filteredBusinesses.length + products.length + services.length + doctors.length > 0;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6">
-      <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">Search</h1>
+    <div className="mx-auto max-w-6xl px-4 py-6 pb-20">
+      <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">Search</h1>
       <form
-        className="mt-4 flex items-center gap-2 rounded-full border border-teal-100 bg-white p-1.5 shadow-sm dark:border-slate-700 dark:bg-[#152232]"
+        className="mt-4 flex items-center gap-2 rounded-full border border-teal-100 bg-white p-1.5 shadow-md dark:border-slate-700 dark:bg-[#112031]"
         onSubmit={(e) => {
           e.preventDefault();
           void run(query, group, category);
         }}
       >
-        <span className="pl-2 text-slate-400">🔍</span>
+        <Search size={18} className="ml-3 shrink-0 text-teal" />
         <input
           aria-label="Search"
           className="w-full bg-transparent text-sm text-slate-800 outline-none dark:text-white"
@@ -134,25 +144,61 @@ function SearchInner() {
             if (e.target.value.trim() !== '') setCategory('');
           }}
         />
-        <button className="shrink-0 rounded-full bg-teal px-4 py-2 text-sm font-bold text-white hover:bg-teal-deep">
+        <button className="metallic-btn shrink-0 rounded-full px-5 py-2 text-sm font-bold text-white">
           Search
         </button>
       </form>
 
-      <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="Result groups">
+      <div className="mt-4 flex flex-wrap items-center gap-2" role="tablist" aria-label="Result groups">
         {GROUPS.map((g) => (
           <button
             key={g.id || 'all'}
             role="tab"
             aria-selected={group === g.id}
             onClick={() => setGroup(g.id)}
-            className={`rounded-full px-3.5 py-1.5 text-sm font-bold ${
-              group === g.id ? 'bg-teal text-white' : 'border border-teal-100 bg-white text-teal-deep dark:border-slate-700 dark:bg-[#152232] dark:text-teal-200'
+            className={`rounded-full px-3.5 py-1.5 text-sm font-bold transition ${
+              group === g.id ? 'metallic-btn text-white' : 'border border-teal-100 bg-white text-teal-deep dark:border-slate-700 dark:bg-[#112031] dark:text-teal-200'
             }`}
           >
             {g.label}
           </button>
         ))}
+
+        <div className="ml-auto flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => setOpenOnly((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition ${
+              openOnly
+                ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-[#112031] dark:text-slate-300'
+            }`}
+          >
+            <Clock3 size={12} /> Open now
+          </button>
+          <button
+            type="button"
+            onClick={() => setVerifiedOnly((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition ${
+              verifiedOnly
+                ? 'border-teal bg-teal-50 text-teal-deep dark:bg-teal/20 dark:text-teal-200'
+                : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-[#112031] dark:text-slate-300'
+            }`}
+          >
+            <BadgeCheck size={12} /> Verified
+          </button>
+          <button
+            type="button"
+            onClick={() => setDeliveryOnly((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition ${
+              deliveryOnly
+                ? 'border-teal bg-teal-50 text-teal-deep dark:bg-teal/20 dark:text-teal-200'
+                : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-[#112031] dark:text-slate-300'
+            }`}
+          >
+            <Truck size={12} /> Delivery
+          </button>
+        </div>
       </div>
 
       {loading && <p className="mt-8 text-sm text-slate-500">Searching…</p>}
@@ -167,17 +213,17 @@ function SearchInner() {
 
       {!loading && searched && !hasAny && !error && (
         <div className="mt-10 text-center">
-          <p className="text-4xl">🔍</p>
+          <Search size={36} className="mx-auto text-teal/50" />
           <p className="mt-3 font-bold text-slate-800 dark:text-white">No results found</p>
-          <p className="mt-1 text-sm text-slate-500">Try a different spelling or a nearby locality.</p>
+          <p className="mt-1 text-sm text-slate-500">Try a different spelling, clear filters, or pick a nearby locality.</p>
         </div>
       )}
 
-      {showBusinesses && businesses.length > 0 && (
+      {showBusinesses && filteredBusinesses.length > 0 && (
         <section className="mt-8">
           <h2 className="mb-3 text-base font-extrabold text-slate-900 dark:text-white">Places</h2>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {businesses.map((b) => (
+            {filteredBusinesses.map((b) => (
               <BusinessCard key={b.id} business={b} />
             ))}
           </div>

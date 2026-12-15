@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { useParams } from 'next/navigation';
-import { BadgeCheck, CalendarClock, MapPin, Phone } from 'lucide-react';
+import { BadgeCheck, CalendarClock, MapPin, Phone, Stethoscope } from 'lucide-react';
 import { api, envelopeData } from '@/lib/api';
 import { formatINR } from '@/lib/store';
 
@@ -77,12 +77,14 @@ export default function DoctorPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-4 pb-16 pt-6">
-      <div className="rounded-card bg-gradient-to-br from-teal-ocean to-teal-deep p-6 text-white">
+      <div className="glass-teal relative overflow-hidden rounded-3xl p-6 text-white">
         <div className="flex flex-wrap items-center gap-4">
           {photo ? (
-            <Image src={photo} alt={doctor.full_name} width={80} height={80} className="h-20 w-20 rounded-full bg-white object-cover p-0.5" />
+            <Image src={photo} alt={doctor.full_name} width={80} height={80} className="h-20 w-20 rounded-full bg-white object-cover p-0.5 shadow-md" />
           ) : (
-            <span className="flex h-20 w-20 items-center justify-center rounded-full bg-white text-3xl">🧑‍⚕️</span>
+            <span className="flex h-20 w-20 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-md">
+              <Stethoscope size={34} />
+            </span>
           )}
           <div>
             <h1 className="text-2xl font-extrabold">{doctor.full_name}</h1>

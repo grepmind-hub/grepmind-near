@@ -17,6 +17,7 @@ import {
   User,
 } from 'lucide-react';
 import { useAppUI, useCart } from '@/lib/store';
+import { fetchSuggestions } from '@/lib/data';
 
 export function SiteHeader() {
   const router = useRouter();
@@ -24,12 +25,32 @@ export function SiteHeader() {
   const { theme, toggleTheme, lang, toggleLang, t, location, setLocationModalOpen } = useAppUI();
   const [query, setQuery] = useState('');
   const [scrolled, setScrolled] = useState(false);
+  const [suggestions, setSuggestions] = useState<{ text: string; kind: string }[]>([]);
+  const [showSug, setShowSug] = useState(false);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) {
+      const clear = setTimeout(() => setSuggestions([]), 0);
+      return () => clearTimeout(clear);
+    }
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          setSuggestions(await fetchSuggestions(q, location.city));
+        } catch {
+          setSuggestions([]);
+        }
+      })();
+    }, 260);
+    return () => clearTimeout(timer);
+  }, [query, location.city]);
 
   return (
     <header
@@ -75,11 +96,12 @@ export function SiteHeader() {
             <ChevronDown size={13} className="shrink-0 text-teal-200" />
           </button>
 
-          {/* Search Bar */}
+          {/* Search Bar with Live Autocomplete */}
           <form
-            className="order-3 flex w-full items-center gap-2 rounded-full border border-white/20 bg-white/95 px-3.5 py-2 shadow-sm transition focus-within:ring-2 focus-within:ring-teal-200/60 sm:order-none sm:ml-auto sm:w-72 lg:w-80 dark:bg-[#0B1726]/95"
+            className="relative order-3 flex w-full items-center gap-2 rounded-full border border-white/20 bg-white/95 px-3.5 py-2 shadow-sm transition focus-within:ring-2 focus-within:ring-teal-200/60 sm:order-none sm:ml-auto sm:w-72 lg:w-80 dark:bg-[#0B1726]/95"
             onSubmit={(e) => {
               e.preventDefault();
+              setShowSug(false);
               const q = query.trim();
               router.push(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
             }}
@@ -90,8 +112,30 @@ export function SiteHeader() {
               className="w-full bg-transparent text-xs font-medium text-slate-800 outline-none placeholder:text-slate-400 sm:text-sm dark:text-white"
               placeholder={t('Search food, doctors, stores, rides…', 'ଖାଦ୍ୟ, ଡାକ୍ତର, ଦୋକାନ, ଗାଡ଼ି ଖୋଜନ୍ତୁ…')}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setShowSug(true);
+              }}
+              onFocus={() => setShowSug(true)}
+              onBlur={() => setTimeout(() => setShowSug(false), 160)}
             />
+            {showSug && suggestions.length > 0 && (
+              <ul className="animate-scale-in absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-2xl border border-teal-100 bg-white text-left shadow-2xl dark:border-slate-700 dark:bg-[#0F1E2E]">
+                {suggestions.slice(0, 6).map((s) => (
+                  <li key={`hdr-${s.kind}-${s.text}`}>
+                    <Link
+                      href={`/search?q=${encodeURIComponent(s.text)}`}
+                      onClick={() => setShowSug(false)}
+                      className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-medium text-slate-700 transition hover:bg-teal-50 dark:text-slate-200 dark:hover:bg-teal/15"
+                    >
+                      <Search size={13} className="shrink-0 text-teal" />
+                      <span className="flex-1 truncate">{s.text}</span>
+                      <span className="text-[10px] font-bold uppercase text-slate-400">{s.kind}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
           </form>
 
           {/* Actions */}
