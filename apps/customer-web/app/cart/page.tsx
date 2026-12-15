@@ -6,7 +6,7 @@ import Image from 'next/image';
 import { Minus, Plus, ShoppingCart, Trash2 } from 'lucide-react';
 import { api, apiErrorMessage, envelopeData, getAccessToken } from '@/lib/api';
 import { fetchBusinessProducts } from '@/lib/data';
-import { formatINR, useCart } from '@/lib/store';
+import { formatINR, useAppUI, useCart } from '@/lib/store';
 import { AddressForm } from '@/app/addresses/page';
 import { emptyAddressForm, type CustomerAddress } from '@/lib/address';
 
@@ -24,6 +24,7 @@ type Quote = {
 
 export default function CartPage() {
   const cart = useCart();
+  const { t } = useAppUI();
   const [fulfillment, setFulfillment] = useState<'takeaway' | 'delivery'>('takeaway');
   const [addressId, setAddressId] = useState('');
   const [notes, setNotes] = useState('');
@@ -294,22 +295,22 @@ export default function CartPage() {
 
       <div className="mt-6 rounded-card border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#152232]">
         <div className="flex items-center justify-between">
-          <p className="font-bold text-slate-900 dark:text-white">Checkout quote</p>
+          <p className="font-bold text-slate-900 dark:text-white">{t('Checkout quote', 'ଚେକ୍ଆଉଟ୍ ମୂଲ୍ୟ')}</p>
           <button
             className="rounded-full bg-teal px-4 py-2 text-sm font-bold text-white hover:bg-teal-deep disabled:opacity-50"
             disabled={quoting}
             onClick={() => void refreshQuote()}
           >
-            {quoting ? 'Pricing…' : 'Get current pricing'}
+            {quoting ? t('Pricing…', 'ହିସାବ ହେଉଛି…') : t('Get current pricing', 'ବର୍ତ୍ତମାନର ମୂଲ୍ୟ ଦେଖନ୍ତୁ')}
           </button>
         </div>
         {quote ? (
           <dl className="mt-3 space-y-1.5 text-sm">
-            <Row label="Item subtotal" value={money(quote.item_subtotal_minor)} />
+            <Row label={t('Item subtotal', 'ସାମଗ୍ରୀ ମୂଲ୍ୟ')} value={money(quote.item_subtotal_minor)} />
             {(quote.discount_minor ?? 0) > 0 && (
-              <Row label="Discount" value={`− ${money(quote.discount_minor ?? 0)}`} />
+              <Row label={t('Discount', 'ରିହାତି')} value={`− ${money(quote.discount_minor ?? 0)}`} />
             )}
-            <Row label="Delivery fee" value={money(quote.delivery_fee_minor)} />
+            <Row label={t('Delivery fee', 'ଡେଲିଭରି ଚାର୍ଜ')} value={money(quote.delivery_fee_minor)} />
             {(() => {
               const taxMinor = quote.tax_minor ?? 0;
               const cgstMinor =
@@ -320,12 +321,12 @@ export default function CartPage() {
                 <>
                   <Row label="CGST" value={money(cgstMinor)} />
                   <Row label="SGST" value={money(sgstMinor)} />
-                  <Row label="Total GST" value={money(taxMinor)} />
+                  <Row label={t('Total GST', 'ମୋଟ GST')} value={money(taxMinor)} />
                 </>
               );
             })()}
             <div className="flex justify-between border-t border-slate-100 pt-2 text-base font-extrabold text-slate-900 dark:border-slate-800 dark:text-white">
-              <dt>Grand Total</dt>
+              <dt>{t('Grand Total', 'ସର୍ବମୋଟ')}</dt>
               <dd className="text-teal dark:text-teal-300">{money(quote.grand_total_minor)}</dd>
             </div>
             {(quote.minimum_order_minor ?? 0) > 0 && (
@@ -341,7 +342,7 @@ export default function CartPage() {
           disabled={!quote || submitting}
           onClick={() => void placeOrder()}
         >
-          {submitting ? 'Placing order…' : 'Place order'}
+          {submitting ? t('Placing order…', 'ଅର୍ଡର ହେଉଛି…') : t('Place order', 'ଅର୍ଡର କରନ୍ତୁ')}
         </button>
         {!quote && <p className="mt-2 text-center text-xs text-slate-400">Get current pricing to enable ordering.</p>}
       </div>

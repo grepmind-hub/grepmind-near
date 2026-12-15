@@ -3,10 +3,11 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { BadgeCheck, Download, Eye, Phone, ReceiptText, X } from 'lucide-react';
+import { BadgeCheck, Download, Eye, Phone, ReceiptText, RotateCcw, X } from 'lucide-react';
 import { api, apiErrorMessage, envelopeData } from '@/lib/api';
+import { fetchBusinessProducts } from '@/lib/data';
 import { humanStatus, orderReference, type CustomerOrder } from '@/lib/order';
-import { formatINR, useAppUI } from '@/lib/store';
+import { formatINR, useAppUI, useCart } from '@/lib/store';
 
 type BillingDoc = {
   id: string;
@@ -21,13 +22,15 @@ const STAGE_ORDER = ['placed', 'accepted', 'preparing', 'ready_for_pickup', 'out
 
 export default function OrderDetailPage() {
   const params = useParams<{ id: string }>();
-  const { toast } = useAppUI();
+  const { toast, t } = useAppUI();
+  const cart = useCart();
   const [order, setOrder] = useState<CustomerOrder | null>(null);
   const [docs, setDocs] = useState<BillingDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
   const [supportMsg, setSupportMsg] = useState('');
   const [previewDoc, setPreviewDoc] = useState<BillingDoc | null>(null);
@@ -72,6 +75,43 @@ export default function OrderDetailPage() {
       setError(apiErrorMessage(err, 'This order can no longer be cancelled.'));
     } finally {
       setCancelling(false);
+    }
+  }
+
+  async function reorderItems() {
+    if (!order || !order.business_id || !(order.items?.length)) return;
+    setReordering(true);
+    try {
+      const fresh = await fetchBusinessProducts(order.business_id);
+      let addedCount = 0;
+      for (const item of order.items) {
+        const match = fresh.find((p) => p.id === item.id || p.name.toLowerCase() === item.name.toLowerCase());
+        if (!match || match.price == null || match.is_published === false || match.stock_status === 'out_of_stock') {
+          continue;
+        }
+        cart.add(
+          {
+            productId: match.id,
+            productName: match.name,
+            businessId: match.business_id,
+            businessName: order.business_name || 'Store',
+            unitPrice: match.price,
+            imageUrl: match.image_url,
+          },
+          item.quantity,
+        );
+        addedCount += 1;
+      }
+      if (addedCount > 0) {
+        cart.openDrawer();
+        toast(t(`Added ${addedCount} item(s) to cart`, `${addedCount}ଟି ସାମଗ୍ରୀ କାର୍ଟରେ ଯୋଡ଼ାଗଲା`), 'success');
+      } else {
+        toast(t('Items from this order are currently unavailable.', 'ଏହି ଅର୍ଡରର ସାମଗ୍ରୀ ଏବେ ଉପଲବ୍ଧ ନାହିଁ।'), 'info');
+      }
+    } catch {
+      toast(t('Could not load store catalog for reorder.', 'ରିଅର୍ଡର ପାଇଁ ଦୋକାନ ସାମଗ୍ରୀ ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ।'), 'error');
+    } finally {
+      setReordering(false);
     }
   }
 
@@ -275,6 +315,16 @@ export default function OrderDetailPage() {
       {error && <p className="mt-4 rounded-card border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
 
       <div className="mt-6 flex flex-wrap items-center gap-2">
+        {order.business_id && (order.items?.length ?? 0) > 0 && (
+          <button
+            type="button"
+            disabled={reordering}
+            onClick={() => void reorderItems()}
+            className="metallic-btn inline-flex items-center gap-1.5 rounded-full px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+          >
+            <RotateCcw size={14} /> {reordering ? t('Adding…', 'ଯୋଡ଼ାଯାଉଛି…') : t('Reorder', 'ପୁନଃ ଅର୍ଡର')}
+          </button>
+        )}
         {cancellable && !confirmCancel && (
           <button
             className="rounded-full border border-rose-200 px-5 py-2.5 text-sm font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50"

@@ -7,6 +7,7 @@ import { BadgeCheck, Clock3, Search, Stethoscope, Truck } from 'lucide-react';
 import { fetchBusinesses, getLocation, searchUniversal } from '@/lib/data';
 import type { Business } from '@/lib/types';
 import { BusinessCard, ItemCard } from '@/components/cards';
+import { useAppUI } from '@/lib/store';
 
 const GROUPS = [
   { id: '', label: 'All' },
@@ -40,6 +41,7 @@ function SearchFallback() {
 
 function SearchInner() {
   const params = useSearchParams();
+  const { t } = useAppUI();
   const initialQ = params.get('q') ?? '';
   const initialCategory = params.get('category') ?? '';
   const [query, setQuery] = useState(initialQ);
@@ -125,7 +127,7 @@ function SearchInner() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 pb-20">
-      <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">Search</h1>
+      <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">{t('Search', 'ଖୋଜନ୍ତୁ')}</h1>
       <form
         className="mt-4 flex items-center gap-2 rounded-full border border-teal-100 bg-white p-1.5 shadow-md dark:border-slate-700 dark:bg-[#112031]"
         onSubmit={(e) => {
@@ -145,7 +147,7 @@ function SearchInner() {
           }}
         />
         <button className="metallic-btn shrink-0 rounded-full px-5 py-2 text-sm font-bold text-white">
-          Search
+          {t('Search', 'ଖୋଜନ୍ତୁ')}
         </button>
       </form>
 
