@@ -12,7 +12,7 @@ import {
   ShieldCheck,
   Download,
 } from 'lucide-react';
-import { Business } from '@/lib/api';
+import { Business, api } from '@/lib/api';
 import { ListingVisibility } from './ListingVisibility';
 import { exportAdminCsv } from '@/lib/admin-export';
 
@@ -29,6 +29,33 @@ export const BusinessesRegistryView: React.FC<BusinessesRegistryViewProps> = ({
   const [statusFilter, setStatusFilter] = useState('All');
   const [sourceFilter, setSourceFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [acceptingOverrides, setAcceptingOverrides] = useState<Record<string, boolean>>({});
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+
+  function isAccepting(biz: Business): boolean {
+    if (biz.id in acceptingOverrides) return acceptingOverrides[biz.id];
+    return biz.is_accepting_orders !== false;
+  }
+
+  function liveStoreLabel(biz: Business): string {
+    if (!isAccepting(biz)) return 'PAUSED BY MERCHANT';
+    return biz.is_open_now ? 'OPEN NOW' : 'CLOSED (HOURS)';
+  }
+
+  async function toggleAcceptingOrders(biz: Business) {
+    const next = !isAccepting(biz);
+    setTogglingId(biz.id);
+    try {
+      await api.patch(`/admin/businesses/${encodeURIComponent(biz.id)}/accepting-orders`, {
+        is_accepting_orders: next,
+      });
+      setAcceptingOverrides((prev) => ({ ...prev, [biz.id]: next }));
+    } catch {
+      // Keep existing state if request fails
+    } finally {
+      setTogglingId(null);
+    }
+  }
 
   const filtered = businesses.filter((b) => {
     const bCity = (b.city || '').toLowerCase();
@@ -51,10 +78,10 @@ export const BusinessesRegistryView: React.FC<BusinessesRegistryViewProps> = ({
 
   function exportFilteredBusinesses() {
     exportAdminCsv('merchant-registry.csv', [
-      'Merchant ID', 'Business', 'Phone', 'Category', 'City', 'Address', 'Onboarded via', 'Executive ID', 'Listing status', 'Verification',
+      'Merchant ID', 'Business', 'Phone', 'Category', 'City', 'Address', 'Onboarded via', 'Executive ID', 'Listing status', 'Live Store', 'Verification',
     ], filtered.map((row) => [
       row.merchant_code, row.name, row.owner_phone || row.phone_e164, row.category_name || row.category_slug,
-      row.city, row.address_text, row.onboarding_source || 'self', row.field_executive_code, row.status, row.verification_status,
+      row.city, row.address_text, row.onboarding_source || 'self', row.field_executive_code, row.status, liveStoreLabel(row), row.verification_status,
     ]));
   }
 
@@ -142,6 +169,7 @@ export const BusinessesRegistryView: React.FC<BusinessesRegistryViewProps> = ({
                 <th className="py-3 px-4">City / Locality</th>
                 <th className="py-3 px-4">Onboarded Via</th>
                 <th className="py-3 px-4">Listing Status</th>
+                <th className="py-3 px-4">Live Store</th>
                 <th className="py-3 px-4">Verification</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
@@ -193,6 +221,35 @@ export const BusinessesRegistryView: React.FC<BusinessesRegistryViewProps> = ({
                     >
                       {biz.status.toUpperCase()}
                     </span>
+                  </td>
+                  <td className="py-3 px-4">
+                    <div className="flex flex-col items-start gap-1">
+                      <span
+                        className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          !isAccepting(biz)
+                            ? 'bg-amber-100 text-amber-800'
+                            : biz.is_open_now
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {liveStoreLabel(biz)}
+                      </span>
+                      {biz.status === 'approved' && (
+                        <button
+                          type="button"
+                          disabled={togglingId === biz.id}
+                          onClick={() => void toggleAcceptingOrders(biz)}
+                          className="text-[10px] font-semibold text-[#2457D6] hover:underline disabled:opacity-50"
+                        >
+                          {togglingId === biz.id
+                            ? 'Updating...'
+                            : isAccepting(biz)
+                            ? 'Pause orders'
+                            : 'Resume orders'}
+                        </button>
+                      )}
+                    </div>
                   </td>
                   <td className="py-3 px-4">
                     <span

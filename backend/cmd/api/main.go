@@ -1803,6 +1803,7 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	mux.HandleFunc("DELETE /api/v1/merchant/catalog-categories/{id}", requireAuth(authSvc, merchantCatalogCategories))
 	mux.HandleFunc("GET /api/v1/merchant/profile", requireAuth(authSvc, merchantProfile))
 	mux.HandleFunc("GET /api/v1/merchant/businesses", requireAuth(authSvc, merchantListBusinesses))
+	mux.HandleFunc("PATCH /api/v1/merchant/businesses/{id}/accepting-orders", requireAuth(authSvc, merchantSetAcceptingOrders))
 	mux.HandleFunc("PATCH /api/v1/merchant/profile", requireAuth(authSvc, merchantUpdateProfile))
 	mux.HandleFunc("GET /api/v1/merchant/requests", requireAuth(authSvc, merchantRequests))
 	mux.HandleFunc("PATCH /api/v1/merchant/requests/{id}/status", requireAuth(authSvc, func(authSvc *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
@@ -1932,6 +1933,9 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	}))
 	mux.HandleFunc("POST /api/v1/admin/businesses/{id}/verify", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		modSvc.VerifyBusiness(w, r, uid)
+	}))
+	mux.HandleFunc("PATCH /api/v1/admin/businesses/{id}/accepting-orders", requireAdmin(authSvc, func(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		adminSetAcceptingOrders(db, w, r)
 	}))
 	mux.HandleFunc("GET /api/v1/admin/reports", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 		modSvc.ListReports(w, r, uid)
@@ -2287,15 +2291,30 @@ func merchantProfile(authSvc *auth.Service, db *database.DB, w http.ResponseWrit
 	var bizCover sql.NullString
 	var bizStatus, bizVerify sql.NullString
 	var lat, lng sql.NullFloat64
+	var isAcceptingOrders, isOpenNow bool
 	err = db.QueryRowxContext(r.Context(), `
 		SELECT b.id, b.name, b.slug, b.description, b.address_text, b.city, b.phone_e164, b.cover_photo_url,
-		       b.status, b.verification_status, ST_Y(b.location::geometry), ST_X(b.location::geometry)
-		       , b.locality, b.category_slug, c.name
+		       b.status, b.verification_status, ST_Y(b.location::geometry), ST_X(b.location::geometry),
+		       b.locality, b.category_slug, c.name, b.is_accepting_orders,
+		       (b.is_accepting_orders = true AND EXISTS (
+		           SELECT 1 FROM business_hours bh
+		           CROSS JOIN LATERAL (SELECT now() AT TIME ZONE 'Asia/Kolkata' AS local_now) clock
+		           WHERE bh.business_id = b.id AND bh.is_closed = false
+		             AND bh.opens_at IS NOT NULL AND bh.closes_at IS NOT NULL
+		             AND (
+		                 (bh.weekday = EXTRACT(DOW FROM clock.local_now)::int AND (
+		                     (bh.opens_at < bh.closes_at AND bh.opens_at <= clock.local_now::time AND bh.closes_at > clock.local_now::time)
+		                     OR (bh.opens_at > bh.closes_at AND bh.opens_at <= clock.local_now::time)
+		                 ))
+		                 OR (bh.weekday = ((EXTRACT(DOW FROM clock.local_now)::int + 6) % 7)
+		                     AND bh.opens_at > bh.closes_at AND bh.closes_at > clock.local_now::time)
+		             )
+		       )) AS is_open_now
 		FROM businesses b
 		LEFT JOIN categories c ON c.slug=b.category_slug
 		WHERE b.id = $1 AND b.status != 'deleted'
 	`, bizID).Scan(&bizID, &bizName, &bizSlug, &bizDesc, &bizAddr, &bizCity, &bizPhone, &bizCover,
-		&bizStatus, &bizVerify, &lat, &lng, &bizLocality, &bizCategorySlug, &bizCategoryName)
+		&bizStatus, &bizVerify, &lat, &lng, &bizLocality, &bizCategorySlug, &bizCategoryName, &isAcceptingOrders, &isOpenNow)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "Business profile not found.")
 		return
@@ -2352,6 +2371,8 @@ func merchantProfile(authSvc *auth.Service, db *database.DB, w http.ResponseWrit
 			"cover_photo_url":     nullableStringValue(bizCover),
 			"status":              statusStr,
 			"verification_status": verifyStr,
+			"is_accepting_orders": isAcceptingOrders,
+			"is_open_now":         isOpenNow,
 			"can_edit_profile":    businessRole == "owner",
 			"latitude":            latVal,
 			"longitude":           lngVal,
@@ -2365,7 +2386,7 @@ func merchantListBusinesses(_ *auth.Service, db *database.DB, w http.ResponseWri
 	rows, err := db.QueryxContext(r.Context(), `
 		SELECT b.id::text, b.name, b.category_slug, COALESCE(c.name,''), COALESCE(b.locality,''),
 		       COALESCE(b.city,''), COALESCE(b.phone_e164,''), COALESCE(b.address_text,''),
-		       COALESCE(b.cover_photo_url,''), b.status, b.verification_status,
+		       COALESCE(b.cover_photo_url,''), b.status, b.verification_status, b.is_accepting_orders,
 	       COALESCE(pp.accepts_requests,false), COALESCE(pp.service_radius_m,5000)
 		FROM businesses b
 		LEFT JOIN categories c ON c.slug=b.category_slug
@@ -2383,9 +2404,9 @@ func merchantListBusinesses(_ *auth.Service, db *database.DB, w http.ResponseWri
 	items := make([]map[string]interface{}, 0)
 	for rows.Next() {
 		var id, name, categorySlug, categoryName, locality, city, phone, address, cover, status, verification string
-		var accepts bool
+		var acceptingOrders, accepts bool
 		var radius int
-		if err := rows.Scan(&id, &name, &categorySlug, &categoryName, &locality, &city, &phone, &address, &cover, &status, &verification, &accepts, &radius); err != nil {
+		if err := rows.Scan(&id, &name, &categorySlug, &categoryName, &locality, &city, &phone, &address, &cover, &status, &verification, &acceptingOrders, &accepts, &radius); err != nil {
 			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to read accessible businesses.")
 			return
 		}
@@ -2393,10 +2414,78 @@ func merchantListBusinesses(_ *auth.Service, db *database.DB, w http.ResponseWri
 			"id": id, "name": name, "category_slug": categorySlug, "category_name": categoryName,
 			"locality": locality, "city": city, "phone_e164": phone, "address_text": address,
 			"cover_photo_url": cover, "status": status, "verification_status": verification,
+			"is_accepting_orders": acceptingOrders,
 			"accepts_requests": accepts, "service_radius_m": radius,
 		})
 	}
 	writeJSON(w, http.StatusOK, envelope{"data": items, "meta": map[string]string{"request_id": "merchant-businesses"}})
+}
+
+func merchantSetAcceptingOrders(_ *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {
+	reqBizID := strings.TrimSpace(r.PathValue("id"))
+	bizID, _, err := resolveMerchantBusiness(r.Context(), db, userID, reqBizID)
+	if err != nil || bizID == "" {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "Not authorized to manage this business.")
+		return
+	}
+	var req struct {
+		IsAcceptingOrders bool `json:"is_accepting_orders"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body.")
+		return
+	}
+	if _, err := db.ExecContext(r.Context(), `
+		UPDATE businesses
+		SET is_accepting_orders = $2, accepting_orders_updated_at = NOW(), updated_at = NOW()
+		WHERE id = $1 AND status != 'deleted'
+	`, bizID, req.IsAcceptingOrders); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to update store order status.")
+		return
+	}
+	writeJSON(w, http.StatusOK, envelope{
+		"data": map[string]interface{}{
+			"id":                  bizID,
+			"is_accepting_orders": req.IsAcceptingOrders,
+		},
+		"meta": map[string]string{"request_id": "merchant-accepting-orders"},
+	})
+}
+
+func adminSetAcceptingOrders(db *database.DB, w http.ResponseWriter, r *http.Request) {
+	bizID := strings.TrimSpace(r.PathValue("id"))
+	if bizID == "" {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Business ID is required.")
+		return
+	}
+	var req struct {
+		IsAcceptingOrders bool `json:"is_accepting_orders"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body.")
+		return
+	}
+	res, err := db.ExecContext(r.Context(), `
+		UPDATE businesses
+		SET is_accepting_orders = $2, accepting_orders_updated_at = NOW(), updated_at = NOW()
+		WHERE id = $1 AND status != 'deleted'
+	`, bizID, req.IsAcceptingOrders)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to update store order status.")
+		return
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Business not found.")
+		return
+	}
+	writeJSON(w, http.StatusOK, envelope{
+		"data": map[string]interface{}{
+			"id":                  bizID,
+			"is_accepting_orders": req.IsAcceptingOrders,
+		},
+		"meta": map[string]string{"request_id": "admin-accepting-orders"},
+	})
 }
 
 func merchantUpdateProfile(authSvc *auth.Service, db *database.DB, w http.ResponseWriter, r *http.Request, userID string) {

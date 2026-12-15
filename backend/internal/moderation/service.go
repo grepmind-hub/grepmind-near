@@ -63,6 +63,8 @@ type AdminBusiness struct {
 	City               string `json:"city,omitempty"`
 	Status             string `json:"status"`
 	VerificationStatus string `json:"verification_status"`
+	IsAcceptingOrders  bool   `json:"is_accepting_orders"`
+	IsOpenNow          bool   `json:"is_open_now"`
 	PhoneE164          string `json:"phone_e164,omitempty"`
 	OwnerPhone         string `json:"owner_phone,omitempty"`
 	OnboardingSource   string `json:"onboarding_source,omitempty"`
@@ -363,6 +365,21 @@ func (s *Service) ListPendingBusinesses(w http.ResponseWriter, r *http.Request, 
 	rows, err := s.db.QueryxContext(r.Context(), `
 		SELECT b.id, b.name, b.slug, b.category_slug, c.name as category_name,
 		       b.address_text, b.city, b.status, b.verification_status,
+		       b.is_accepting_orders,
+		       (b.is_accepting_orders = true AND EXISTS (
+		           SELECT 1 FROM business_hours bh
+		           CROSS JOIN LATERAL (SELECT now() AT TIME ZONE 'Asia/Kolkata' AS local_now) clock
+		           WHERE bh.business_id = b.id AND bh.is_closed = false
+		             AND bh.opens_at IS NOT NULL AND bh.closes_at IS NOT NULL
+		             AND (
+		                 (bh.weekday = EXTRACT(DOW FROM clock.local_now)::int AND (
+		                     (bh.opens_at < bh.closes_at AND bh.opens_at <= clock.local_now::time AND bh.closes_at > clock.local_now::time)
+		                     OR (bh.opens_at > bh.closes_at AND bh.opens_at <= clock.local_now::time)
+		                 ))
+		                 OR (bh.weekday = ((EXTRACT(DOW FROM clock.local_now)::int + 6) % 7)
+		                     AND bh.opens_at > bh.closes_at AND bh.closes_at > clock.local_now::time)
+		             )
+		       )) AS is_open_now,
 		       b.phone_e164, COALESCE(u.phone_e164, '') as owner_phone,
 		       b.created_at
 		FROM businesses b
@@ -420,6 +437,21 @@ func (s *Service) ListAllBusinesses(w http.ResponseWriter, r *http.Request, admi
 	query := `
 		SELECT b.id, COALESCE(b.merchant_code, '') as merchant_code, b.name, b.slug, b.category_slug, c.name as category_name,
 		       b.address_text, b.city, b.status, b.verification_status,
+		       b.is_accepting_orders,
+		       (b.is_accepting_orders = true AND EXISTS (
+		           SELECT 1 FROM business_hours bh
+		           CROSS JOIN LATERAL (SELECT now() AT TIME ZONE 'Asia/Kolkata' AS local_now) clock
+		           WHERE bh.business_id = b.id AND bh.is_closed = false
+		             AND bh.opens_at IS NOT NULL AND bh.closes_at IS NOT NULL
+		             AND (
+		                 (bh.weekday = EXTRACT(DOW FROM clock.local_now)::int AND (
+		                     (bh.opens_at < bh.closes_at AND bh.opens_at <= clock.local_now::time AND bh.closes_at > clock.local_now::time)
+		                     OR (bh.opens_at > bh.closes_at AND bh.opens_at <= clock.local_now::time)
+		                 ))
+		                 OR (bh.weekday = ((EXTRACT(DOW FROM clock.local_now)::int + 6) % 7)
+		                     AND bh.opens_at > bh.closes_at AND bh.closes_at > clock.local_now::time)
+		             )
+		       )) AS is_open_now,
 		       b.phone_e164, COALESCE(u.phone_e164, '') as owner_phone,
 		       COALESCE(b.onboarding_source, 'self') as onboarding_source,
 		       COALESCE(fe.executive_code, '') as field_executive_code,
@@ -451,6 +483,7 @@ func (s *Service) ListAllBusinesses(w http.ResponseWriter, r *http.Request, admi
 		var createdAt time.Time
 		if err := rows.Scan(&b.ID, &b.MerchantCode, &b.Name, &slug, &b.CategorySlug, &catName,
 			&b.AddressText, &city, &b.Status, &b.VerificationStatus,
+			&b.IsAcceptingOrders, &b.IsOpenNow,
 			&phone, &ownerPhone, &b.OnboardingSource, &b.FieldExecutiveCode, &b.FieldExecutiveName, &createdAt); err != nil {
 			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to parse business row.")
 			return

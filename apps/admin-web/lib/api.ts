@@ -176,6 +176,8 @@ export interface Business {
   city?: string;
   status: string;
   verification_status: string;
+  is_accepting_orders?: boolean;
+  is_open_now?: boolean;
   phone_e164?: string;
   owner_phone?: string;
   onboarding_source?: string;

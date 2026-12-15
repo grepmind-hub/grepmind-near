@@ -24,7 +24,7 @@ var (
 
 // Odisha businesses use India Standard Time for weekly opening hours. The
 // expression accounts for schedules that run past midnight into the next day.
-const businessOpenNowSQL = `EXISTS (
+const businessOpenNowSQL = `(b.is_accepting_orders = true AND EXISTS (
 	SELECT 1 FROM business_hours bh
 	CROSS JOIN LATERAL (SELECT now() AT TIME ZONE 'Asia/Kolkata' AS local_now) clock
 	WHERE bh.business_id = b.id AND bh.is_closed = false
@@ -37,7 +37,7 @@ const businessOpenNowSQL = `EXISTS (
 		OR (bh.weekday = ((EXTRACT(DOW FROM clock.local_now)::int + 6) % 7)
 			AND bh.opens_at > bh.closes_at AND bh.closes_at > clock.local_now::time)
 	  )
-)`
+))`
 
 // ---------- Models ----------
 

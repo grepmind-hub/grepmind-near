@@ -611,16 +611,19 @@ func deliveryServiceability(tx *sqlx.Tx, businessID string, business quoteBusine
 
 func isBusinessOpen(tx *sqlx.Tx, businessID string, now time.Time) (bool, error) {
 	var zone string
-	var weekdayClosed, hasException, exceptionClosed bool
+	var acceptingOrders, weekdayClosed, hasException, exceptionClosed bool
 	var weekdayOpen, weekdayClose, exceptionOpen, exceptionClose sql.NullString
-	err := tx.QueryRowx(`SELECT b.time_zone,COALESCE(h.is_closed,true),h.opens_at::text,h.closes_at::text,
+	err := tx.QueryRowx(`SELECT b.time_zone,b.is_accepting_orders,COALESCE(h.is_closed,true),h.opens_at::text,h.closes_at::text,
 		(e.local_date IS NOT NULL),COALESCE(e.is_closed,false),e.opens_at::text,e.closes_at::text
 		FROM businesses b
 		LEFT JOIN business_hours h ON h.business_id=b.id AND h.weekday=EXTRACT(DOW FROM ($2::timestamptz AT TIME ZONE b.time_zone))::int
 		LEFT JOIN business_hour_exceptions e ON e.business_id=b.id AND e.local_date=($2::timestamptz AT TIME ZONE b.time_zone)::date
-		WHERE b.id=$1`, businessID, now).Scan(&zone, &weekdayClosed, &weekdayOpen, &weekdayClose, &hasException, &exceptionClosed, &exceptionOpen, &exceptionClose)
+		WHERE b.id=$1`, businessID, now).Scan(&zone, &acceptingOrders, &weekdayClosed, &weekdayOpen, &weekdayClose, &hasException, &exceptionClosed, &exceptionOpen, &exceptionClose)
 	if err != nil {
 		return false, err
+	}
+	if !acceptingOrders {
+		return false, nil
 	}
 	location, err := time.LoadLocation(zone)
 	if err != nil {

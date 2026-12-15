@@ -1318,6 +1318,22 @@ class MerchantProfileNotifier extends StateNotifier<MerchantProfileState> {
       return false;
     }
   }
+
+  Future<bool> setAcceptingOrders(String businessId, bool accepting) async {
+    try {
+      await apiClient.patch(
+        '/merchant/businesses/$businessId/accepting-orders',
+        data: {'is_accepting_orders': accepting},
+      );
+      state = state.copyWith(
+        profile: {...?state.profile, 'is_accepting_orders': accepting},
+      );
+      await load();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 }
 
 class MerchantAnalyticsState {

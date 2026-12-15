@@ -318,13 +318,16 @@ func selectPartner(ctx context.Context, tx *sqlx.Tx, localityID string, serviceD
 
 func businessOpen(ctx context.Context, tx *sqlx.Tx, businessID string, now time.Time) (bool, error) {
 	var zone string
-	var closed, hasException, exceptionClosed bool
+	var acceptingOrders, closed, hasException, exceptionClosed bool
 	var opens, closes, exceptionOpens, exceptionCloses sql.NullString
-	err := tx.QueryRowxContext(ctx, `SELECT b.time_zone,COALESCE(h.is_closed,true),h.opens_at::text,h.closes_at::text,(e.local_date IS NOT NULL),COALESCE(e.is_closed,false),e.opens_at::text,e.closes_at::text
+	err := tx.QueryRowxContext(ctx, `SELECT b.time_zone,b.is_accepting_orders,COALESCE(h.is_closed,true),h.opens_at::text,h.closes_at::text,(e.local_date IS NOT NULL),COALESCE(e.is_closed,false),e.opens_at::text,e.closes_at::text
 	FROM businesses b LEFT JOIN business_hours h ON h.business_id=b.id AND h.weekday=EXTRACT(DOW FROM ($2::timestamptz AT TIME ZONE b.time_zone))::int
-	LEFT JOIN business_hour_exceptions e ON e.business_id=b.id AND e.local_date=($2::timestamptz AT TIME ZONE b.time_zone)::date WHERE b.id=$1`, businessID, now).Scan(&zone, &closed, &opens, &closes, &hasException, &exceptionClosed, &exceptionOpens, &exceptionCloses)
+	LEFT JOIN business_hour_exceptions e ON e.business_id=b.id AND e.local_date=($2::timestamptz AT TIME ZONE b.time_zone)::date WHERE b.id=$1`, businessID, now).Scan(&zone, &acceptingOrders, &closed, &opens, &closes, &hasException, &exceptionClosed, &exceptionOpens, &exceptionCloses)
 	if err != nil {
 		return false, err
+	}
+	if !acceptingOrders {
+		return false, nil
 	}
 	loc, err := time.LoadLocation(zone)
 	if err != nil {

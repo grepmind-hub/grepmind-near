@@ -32,6 +32,7 @@ class _MerchantWorkspaceScreenState
   late final TabController _tabController;
   List<Map<String, dynamic>> _platformOrders = const [];
   String? _loadedOrdersBusinessId;
+  bool _updatingStoreStatus = false;
 
   String _t(String key) => ServiceStrings.t(resolveServiceLocale(ref), key);
 
@@ -202,6 +203,12 @@ class _MerchantWorkspaceScreenState
               : 'Store orders')
         : 'Service requests';
 
+    final businessId = profileState.profile?['id']?.toString() ?? '';
+    final isAcceptingOrders =
+        profileState.profile?['is_accepting_orders'] as bool? ?? true;
+    final isOpenNow =
+        profileState.profile?['is_open_now'] as bool? ?? false;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
         kScreenPadding,
@@ -259,6 +266,96 @@ class _MerchantWorkspaceScreenState
               ],
             ),
           ),
+
+          if (businessId.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            PremiumCard(
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: (isAcceptingOrders
+                              ? AbashyakaColors.success
+                              : AbashyakaColors.warning)
+                          .withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      isAcceptingOrders
+                          ? Icons.storefront_rounded
+                          : Icons.pause_circle_outline_rounded,
+                      color: isAcceptingOrders
+                          ? AbashyakaColors.success
+                          : AbashyakaColors.warning,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isAcceptingOrders
+                              ? 'Store Open for Orders'
+                              : 'Store Paused (Closed)',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: context.abashyaka.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          !isAcceptingOrders
+                              ? 'New orders are paused until you switch back on'
+                              : (isOpenNow
+                                    ? 'Live now — customers can place orders'
+                                    : 'Enabled — active during your scheduled hours'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: context.abashyaka.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_updatingStoreStatus)
+                    const SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  else
+                    Switch.adaptive(
+                      value: isAcceptingOrders,
+                      activeThumbColor: AbashyakaColors.success,
+                      onChanged: (val) async {
+                        setState(() => _updatingStoreStatus = true);
+                        final ok = await ref
+                            .read(merchantProfileProvider('').notifier)
+                            .setAcceptingOrders(businessId, val);
+                        if (!mounted) return;
+                        setState(() => _updatingStoreStatus = false);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              ok
+                                  ? (val
+                                        ? 'Store is now open for orders'
+                                        : 'Store paused — no new orders will be assigned')
+                                  : 'Unable to update store availability',
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ],
 
           _sectionTitle(sectionLabel),
           Row(
