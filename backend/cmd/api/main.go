@@ -44,6 +44,7 @@ import (
 	"abashyaka/backend/internal/riderearnings"
 	"abashyaka/backend/internal/riders"
 	"abashyaka/backend/internal/stage3ops"
+	"abashyaka/backend/internal/transport"
 	"abashyaka/backend/pkg/config"
 	"abashyaka/backend/pkg/database"
 	"abashyaka/backend/pkg/logger"
@@ -523,6 +524,102 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 		mux.HandleFunc("POST /api/v1/rider/delivery-jobs/{jobId}/pickup/verify", requireRider(authSvc, riderSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 			dispatchSvc.VerifyPickup(w, r, uid)
 		}))
+
+	// Transport & Vehicles (Passenger Cab/Auto & Goods Transport)
+	transportSvc := transport.NewService(authSvc.DB(), transportHubNotifier{hub: notifHub})
+	mux.HandleFunc("GET /api/v1/transport/categories", func(w http.ResponseWriter, r *http.Request) {
+		transportSvc.ListCategories(w, r)
+	})
+	mux.HandleFunc("GET /api/v1/transport/vehicles/nearby", func(w http.ResponseWriter, r *http.Request) {
+		transportSvc.NearbyVehicles(w, r)
+	})
+	mux.HandleFunc("POST /api/v1/transport/bookings", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.CreateBooking(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/transport/bookings", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.ListCustomerBookings(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/transport/bookings/{id}/confirm", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.ConfirmBooking(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/transport/bookings/{id}/cancel", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.CancelBooking(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/transport/bookings/{id}/rate", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.RateBooking(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/transport/bookings/{id}/incident", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.ReportIncident(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/transport/driver/profile", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.DriverProfile(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/transport/driver/onboard", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.OnboardDriver(w, r, uid)
+	}))
+	mux.HandleFunc("PATCH /api/v1/transport/driver/vehicles/{id}", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.DriverUpdateVehicle(w, r, uid)
+	}))
+	mux.HandleFunc("PATCH /api/v1/transport/driver/availability", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.UpdateAvailability(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/transport/driver/bookings", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.ListDriverBookings(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/transport/driver/bookings/{id}/quote", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.QuoteBooking(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/transport/driver/bookings/{id}/decline", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.DeclineBooking(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/transport/driver/bookings/{id}/arrive", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.ArriveBooking(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/transport/driver/bookings/{id}/start", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.StartBooking(w, r, uid)
+	}))
+	mux.HandleFunc("POST /api/v1/transport/driver/bookings/{id}/complete", requireAuth(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.CompleteBooking(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/transport/categories", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		transportSvc.AdminListCategories(w, r)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/transport/categories", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		transportSvc.AdminUpsertCategory(w, r)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/transport/drivers", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		transportSvc.AdminListDrivers(w, r)
+	}))
+	mux.HandleFunc("PATCH /api/v1/admin/transport/drivers/{userId}", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		transportSvc.AdminUpdateDriver(w, r)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/transport/drivers/{userId}/verify", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.AdminVerifyDriver(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/transport/vehicles", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		transportSvc.AdminListVehicles(w, r)
+	}))
+	mux.HandleFunc("PATCH /api/v1/admin/transport/vehicles/{id}", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		transportSvc.AdminUpdateVehicle(w, r)
+	}))
+	mux.HandleFunc("POST /api/v1/admin/transport/vehicles/{id}/verify", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		transportSvc.AdminVerifyVehicle(w, r)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/transport/bookings", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		transportSvc.AdminListBookings(w, r)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/transport/policies", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		transportSvc.AdminGetPolicies(w, r)
+	}))
+	mux.HandleFunc("PATCH /api/v1/admin/transport/policies", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.AdminUpdatePolicies(w, r, uid)
+	}))
+	mux.HandleFunc("GET /api/v1/admin/transport/incidents", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, _ string) {
+		transportSvc.AdminListIncidents(w, r)
+	}))
+	mux.HandleFunc("PATCH /api/v1/admin/transport/incidents/{id}", requireAdmin(authSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
+		transportSvc.AdminResolveIncident(w, r, uid)
+	}))
 		mux.HandleFunc("POST /api/v1/rider/delivery-jobs/{jobId}/delivery/confirm", requireRider(authSvc, riderSvc, func(_ *auth.Service, _ *database.DB, w http.ResponseWriter, r *http.Request, uid string) {
 			dispatchSvc.ConfirmDelivery(w, r, uid)
 		}))
@@ -4594,3 +4691,26 @@ func writeError(w http.ResponseWriter, code int, errCode, message string) {
 }
 
 var _ = os.Getenv
+
+type transportHubNotifier struct {
+	hub *notifications.Hub
+}
+
+func (n transportHubNotifier) NotifyUser(ctx context.Context, userID, title, body string, data map[string]string) {
+	if n.hub == nil || userID == "" {
+		return
+	}
+	payload := make(map[string]interface{}, len(data))
+	for k, v := range data {
+		payload[k] = v
+	}
+	n.hub.Publish(ctx, notifications.Event{
+		Type:      data["type"],
+		UserID:    userID,
+		Title:     title,
+		Body:      body,
+		Payload:   payload,
+		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		SendFCM:   true,
+	})
+}

@@ -68,7 +68,8 @@ export type AdminTab =
   | 'local-services'
   | 'local-service-requests'
   | 'local-service-quotations'
-  | 'local-service-review-moderation';
+  | 'local-service-review-moderation'
+  | 'transport-vehicles';
 
 interface AdminSidebarProps {
   hideOnNarrow?: boolean;
@@ -251,6 +252,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     { id: 'local-service-requests' as AdminTab, label: 'Appointments & Jobs', description: 'Requests across businesses', icon: CalendarClock, badge: null },
     { id: 'local-service-quotations' as AdminTab, label: 'Quotations', description: 'Quote lifecycle monitor', icon: FileText, badge: null },
     { id: 'local-service-review-moderation' as AdminTab, label: 'Reviews & Ratings', description: 'Moderation queue', icon: Star, badge: null },
+    { id: 'transport-vehicles' as AdminTab, label: 'Transport & Vehicles', description: 'Cab, Auto & Goods fleet', icon: Truck, badge: null },
   ];
 
   return (

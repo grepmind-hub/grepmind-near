@@ -65,6 +65,7 @@ type BillingDocument struct {
 	MerchantName          string `db:"-" json:"-"`
 	MerchantGSTIN         string `db:"-" json:"-"`
 	MerchantFSSAI         string `db:"-" json:"-"`
+	RecipientPhone        string `db:"-" json:"-"`
 	PlatformGSTIN         string `db:"-" json:"-"`
 	PlatformFSSAI         string `db:"-" json:"-"`
 	ItemGrossMinor        int64  `db:"-" json:"-"`
@@ -278,6 +279,21 @@ func IssueDocumentsForOrderTx(ctx context.Context, tx *sqlx.Tx, orderID, orderSo
 		totalTax := cgst + sgst + igst + cess
 		grand := taxable + totalTax
 
+		var custName, custAddr string
+		_ = tx.QueryRowxContext(ctx, `
+			SELECT
+				COALESCE(NULLIF(o.delivery_address_snapshot->>'contact_name',''), NULLIF(u.display_name,''), 'Customer'),
+				COALESCE(NULLIF(o.delivery_address,''), NULLIF(o.delivery_address_snapshot->>'formatted_address',''), 'Delivery Address')
+			FROM customer_orders o
+			LEFT JOIN users u ON u.id = o.customer_user_id
+			WHERE o.id = $1::uuid`, orderID).Scan(&custName, &custAddr)
+		if custName == "" {
+			custName = "Customer"
+		}
+		if custAddr == "" {
+			custAddr = "Delivery Address"
+		}
+
 		docID := uuid.NewString()
 		_, err = tx.ExecContext(ctx, `INSERT INTO billing_documents(
 			id, order_id, order_source, order_tax_snapshot_id, customer_user_id, seller_business_id,
@@ -286,10 +302,10 @@ func IssueDocumentsForOrderTx(ctx context.Context, tx *sqlx.Tx, orderID, orderSo
 			place_of_supply_state, taxable_total_minor, cgst_minor, sgst_minor, igst_minor, cess_minor,
 			total_tax_minor, grand_total_minor, currency, is_reverse_charge, is_synthetic_qa, status, pdf_status
 		) VALUES($1::uuid,$2::uuid,$3,$4::uuid,$5::uuid,$6::uuid,$7,$8,$9::uuid,$10,$11,$12,
-			$13,$14,NULLIF($15,''),'Customer','Delivery Address',$16,$17,$18,$19,$20,$21,$22,$23,'INR',false,$24,'issued','pending')`,
+			$13,$14,NULLIF($15,''),$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,'INR',false,$26,'issued','pending')`,
 			docID, orderID, orderSource, snap.ID, snap.CustomerUserID, snap.SellerBusinessID,
 			k.issuerType, k.docType, seriesID, fy, docNum, idemKey,
-			supName, supAddr, supGSTIN, snap.PlaceOfSupplyState,
+			supName, supAddr, supGSTIN, custName, custAddr, snap.PlaceOfSupplyState,
 			taxable, cgst, sgst, igst, cess, totalTax, grand, snap.IsSyntheticQA)
 		if err != nil {
 			return nil, err
@@ -314,7 +330,7 @@ func IssueDocumentsForOrderTx(ctx context.Context, tx *sqlx.Tx, orderID, orderSo
 			ID: docID, OrderID: orderID, OrderSource: orderSource, CustomerUserID: snap.CustomerUserID,
 			SellerBusinessID: snap.SellerBusinessID, IssuerType: k.issuerType, DocumentType: k.docType,
 			FinancialYear: fy, DocumentNumber: docNum, SupplierLegalName: supName, SupplierAddress: supAddr,
-			SupplierGSTIN: supGSTIN, RecipientName: "Customer", RecipientAddress: "Delivery Address",
+			SupplierGSTIN: supGSTIN, RecipientName: custName, RecipientAddress: custAddr,
 			PlaceOfSupplyState: snap.PlaceOfSupplyState, TaxableTotalMinor: taxable,
 			CGSTMinor: cgst, SGSTMinor: sgst, IGSTMinor: igst, CessMinor: cess,
 			TotalTaxMinor: totalTax, GrandTotalMinor: grand, Currency: "INR",
@@ -486,10 +502,14 @@ func (s *Service) GeneratePDFForDocument(ctx context.Context, docID, actorID str
 	if doc.PDFStatus == "generated" && doc.PDFObjectKey != "" {
 		return doc.PDFObjectKey, doc.PDFSHA256, nil
 	}
-	// Enrich with order, merchant, and checkout tax snapshot details for ORDER BILL SUMMARY layout
+	// Enrich with order, merchant, customer, and checkout tax snapshot details for ORDER BILL SUMMARY layout
+	var enrichedCustName, enrichedCustAddr, enrichedCustPhone string
 	_ = s.db.QueryRowxContext(ctx, `
 		SELECT COALESCE(o.reference_code,''), to_char(o.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Month YYYY'),
 		       COALESCE(o.payment_method,''), b.name,
+		       COALESCE(NULLIF(o.delivery_address_snapshot->>'contact_name',''), NULLIF(u.display_name,''), ''),
+		       COALESCE(NULLIF(o.delivery_address,''), NULLIF(o.delivery_address_snapshot->>'formatted_address',''), ''),
+		       COALESCE(NULLIF(o.delivery_address_snapshot->>'phone',''), NULLIF(u.phone_e164,''), ''),
 		       COALESCE((SELECT mtp.gstin FROM merchant_tax_profiles mtp WHERE mtp.business_id=b.id AND mtp.status='approved' ORDER BY mtp.effective_from DESC LIMIT 1), ''),
 		       COALESCE((SELECT cl.licence_number FROM compliance_licences cl WHERE cl.owner_type='merchant' AND cl.business_id=b.id AND cl.licence_type IN ('fssai_registration','fssai_state','fssai_central') AND cl.status='approved' ORDER BY cl.issued_at DESC LIMIT 1), ''),
 		       COALESCE((SELECT pr.registration_number FROM platform_registrations pr WHERE pr.registration_type='gst_regular' AND pr.status='approved' ORDER BY pr.approved_at DESC NULLS LAST LIMIT 1), ''),
@@ -502,15 +522,24 @@ func (s *Service) GeneratePDFForDocument(ctx context.Context, docID, actorID str
 		       COALESCE(s.pricing_method, 'inclusive')
 		FROM customer_orders o
 		JOIN businesses b ON b.id = o.business_id
+		LEFT JOIN users u ON u.id = o.customer_user_id
 		LEFT JOIN checkout_tax_snapshots s ON s.quote_id = COALESCE(o.checkout_quote_id, o.platform_checkout_quote_id)
 		WHERE o.id = $1::uuid
 		ORDER BY s.created_at DESC NULLS LAST LIMIT 1`, doc.OrderID).Scan(
 		&doc.OrderReferenceCode, &doc.OrderDate, &doc.PaymentMethod, &doc.MerchantName,
+		&enrichedCustName, &enrichedCustAddr, &enrichedCustPhone,
 		&doc.MerchantGSTIN, &doc.MerchantFSSAI, &doc.PlatformGSTIN, &doc.PlatformFSSAI,
 		&doc.ItemGrossMinor, &doc.MerchantDiscountMinor, &doc.DeliveryFeeMinor, &doc.DeliveryTaxMinor,
 		&doc.PlatformFeeMinor, &doc.PlatformFeeTaxMinor, &doc.SnapTaxableTotalMinor, &doc.SnapCGSTMinor,
 		&doc.SnapSGSTMinor, &doc.SnapIGSTMinor, &doc.SnapTotalTaxMinor, &doc.SnapGrandTotalMinor, &doc.PricingMethod,
 	)
+	if enrichedCustName != "" {
+		doc.RecipientName = enrichedCustName
+	}
+	if enrichedCustAddr != "" {
+		doc.RecipientAddress = enrichedCustAddr
+	}
+	doc.RecipientPhone = enrichedCustPhone
 	pdfBytes, sha := BuildInvoicePDF(doc, lines)
 	objKey, err := storePrivatePDF(docID, pdfBytes)
 	if err != nil {
@@ -646,6 +675,30 @@ func (s *Service) CustomerListOrderDocuments(w http.ResponseWriter, r *http.Requ
 		FROM billing_documents WHERE order_id=$1::uuid AND customer_user_id=$2::uuid ORDER BY issued_at ASC`, orderID, userID); err != nil {
 		writeError(w, 500, "INTERNAL_ERROR", "Failed to load order billing documents.")
 		return
+	}
+	// On-demand idempotent issuance if a delivered/paid order has a tax snapshot but no documents yet.
+	if len(docs) == 0 {
+		var orderSource string
+		if err := s.db.QueryRowxContext(r.Context(), `
+			SELECT s.order_source
+			FROM customer_orders o
+			JOIN order_tax_snapshots s ON s.order_id = o.id
+			JOIN financial_feature_config f ON f.singleton AND f.statutory_billing_enabled
+			WHERE o.id = $1::uuid AND o.customer_user_id = $2::uuid
+			  AND (o.status = 'delivered' OR o.payment_status = 'paid')
+			LIMIT 1`, orderID, userID).Scan(&orderSource); err == nil {
+			_ = s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
+				_, err := IssueDocumentsForOrderTx(r.Context(), tx, orderID, orderSource, userID, time.Now().UTC())
+				return err
+			})
+			_ = s.db.SelectContext(r.Context(), &docs, `SELECT id::text, order_id::text, order_source, customer_user_id::text, seller_business_id::text,
+				issuer_type, document_type, COALESCE(original_document_id::text,'') AS original_document_id, financial_year, document_number,
+				supplier_legal_name, supplier_address, COALESCE(supplier_gstin,'') AS supplier_gstin, recipient_name, recipient_address,
+				place_of_supply_state, taxable_total_minor, cgst_minor, sgst_minor, igst_minor, cess_minor, total_tax_minor, grand_total_minor,
+				currency, is_reverse_charge, is_synthetic_qa, status, pdf_status, COALESCE(pdf_object_key,'') AS pdf_object_key,
+				COALESCE(pdf_sha256,'') AS pdf_sha256, issued_at::text
+				FROM billing_documents WHERE order_id=$1::uuid AND customer_user_id=$2::uuid ORDER BY issued_at ASC`, orderID, userID)
+		}
 	}
 	writeJSON(w, 200, docs)
 }

@@ -495,13 +495,21 @@ Authoritative showcase reference: `Abashyaka UI_UX App Showcase.png` (archived i
   - `backend/pkg/config/config.go`, `backend/internal/payments/production_providers.go`, `backend/internal/payouts/production_providers.go`: Razorpay / RazorpayX and Cashfree PG / Cashfree Payouts adapters, constant-time HMAC-SHA256 webhooks, and `ProductionProviderForConfig` factories.
   - `backend/internal/merchantfinance/service.go` & `backend/internal/codcash/service.go`: Live-mode paths (`APP_ENV=production|staging`, `MERCHANT_SETTLEMENT_LIVE_ENABLED=true`, `real_money_enabled=true`, `b.is_synthetic=false`), keeping `real_money_enabled = false` until live credentials are supplied.
 - **Operational Guides (`docs/operations/`):**
-  - `SETTLEMENT_OPERATIONS_GUIDE.md`, `LIVE_PAYMENT_PAYOUT_ACTIVATION_GUIDE.md`, `PRODUCTION_FINANCE_USER_GUIDE.md`, `PRODUCTION_IMPLEMENTATION_PLAN.md`.
+  - `SETTLEMENT_OPERATIONS_GUIDE.md`, `LIVE_PAYMENT_PAYOUT_ACTIVATION_GUIDE.md`, `PRODUCTION_FINANCE_USER_GUIDE.md`, `PRODUCTION_IMPLEMENTATION_PLAN.md`, `TRANSPORT_AND_VEHICLES_DESIGN.md`.
+- **Transport & Vehicles (Local Cab, Auto & Goods Transport — Releases 1 & 2):**
+  - Migration `110_transport_vehicles.sql` (applied to `abashyaka-postgres`): `transport_vehicle_categories` (6 Passenger + 6 Goods categories), `transport_drivers`, `transport_vehicles`, `transport_bookings`, `transport_policies`, `transport_safety_incidents`.
+  - Backend `backend/internal/transport/service.go` & `cmd/api/main.go`: PostGIS nearby discovery (`ST_DWithin` / `ST_Distance`), stale-location protection, masked plates, booking/fare-quote/OTP-start/complete/rating lifecycle, FCM/SSE push via `notifications.Hub`, Driver & Vehicle photo/re-edit APIs, and Admin Portal management + incident resolution.
+  - Mobile (`apps/mobile`): `local_transport_screen.dart` (Passenger Ride + Goods Transport discovery, Call Driver, Request Ride/Book Vehicle, My Bookings), `transport_driver_workspace_screen.dart` (onboarding, Camera/Gallery photo upload via `/api/v1/media/upload`, Edit & Resubmit, Available/Busy/Offline toggle with 60s GPS heartbeat, fare quotes & OTP start), and `vertical_category_hub_screen.dart` for `hotels_stays`, `beauty_salon`, `fitness_wellness`, `education`, `automobile`, `events_catering`, `agriculture`, and `construction` (with Goods Transport cross-links).
+  - Admin Portal (`apps/admin-web/components/TransportAdminView.tsx`): Review & Verify modals (full requester info, compliance, Camera/Gallery photo upload, edit, approve/reject/suspend), Add/Edit Vehicle Categories, Bookings, Safety Incidents, and Transport Policies.
+- **Billing PDF & COD Issuance Fixes:**
+  - `backend/internal/billing/pdf.go` & `service.go`: Customer Details (`Name`, `Contact`, `Address`) rendered on `ORDER BILL SUMMARY` PDFs + on-demand idempotent issuance fallback in `CustomerListOrderDocuments`.
+  - `backend/internal/codcash/service.go`: Issues statutory billing documents on COD delivery even when `statutory_tax_enabled` / `statutory_billing_enabled` are active.
 
 ### Pending (Requires Live Provider Credentials / Final Cutover)
 - **Payment & Payout Provider Credentials:** Add Razorpay/RazorpayX or Cashfree/Cashfree Payouts keys & webhook secrets to `/opt/abashyaka/secrets/deployment.env` and wire the Flutter live UPI checkout SDK (`razorpay://` / `cashfree://`) in `apps/mobile`.
 - **Real SMS OTP:** Configure `SMS_PROVIDER=fast2sms` credentials and set `FCM_TEST_OTP_ENABLED=false` for physical device testing.
 - **Production Cutover:** Set `APP_ENV=production`, `MERCHANT_SETTLEMENT_LIVE_ENABLED=true`, `MERCHANT_SETTLEMENT_SCHEDULE_ENABLED=true`, and enable live flags in `financial_feature_config` (disabling all `sandbox_*` flags) per `docs/operations/LIVE_PAYMENT_PAYOUT_ACTIVATION_GUIDE.md`.
-- **Verification & Parity:** Run the full Go integration suite with a disposable `TEST_DATABASE_DSN` (PostGIS) and verify `apps/merchant-web` parity for the updated GST/TCS/TDS and PDF views.
+- **QA-Seeded PostGIS Integration Runs:** `internal/merchantfinance`, `internal/billing`, and `internal/financialaccess` passed against disposable PostGIS (`TEST_DATABASE_DSN`); `internal/codcash` and `internal/riderearnings` integration tests require QA-named/seeded fixtures.
 
 ### Authoritative Build, Test & Deploy Commands (Windows Host → WSL)
 

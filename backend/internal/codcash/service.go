@@ -142,21 +142,33 @@ func (s *Service) RecordCollectionTx(ctx context.Context, tx *sqlx.Tx, jobID, ri
 		JOIN financial_feature_config f ON f.singleton AND f.financial_posting_enabled AND f.sandbox_cod_enabled
 			AND f.sandbox_merchant_settlement_enabled
 			AND NOT (f.upi_enabled OR f.cod_enabled OR f.merchant_settlement_enabled OR f.payout_enabled
-				OR f.real_money_enabled OR f.statutory_tax_enabled OR f.statutory_billing_enabled)
+				OR f.real_money_enabled)
 		WHERE s.order_id=$1 AND s.is_synthetic_qa AND s.currency='INR' AND s.grand_total_minor=$2`,
 		orderID, amount).Scan(&businessID, &orderSource)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
 	at := time.Now().UTC()
-	if err := stage3ops.RecordCODWithholdingsTx(ctx, tx, orderID, businessID, collectionID, at); err != nil {
+	if err == nil {
+		if err := stage3ops.RecordCODWithholdingsTx(ctx, tx, orderID, businessID, collectionID, at); err != nil {
+			return err
+		}
+		_, err = billing.IssueDocumentsForOrderTx(ctx, tx, orderID, orderSource, "", at)
 		return err
 	}
-	_, err = billing.IssueDocumentsForOrderTx(ctx, tx, orderID, orderSource, "", at)
-	return err
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	// Issue statutory billing documents on COD collection when statutory billing is enabled.
+	var billSource string
+	billErr := tx.QueryRowxContext(ctx, `
+		SELECT s.order_source
+		FROM order_tax_snapshots s
+		JOIN financial_feature_config f ON f.singleton AND f.statutory_billing_enabled
+		WHERE s.order_id = $1::uuid
+		LIMIT 1`, orderID).Scan(&billSource)
+	if billErr == nil {
+		_, err = billing.IssueDocumentsForOrderTx(ctx, tx, orderID, billSource, "", at)
+		return err
+	}
+	return nil
 }
 
 func (s *Service) RiderSummary(w http.ResponseWriter, r *http.Request, riderID string) {

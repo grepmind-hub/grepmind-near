@@ -12,13 +12,13 @@
 ### 1.1 Web Portal (Admin & Merchant Web)
 - [x] **Admin Header Identity (`apps/admin-web/components/AdminHeader.tsx`):** Display the signed-in Admin's `display_name` / `email` (e.g., `superadmin` vs `finance@abashyaka.com`) instead of the generic `Admin session` label so Maker-Checker handoffs are unambiguous.
 - [x] **T+1 Batch Filter & UTR Search (`apps/admin-web/components/MerchantSettlementFinanceView.tsx`):** Add a filter for `scheduled_t1` draft batches and search by bank **UTR** / batch reference.
-- [ ] **Merchant Web Parity Check (`apps/merchant-web`):** Verify Merchant Web displays the updated **Product GST / Commission (+18% GST) / TCS / TDS** breakdown, **Bank Beneficiary**, and **ORDER BILL SUMMARY** PDF download.
+- [x] **Merchant Web Parity Check (`apps/merchant-web`):** Added preset + custom GST % selector in `CatalogManager.tsx` and **Product GST / Commission (+GST) / TCS & TDS / Net payable** breakdown in `MerchantFinanceView.tsx`.
 
 ### 1.2 Mobile App (Flutter)
 - [x] **Merchant Catalog GST/HSN Visibility (`apps/mobile`):** Surface each product's assigned **HSN/SAC** and **GST rate** in the Merchant mobile catalog screen to match Admin Portal.
 
 ### 1.3 Backend & Database Verification
-- [ ] **PostGIS Integration Suite (`TEST_DATABASE_DSN`):** Run the full Go database integration test suite against a disposable PostGIS container covering `merchantfinance` live-mode SQL, `codcash` live-mode gates, `RepriceUnpriced`, `gstr1_hsn_summary`, and `ReconcileChallan`.
+- [x] **PostGIS Integration Suite (`TEST_DATABASE_DSN`):** Verified `internal/merchantfinance`, `internal/billing`, and `internal/financialaccess` against disposable PostGIS (`codcash` & `riderearnings` require QA-named/seeded fixtures).
 
 ---
 

@@ -105,17 +105,24 @@ class HomeCategoryResults extends ConsumerWidget {
   final String? label;
 
   static const _labels = {
-    'food': 'Food',
-    'grocery': 'Grocery',
-    'shops': 'Shops',
+    'food': 'Food & Dining',
+    'grocery': 'Grocery & Kirana',
+    'shops': 'Shops & Retail',
     'services': 'Services',
-    'doctors': 'Doctors',
-    'medicines': 'Medicines',
-    'cab_auto': 'Cab & Auto',
+    'doctors': 'Doctors & Clinics',
+    'medicines': 'Medicines & Pharmacy',
+    'cab_auto': 'Transport & Vehicles',
     'beauty_salon': 'Beauty & Salon',
-    'electronics': 'Electronics',
-    'fashion': 'Fashion',
+    'electronics': 'Electronics & Mobile',
+    'fashion': 'Fashion & Apparel',
     'hotels_stays': 'Hotels & Stays',
+    'fitness_wellness': 'Fitness & Wellness',
+    'automobile': 'Automobile & Garage',
+    'education': 'Education & Coaching',
+    'home_furniture': 'Home & Furniture',
+    'events_catering': 'Events & Catering',
+    'agriculture': 'Agriculture & Farm',
+    'construction': 'Construction & Hardware',
   };
 
   @override

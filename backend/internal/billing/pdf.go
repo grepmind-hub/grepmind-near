@@ -101,22 +101,48 @@ func BuildInvoicePDF(doc BillingDocument, lines []BillingDocumentLine) ([]byte, 
 	drawLine(40, y, 555, y, 0.85, 0.88, 0.88)
 	y -= 13
 
-	// Merchant details
-	drawText("F2", 9, 40, y, 0.09, 0.13, 0.20, "Merchant details")
-	y -= 12
+	// Merchant details (left) & Customer details (right)
+	sectionY := y
+	drawText("F2", 9, 40, sectionY, 0.09, 0.13, 0.20, "Merchant details")
+	drawText("F2", 9, 310, sectionY, 0.09, 0.13, 0.20, "Customer details")
+	leftY := sectionY - 12
+	rightY := sectionY - 12
+
 	merchantName := doc.MerchantName
 	if merchantName == "" {
 		merchantName = doc.SupplierLegalName
 	}
-	drawText("F1", 8.5, 40, y, 0.20, 0.25, 0.33, trunc(merchantName, 75))
-	y -= 11
+	drawText("F1", 8.5, 40, leftY, 0.20, 0.25, 0.33, trunc(merchantName, 44))
+	leftY -= 11
 	if doc.MerchantGSTIN != "" {
-		drawText("F1", 8.5, 40, y, 0.28, 0.33, 0.40, fmt.Sprintf("Merchant GSTIN: %s", doc.MerchantGSTIN))
-		y -= 11
+		drawText("F1", 8.5, 40, leftY, 0.28, 0.33, 0.40, fmt.Sprintf("Merchant GSTIN: %s", doc.MerchantGSTIN))
+		leftY -= 11
 	}
 	if doc.MerchantFSSAI != "" {
-		drawText("F1", 8.5, 40, y, 0.28, 0.33, 0.40, fmt.Sprintf("Merchant FSSAI No.: %s", doc.MerchantFSSAI))
-		y -= 11
+		drawText("F1", 8.5, 40, leftY, 0.28, 0.33, 0.40, fmt.Sprintf("Merchant FSSAI No.: %s", doc.MerchantFSSAI))
+		leftY -= 11
+	}
+
+	custName := strings.TrimSpace(doc.RecipientName)
+	if custName == "" {
+		custName = "Customer"
+	}
+	drawText("F1", 8.5, 310, rightY, 0.20, 0.25, 0.33, trunc("Name: "+custName, 44))
+	rightY -= 11
+	if strings.TrimSpace(doc.RecipientPhone) != "" {
+		drawText("F1", 8.5, 310, rightY, 0.28, 0.33, 0.40, trunc("Contact: "+doc.RecipientPhone, 44))
+		rightY -= 11
+	}
+	custAddr := strings.TrimSpace(doc.RecipientAddress)
+	if custAddr != "" {
+		drawText("F1", 8.5, 310, rightY, 0.28, 0.33, 0.40, trunc("Address: "+custAddr, 46))
+		rightY -= 11
+	}
+
+	if rightY < leftY {
+		y = rightY
+	} else {
+		y = leftY
 	}
 	drawLine(40, y, 555, y, 0.85, 0.88, 0.88)
 	y -= 13

@@ -933,7 +933,7 @@ class CategoriesNotifier extends StateNotifier<CategoriesState> {
     ),
     Category(
       slug: 'cab_auto',
-      name: 'Cab & Auto',
+      name: 'Transport & Vehicles',
       description:
           'Local auto rickshaws, on-demand cabs & outstation rental rides',
     ),
