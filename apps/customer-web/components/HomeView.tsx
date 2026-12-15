@@ -300,7 +300,7 @@ export default function HomeView() {
   const city = location.city;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-16">
+    <div className="page-container pb-24 sm:pb-16">
       <FirstVisitBanner />
 
       <div ref={revealRef}>
@@ -538,14 +538,14 @@ function CategorySlider({
               ? null
               : c.tone === 'pro'
                 ? sup.services > 0
-                  ? `${sup.services} services`
+                  ? `${sup.services} ${sup.services === 1 ? 'service' : 'services'}`
                   : sup.businesses > 0
-                    ? `${sup.businesses} pros`
+                    ? `${sup.businesses} ${sup.businesses === 1 ? 'pro' : 'pros'}`
                     : 'New'
                 : sup.products > 0
-                  ? `${sup.products} products`
+                  ? `${sup.products} ${sup.products === 1 ? 'product' : 'products'}`
                   : sup.businesses > 0
-                    ? `${sup.businesses} stores`
+                    ? `${sup.businesses} ${sup.businesses === 1 ? 'store' : 'stores'}`
                     : 'New';
           const isOpen = openSlug === c.slug;
           return (
@@ -555,7 +555,7 @@ function CategorySlider({
               aria-expanded={isOpen}
               aria-label={c.name}
               onClick={() => onToggle(c)}
-              className={`group flex w-32 shrink-0 snap-start flex-col items-center gap-1.5 rounded-card border p-3.5 text-center shadow-sm transition duration-300 hover:-translate-y-0.5 active:scale-95 ${
+              className={`group flex w-32 shrink-0 snap-start flex-col items-center gap-1.5 rounded-card border p-3.5 text-center shadow-sm transition duration-300 hover:-translate-y-0.5 active:scale-95 sm:w-36 ${
                 isOpen
                   ? 'border-teal bg-teal-50 shadow-md dark:bg-[#12323B]'
                   : 'border-teal-100 bg-white hover:border-teal hover:shadow-md dark:border-slate-800 dark:bg-[#152232]'

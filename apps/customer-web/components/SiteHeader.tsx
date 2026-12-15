@@ -58,7 +58,7 @@ export function SiteHeader() {
       }`}
     >
       <div className="bg-gradient-to-r from-teal-ocean via-teal-deep to-[#08454C] text-white backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2.5 px-4 py-2.5 md:flex-nowrap">
+        <div className="page-container flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 md:flex-nowrap">
           {/* Brand */}
           <Link href="/" className="group flex shrink-0 items-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -68,7 +68,7 @@ export function SiteHeader() {
               className="h-9 w-9 rounded-xl bg-white p-1 shadow-sm transition-transform duration-200 group-hover:scale-105"
             />
             <div className="leading-tight">
-              <span className="block text-base font-extrabold tracking-tight whitespace-nowrap">
+              <span className="block whitespace-nowrap text-base font-extrabold tracking-tight sm:text-lg">
                 Abashyaka <span className="font-bold text-teal-200/90">| ଆବଶ୍ୟକ</span>
               </span>
               <span className="hidden text-[10px] font-medium tracking-wide text-teal-100/80 xl:block">
@@ -82,13 +82,13 @@ export function SiteHeader() {
             type="button"
             onClick={() => setLocationModalOpen(true)}
             aria-label={t('Change location', 'ସ୍ଥାନ ପରିବର୍ତ୍ତନ କରନ୍ତୁ')}
-            className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-left text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/20"
+            className="order-3 flex shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-left text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/20 md:order-none"
           >
             <span className="relative flex h-2 w-2 text-emerald-400">
               <span className="pulse-ring h-2 w-2 rounded-full bg-emerald-400" />
             </span>
             <MapPin size={13} className="shrink-0 text-teal-200" />
-            <span className="max-w-[130px] truncate lg:max-w-[180px]">
+            <span className="max-w-[110px] truncate sm:max-w-[170px] lg:max-w-[210px]">
               {location.locality}, {location.city}
               {location.pinCode ? ` · ${location.pinCode}` : ''}
             </span>
@@ -97,7 +97,7 @@ export function SiteHeader() {
 
           {/* Search Bar with Live Autocomplete */}
           <form
-            className="relative order-3 flex w-full items-center gap-2 rounded-full border border-white/20 bg-white/95 px-3.5 py-2 shadow-sm transition focus-within:ring-2 focus-within:ring-teal-200/60 md:order-none md:flex-1 md:max-w-sm lg:max-w-md dark:bg-[#0B1726]/95"
+            className="relative order-4 flex min-w-0 flex-1 items-center gap-2 rounded-full border border-white/20 bg-white/95 px-3.5 py-2 shadow-sm transition focus-within:ring-2 focus-within:ring-teal-200/60 md:order-none md:max-w-md lg:max-w-lg dark:bg-[#0B1726]/95"
             onSubmit={(e) => {
               e.preventDefault();
               setShowSug(false);

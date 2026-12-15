@@ -36,7 +36,7 @@ export function LaunchAnnouncementBar() {
 
   return (
     <div className="relative z-50 border-b border-teal-200/40 bg-gradient-to-r from-[#072B30] via-[#0B4B52] to-[#072B30] text-white">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2 text-xs">
+      <div className="page-container flex items-center justify-between gap-3 py-2 text-xs">
         <div className="flex min-w-0 flex-1 items-center justify-center gap-2 text-center sm:text-left">
           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
             <Sparkles size={11} /> {t('Preview', 'ପ୍ରିଭ୍ୟୁ')}

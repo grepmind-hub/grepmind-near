@@ -6,18 +6,25 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        primary: '#2457D6',
+        primary: '#00545B',
+        accent: '#008C95',
+        mint: '#28B7A4',
+        pearl: '#F3F7F8',
         teal: {
-          DEFAULT: '#0F766E',
+          DEFAULT: '#008C95',
           deep: '#00545B',
           ocean: '#0B3D44',
         },
-        ink: '#101820',
-        muted: '#526971',
-        surface: '#F5FAFA',
+        ink: '#0F172A',
+        muted: '#475569',
+        surface: '#F3F7F8',
+        success: '#10B981',
+        warning: '#F59E0B',
+        danger: '#EF4444',
+        info: '#0EA5E9',
       },
       fontFamily: {
-        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+        sans: ['var(--font-inter)', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
       },
       borderRadius: {
         card: '16px',

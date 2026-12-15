@@ -1,7 +1,7 @@
 export function SiteFooter() {
   return (
     <footer className="mt-16 border-t border-teal-100/80 bg-white pb-20 sm:pb-0 dark:border-slate-800 dark:bg-[#0B1320]">
-      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:grid-cols-4">
+      <div className="page-container grid gap-8 py-10 sm:grid-cols-4">
         <div className="sm:col-span-2">
           <p className="text-base font-extrabold text-teal-deep dark:text-teal-200">
             Abashyaka <span className="font-bold opacity-80">| ଆବଶ୍ୟକ</span>

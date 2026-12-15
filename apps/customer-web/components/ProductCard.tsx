@@ -20,7 +20,7 @@ export function ProductCard({ product, businessName }: { product: Product; busin
   return (
     <>
       <article className="card-lift group overflow-hidden rounded-2xl border border-teal-100/80 bg-white dark:border-slate-800 dark:bg-[#112031]">
-        <div className="relative h-36 overflow-hidden bg-gradient-to-br from-teal-50 to-emerald-50 dark:from-slate-800 dark:to-slate-900">
+        <div className="relative aspect-[16/10] w-full overflow-hidden bg-gradient-to-br from-teal-50 to-emerald-50 dark:from-slate-800 dark:to-slate-900">
           <Link href={`/businesses/${product.business_id}?product=${product.id}`} className="block h-full w-full">
             <SafeCardImage src={img} alt={product.name} kind="product" />
           </Link>
@@ -43,11 +43,11 @@ export function ProductCard({ product, businessName }: { product: Product; busin
           )}
         </div>
         <Link href={`/businesses/${product.business_id}?product=${product.id}`} className="block p-3.5 pb-1.5">
-          <p className="truncate text-sm font-bold text-slate-900 transition-colors group-hover:text-teal dark:text-white">
+          <p className="truncate text-[15px] font-bold text-ink transition-colors group-hover:text-teal dark:text-white">
             {product.name}
           </p>
           {businessName && (
-            <p className="truncate text-xs text-slate-500 dark:text-slate-400">{businessName}</p>
+            <p className="truncate text-xs text-muted dark:text-slate-300">{businessName}</p>
           )}
         </Link>
         <div className="flex items-center justify-between px-3.5 pb-3.5 pt-1">

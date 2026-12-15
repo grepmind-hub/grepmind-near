@@ -81,7 +81,7 @@ export default function BannerCarousel({ slides }: { slides: HomeSlide[] }) {
               <Link
                 key={slide.id}
                 href={slideHref(slide)}
-                className="relative block aspect-[16/6] w-full shrink-0 sm:aspect-[21/7]"
+                className="relative block aspect-[16/7] max-h-[420px] w-full shrink-0 overflow-hidden sm:aspect-[21/8]"
                 aria-label={slide.alt || 'Featured banner'}
               >
                 {img ? (
@@ -89,8 +89,9 @@ export default function BannerCarousel({ slides }: { slides: HomeSlide[] }) {
                     src={img}
                     alt={slide.alt || ''}
                     fill
+                    unoptimized
                     sizes="100vw"
-                    className="object-cover"
+                    className="object-cover object-center"
                     priority={slides[0].id === slide.id}
                   />
                 ) : (

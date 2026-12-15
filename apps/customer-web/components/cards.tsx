@@ -91,7 +91,7 @@ export function ItemCard({ item }: { item: CatalogItem }) {
       href={href}
       className="card-lift group overflow-hidden rounded-2xl border border-teal-100/80 bg-white dark:border-slate-800 dark:bg-[#112031]"
     >
-      <div className="relative h-36 overflow-hidden bg-gradient-to-br from-teal-50 to-emerald-50 dark:from-slate-800 dark:to-slate-900">
+      <div className="relative aspect-[16/10] w-full overflow-hidden bg-gradient-to-br from-teal-50 to-emerald-50 dark:from-slate-800 dark:to-slate-900">
         <SafeCardImage src={img} alt={item.name} kind={fallbackKind} />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/25 to-transparent" />
         {item.sponsored && <SponsoredPill />}
@@ -106,10 +106,10 @@ export function ItemCard({ item }: { item: CatalogItem }) {
         </span>
       </div>
       <div className="p-3.5">
-        <p className="truncate text-sm font-bold text-slate-900 transition-colors group-hover:text-teal dark:text-white">
+        <p className="truncate text-[15px] font-bold text-ink transition-colors group-hover:text-teal dark:text-white">
           {item.name}
         </p>
-        <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+        <p className="mt-0.5 truncate text-xs text-muted dark:text-slate-300">
           {[item.business_name, item.business_locality || item.city].filter(Boolean).join(' · ')}
         </p>
         {item.price != null && (
@@ -127,7 +127,7 @@ export function BusinessCard({ business }: { business: Business }) {
       href={`/businesses/${business.id}`}
       className="card-lift group overflow-hidden rounded-2xl border border-teal-100/80 bg-white dark:border-slate-800 dark:bg-[#112031]"
     >
-      <div className="relative h-40 overflow-hidden bg-gradient-to-br from-teal-50 to-cyan-50 dark:from-slate-800 dark:to-slate-900">
+      <div className="relative aspect-[16/10] w-full overflow-hidden bg-gradient-to-br from-teal-50 to-cyan-50 dark:from-slate-800 dark:to-slate-900">
         <SafeCardImage src={img} alt={business.name} kind="business" />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/35 to-transparent" />
         <span
@@ -245,7 +245,7 @@ export function Rail({ children, labelledBy }: { children: React.ReactNode; labe
       <div
         ref={trackRef}
         aria-labelledby={labelledBy}
-        className="no-scrollbar -mx-1 flex snap-x snap-mandatory gap-3.5 overflow-x-auto px-1 py-1 [&>*]:w-[46vw] [&>*]:max-w-[240px] [&>*]:shrink-0 [&>*]:snap-start sm:[&>*]:w-[225px]"
+        className="no-scrollbar -mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 py-1 [&>*]:w-[46vw] [&>*]:max-w-[260px] [&>*]:shrink-0 [&>*]:snap-start sm:[&>*]:w-[235px] lg:[&>*]:w-[252px]"
       >
         {children}
       </div>
