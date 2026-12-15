@@ -282,7 +282,7 @@ func IssueDocumentsForOrderTx(ctx context.Context, tx *sqlx.Tx, orderID, orderSo
 		var custName, custAddr string
 		_ = tx.QueryRowxContext(ctx, `
 			SELECT
-				COALESCE(NULLIF(o.delivery_address_snapshot->>'contact_name',''), NULLIF(u.display_name,''), 'Customer'),
+				COALESCE(NULLIF(o.delivery_address_snapshot->>'recipient_name',''), NULLIF(o.delivery_address_snapshot->>'contact_name',''), NULLIF(u.display_name,''), 'Customer'),
 				COALESCE(NULLIF(o.delivery_address,''), NULLIF(o.delivery_address_snapshot->>'formatted_address',''), 'Delivery Address')
 			FROM customer_orders o
 			LEFT JOIN users u ON u.id = o.customer_user_id
@@ -507,9 +507,9 @@ func (s *Service) GeneratePDFForDocument(ctx context.Context, docID, actorID str
 	_ = s.db.QueryRowxContext(ctx, `
 		SELECT COALESCE(o.reference_code,''), to_char(o.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Month YYYY'),
 		       COALESCE(o.payment_method,''), b.name,
-		       COALESCE(NULLIF(o.delivery_address_snapshot->>'contact_name',''), NULLIF(u.display_name,''), ''),
+		       COALESCE(NULLIF(o.delivery_address_snapshot->>'recipient_name',''), NULLIF(o.delivery_address_snapshot->>'contact_name',''), NULLIF(u.display_name,''), ''),
 		       COALESCE(NULLIF(o.delivery_address,''), NULLIF(o.delivery_address_snapshot->>'formatted_address',''), ''),
-		       COALESCE(NULLIF(o.delivery_address_snapshot->>'phone',''), NULLIF(u.phone_e164,''), ''),
+		       COALESCE(NULLIF(o.delivery_address_snapshot->>'contact_phone',''), NULLIF(o.delivery_address_snapshot->>'phone',''), NULLIF(u.phone_e164,''), ''),
 		       COALESCE((SELECT mtp.gstin FROM merchant_tax_profiles mtp WHERE mtp.business_id=b.id AND mtp.status='approved' ORDER BY mtp.effective_from DESC LIMIT 1), ''),
 		       COALESCE((SELECT cl.licence_number FROM compliance_licences cl WHERE cl.owner_type='merchant' AND cl.business_id=b.id AND cl.licence_type IN ('fssai_registration','fssai_state','fssai_central') AND cl.status='approved' ORDER BY cl.issued_at DESC LIMIT 1), ''),
 		       COALESCE((SELECT pr.registration_number FROM platform_registrations pr WHERE pr.registration_type='gst_regular' AND pr.status='approved' ORDER BY pr.approved_at DESC NULLS LAST LIMIT 1), ''),

@@ -135,8 +135,10 @@ func BuildInvoicePDF(doc BillingDocument, lines []BillingDocumentLine) ([]byte, 
 	}
 	custAddr := strings.TrimSpace(doc.RecipientAddress)
 	if custAddr != "" {
-		drawText("F1", 8.5, 310, rightY, 0.28, 0.33, 0.40, trunc("Address: "+custAddr, 46))
-		rightY -= 11
+		for _, line := range wrapText("Address: "+custAddr, 48) {
+			drawText("F1", 8.5, 310, rightY, 0.28, 0.33, 0.40, line)
+			rightY -= 11
+		}
 	}
 
 	if rightY < leftY {
@@ -427,4 +429,23 @@ func readPrivatePDF(docID string) ([]byte, error) {
 		baseDir = filepath.Join(os.TempDir(), "abashyaka-private-billing")
 	}
 	return os.ReadFile(filepath.Join(baseDir, docID+".pdf"))
+}
+
+func wrapText(s string, maxLen int) []string {
+	words := strings.Fields(s)
+	if len(words) == 0 {
+		return nil
+	}
+	var lines []string
+	cur := words[0]
+	for _, w := range words[1:] {
+		if len(cur)+1+len(w) <= maxLen {
+			cur += " " + w
+		} else {
+			lines = append(lines, cur)
+			cur = w
+		}
+	}
+	lines = append(lines, cur)
+	return lines
 }
