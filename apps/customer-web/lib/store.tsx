@@ -113,6 +113,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
         setLang(storedLang);
       }
 
+      if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
+        void navigator.serviceWorker.register('/customer/sw.js', { scope: '/customer/' }).catch(() => undefined);
+      }
+
       const loc = getLocation();
       let meta: Partial<CustomerLocationState> = {};
       try {

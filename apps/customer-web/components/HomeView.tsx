@@ -10,6 +10,7 @@ import {
   Tag,
   History,
   BadgeCheck,
+  Bookmark,
   ChevronLeft,
   ChevronRight,
   UtensilsCrossed,
@@ -180,7 +181,11 @@ export default function HomeView() {
         // Phase 9A.4: live supply counts gate category tiles; products rail.
         void (async () => {
           try {
-            const counts = await fetchCategorySupply(ALL_CURATED.map((c) => c.slug), city);
+            const loadedCats = cats.status === 'fulfilled' && cats.value.length > 0 ? cats.value : [];
+            const mergedSlugs = Array.from(
+              new Set([...ALL_CURATED.map((c) => c.slug), ...loadedCats.map((c) => c.slug)]),
+            );
+            const counts = await fetchCategorySupply(mergedSlugs, city);
             if (!cancelled) setSupply(counts);
           } catch {
             // tiles fall back to uncounted rendering
@@ -320,6 +325,7 @@ export default function HomeView() {
         {/* All categories — horizontal slider directly below the banner */}
         <section data-reveal aria-label="All categories" className="mt-4">
           <CategorySlider
+            apiCategories={categories}
             supply={supply}
             openSlug={openSlug}
             enabledCategories={location.categories}
@@ -490,12 +496,16 @@ function isCategoryEnabledForLocation(
   return true;
 }
 
+const CATEGORY_ALIAS_SKIP = new Set(['restaurant', 'medical', 'hotel']);
+
 function CategorySlider({
+  apiCategories,
   supply,
   openSlug,
   enabledCategories,
   onToggle,
 }: {
+  apiCategories: Category[];
   supply: Map<string, { businesses: number; products: number; services: number }>;
   openSlug: string | null;
   enabledCategories?: Record<string, boolean>;
@@ -504,7 +514,23 @@ function CategorySlider({
   const trackRef = useRef<HTMLDivElement>(null);
   const scrollBy = (dir: 1 | -1) =>
     trackRef.current?.scrollBy({ left: dir * 320, behavior: 'smooth' });
-  const visibleCategories = ALL_CURATED.filter((c) =>
+
+  const mergedCategories: CuratedCategory[] = useMemo(() => {
+    const bySlug = new Map<string, CuratedCategory>();
+    for (const c of ALL_CURATED) bySlug.set(c.slug, c);
+    for (const ac of apiCategories) {
+      if (bySlug.has(ac.slug) || CATEGORY_ALIAS_SKIP.has(ac.slug)) continue;
+      bySlug.set(ac.slug, {
+        slug: ac.slug,
+        name: ac.name,
+        blurb: ac.description || 'Local services & businesses',
+        tone: ac.slug === 'general' || ac.slug === 'hardware' ? 'shop' : 'pro',
+      });
+    }
+    return Array.from(bySlug.values());
+  }, [apiCategories]);
+
+  const visibleCategories = mergedCategories.filter((c) =>
     isCategoryEnabledForLocation(c.slug, enabledCategories),
   );
   return (
@@ -593,26 +619,31 @@ function CategorySlider({
 
 function QuickLinks() {
   const links = [
-    { href: '/search?category=doctors', icon: '🩺', title: 'Doctors near you', sub: 'Clinics & health facilities' },
-    { href: '/search?category=services', icon: '🔧', title: 'Local professionals', sub: 'Trades accepting requests' },
-    { href: '/saved', icon: '🔖', title: 'Saved places', sub: 'Your bookmarked shops & pros' },
-    { href: '/activity', icon: '🧾', title: 'My Activity', sub: 'Buy again, book again, history' },
+    { href: '/search?category=doctors', Icon: Stethoscope, title: 'Doctors near you', sub: 'Clinics & health facilities' },
+    { href: '/search?category=services', Icon: Wrench, title: 'Local professionals', sub: 'Trades accepting requests' },
+    { href: '/saved', Icon: Bookmark, title: 'Saved places', sub: 'Your bookmarked shops & pros' },
+    { href: '/activity', Icon: Clock3, title: 'My Activity', sub: 'Buy again, book again, history' },
   ];
   return (
     <section data-reveal>
       <SectionHeading title="Explore more" />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {links.map((l) => (
-          <Link
-            key={l.href}
-            href={l.href}
-            className="rounded-card border border-teal-100 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98] dark:border-slate-800 dark:bg-[#152232]"
-          >
-            <span className="text-2xl">{l.icon}</span>
-            <p className="mt-2 text-sm font-bold text-slate-900 dark:text-white">{l.title}</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">{l.sub}</p>
-          </Link>
-        ))}
+        {links.map((l) => {
+          const Icon = l.Icon;
+          return (
+            <Link
+              key={l.href}
+              href={l.href}
+              className="card-lift rounded-2xl border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#112031]"
+            >
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50 text-teal-deep dark:bg-teal/20 dark:text-teal-200">
+                <Icon size={20} />
+              </span>
+              <p className="mt-2.5 text-sm font-bold text-ink dark:text-white">{l.title}</p>
+              <p className="text-xs text-muted dark:text-slate-400">{l.sub}</p>
+            </Link>
+          );
+        })}
       </div>
       <p className="mt-6 flex items-center gap-2 text-xs text-slate-400">
         <Sparkles size={14} className="text-teal" />

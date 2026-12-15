@@ -26,7 +26,8 @@ const notoOriya = Noto_Sans_Oriya({
 export const metadata: Metadata = {
   title: 'Abashyaka — Everything Nearby',
   description: 'Discover local shops, services, doctors, transport and offers near you in Odisha.',
-  icons: { icon: '/customer/abashyaka_logo.png' },
+  manifest: '/customer/manifest.webmanifest',
+  icons: { icon: '/customer/abashyaka_logo.png', apple: '/customer/abashyaka_logo.png' },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
