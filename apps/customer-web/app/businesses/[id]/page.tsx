@@ -4,11 +4,20 @@ import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useParams, useSearchParams } from 'next/navigation';
-import { BadgeCheck, Clock3, MapPin, Phone, Star, Store } from 'lucide-react';
+import { BadgeCheck, Bookmark, Clock3, MapPin, Phone, Star, Store } from 'lucide-react';
+import { api, envelopeData, getAccessToken } from '@/lib/api';
 import { fetchBusinessDetail } from '@/lib/data';
 import type { BusinessDetail, Product, Service } from '@/lib/types';
-import { formatINR, useCart } from '@/lib/store';
+import { formatINR, useAppUI, useCart } from '@/lib/store';
 import { imageUrl } from '@/components/cards';
+
+type BusinessReview = {
+  id: string;
+  rating: number;
+  comment?: string;
+  reviewer_name?: string;
+  created_at: string;
+};
 
 export default function BusinessPage() {
   return (
@@ -32,10 +41,13 @@ function BusinessInner() {
   const search = useSearchParams();
   const highlightProduct = search.get('product') ?? '';
   const cart = useCart();
+  const { toast } = useAppUI();
   const [business, setBusiness] = useState<BusinessDetail | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'about' | 'products' | 'services' | 'offers'>(
+  const [saved, setSaved] = useState(false);
+  const [reviews, setReviews] = useState<BusinessReview[]>([]);
+  const [tab, setTab] = useState<'about' | 'products' | 'services' | 'offers' | 'reviews'>(
     highlightProduct ? 'products' : 'about',
   );
 
@@ -45,6 +57,24 @@ function BusinessInner() {
       try {
         const detail = await fetchBusinessDetail(params.id);
         if (!cancelled) setBusiness(detail);
+        if (getAccessToken()) {
+          try {
+            const revRes = await api.get(`/businesses/${params.id}/reviews`);
+            const rows = envelopeData<BusinessReview[]>(revRes as never);
+            if (!cancelled && Array.isArray(rows)) setReviews(rows);
+          } catch {
+            // optional
+          }
+          try {
+            const savedRes = await api.get('/customer/saved');
+            const sg = envelopeData<{ businesses?: { id: string }[] }>(savedRes as never);
+            if (!cancelled && sg?.businesses?.some((b) => b.id === params.id)) {
+              setSaved(true);
+            }
+          } catch {
+            // optional
+          }
+        }
       } catch {
         if (!cancelled) setError('Could not load this business page.');
       } finally {
@@ -55,6 +85,27 @@ function BusinessInner() {
       cancelled = true;
     };
   }, [params.id]);
+
+  async function toggleSave() {
+    if (!business) return;
+    if (!getAccessToken()) {
+      toast('Sign in to save places to your list.', 'info');
+      return;
+    }
+    try {
+      if (saved) {
+        await api.delete(`/customer/saved/business/${business.id}`);
+        setSaved(false);
+        toast('Removed from saved places', 'info');
+      } else {
+        await api.post('/customer/saved', { entity_type: 'business', entity_id: business.id });
+        setSaved(true);
+        toast(`${business.name} saved!`, 'success');
+      }
+    } catch {
+      toast('Could not update saved state.', 'error');
+    }
+  }
 
   if (loading) {
     return (
@@ -94,6 +145,19 @@ function BusinessInner() {
           </div>
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent" />
+        <button
+          type="button"
+          onClick={() => void toggleSave()}
+          aria-label={saved ? 'Remove from saved' : 'Save business'}
+          className={`absolute right-4 top-4 inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold shadow-md backdrop-blur-md transition ${
+            saved
+              ? 'bg-teal text-white'
+              : 'border border-white/30 bg-white/90 text-slate-900 hover:bg-white'
+          }`}
+        >
+          <Bookmark size={14} className={saved ? 'fill-current' : ''} />
+          <span>{saved ? 'Saved' : 'Save'}</span>
+        </button>
         <div className="absolute bottom-5 left-5 right-5 text-white">
           <h1 className="text-2xl font-extrabold sm:text-3xl">{business.name}</h1>
           <p className="mt-1 flex flex-wrap items-center gap-3 text-sm">
@@ -145,6 +209,7 @@ function BusinessInner() {
             ['products', `Products${products.length ? ` (${products.length})` : ''}`],
             ['services', `Services${services.length ? ` (${services.length})` : ''}`],
             ['offers', `Offers${offers.length ? ` (${offers.length})` : ''}`],
+            ['reviews', `Reviews${reviews.length ? ` (${reviews.length})` : ''}`],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -235,6 +300,38 @@ function BusinessInner() {
                       Ends {new Date(o.ends_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
                     </p>
                   </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'reviews' && (
+          <div>
+            {reviews.length === 0 ? (
+              <EmptyNote text="No customer reviews yet. Completed orders and service bookings can leave verified reviews." />
+            ) : (
+              <div className="space-y-3">
+                {reviews.map((r) => (
+                  <article
+                    key={r.id}
+                    className="rounded-2xl border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#112031]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-slate-900 dark:text-white">
+                        {r.reviewer_name || 'Verified Customer'}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+                        <Star size={12} className="fill-amber-400 text-amber-400" /> {r.rating.toFixed(1)}
+                      </span>
+                    </div>
+                    {r.comment && (
+                      <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300">{r.comment}</p>
+                    )}
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      {new Date(r.created_at).toLocaleDateString('en-IN', { dateStyle: 'medium' })}
+                    </p>
+                  </article>
                 ))}
               </div>
             )}

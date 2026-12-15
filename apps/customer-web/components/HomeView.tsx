@@ -63,6 +63,7 @@ import { formatINR, useAppUI } from '@/lib/store';
 import type { Business, Category, CatalogItem, ExploreFeed, HomeFeed, HomeSlide, Product, Service } from '@/lib/types';
 import { BusinessCard, ItemCard, OfferCard, Rail, SectionHeading } from './cards';
 import BannerCarousel from './BannerCarousel';
+import { FirstVisitBanner } from './FirstVisitBanner';
 import { MapPin, Search as SearchIcon } from 'lucide-react';
 
 const FALLBACK_CATEGORIES: Category[] = [
@@ -437,6 +438,8 @@ export default function HomeView() {
           </div>
         </div>
       </section>
+
+      <FirstVisitBanner />
 
       <div ref={revealRef}>
         {/* Banner carousel (admin-published slides) — the visual hero */}
