@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { BadgeCheck, Bookmark, Clock3, MapPin, Phone, Star, Store } from 'lucide-react';
 import { api, envelopeData, getAccessToken } from '@/lib/api';
 import { fetchBusinessDetail } from '@/lib/data';
@@ -38,6 +38,7 @@ function BusinessFallback() {
 
 function BusinessInner() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const search = useSearchParams();
   const highlightProduct = search.get('product') ?? '';
   const cart = useCart();
@@ -89,7 +90,8 @@ function BusinessInner() {
   async function toggleSave() {
     if (!business) return;
     if (!getAccessToken()) {
-      toast('Sign in to save places to your list.', 'info');
+      toast('Please sign in to save places to your list.', 'info');
+      router.push('/login');
       return;
     }
     try {

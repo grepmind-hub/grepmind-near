@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   BadgeCheck,
   Car,
@@ -71,6 +72,7 @@ const GOODS_FILTERS = [
 ];
 
 export default function TransportPage() {
+  const router = useRouter();
   const { location, setLocationModalOpen, toast, t } = useAppUI();
   const [mode, setMode] = useState<'passenger' | 'goods'>('passenger');
   const [categoryFilter, setCategoryFilter] = useState('');
@@ -358,6 +360,11 @@ export default function TransportPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      if (!getAccessToken()) {
+                        toast(t('Please sign in to request a ride or vehicle.', 'ଦୟାକରି ପ୍ରଥମେ ସାଇନ୍ ଇନ୍ କରନ୍ତୁ।'), 'info');
+                        router.push('/login');
+                        return;
+                      }
                       setPickup(`${location.locality}, ${location.city}`);
                       setBookingVehicle(v);
                     }}

@@ -3,10 +3,11 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Clock3, ReceiptText } from 'lucide-react';
+import { Clock3, ReceiptText, Star } from 'lucide-react';
 import { api, apiErrorMessage, envelopeData, getAccessToken } from '@/lib/api';
 import { fetchBusinessProducts } from '@/lib/data';
 import { formatINR, useAppUI, useCart } from '@/lib/store';
+import { RateReviewModal } from '@/components/RateReviewModal';
 import type { CatalogItem } from '@/lib/types';
 
 type Activity = {
@@ -35,6 +36,8 @@ export default function ActivityPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
+  const [reviewTarget, setReviewTarget] = useState<Activity | null>(null);
+  const [reviewedIds, setReviewedIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!getAccessToken()) {
@@ -197,16 +200,42 @@ export default function ActivityPage() {
                     {humanStatus(a.status)}
                   </span>
                 </div>
-                <div className="mt-2 flex items-center gap-3">
+                <div className="mt-2 flex flex-wrap items-center gap-3">
                   {a.amount != null && <span className="text-sm font-extrabold text-slate-800 dark:text-white">{formatINR(a.amount)}</span>}
                   {a.has_invoice && (
                     <span className="text-xs font-semibold text-teal">Invoice available</span>
+                  )}
+                  {a.kind !== 'order' && a.status === 'completed' && !reviewedIds[a.id] && (
+                    <button
+                      type="button"
+                      onClick={() => setReviewTarget(a)}
+                      className="ml-auto inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800 transition hover:bg-amber-100 dark:border-amber-700/50 dark:bg-amber-950/40 dark:text-amber-200"
+                    >
+                      <Star size={12} className="fill-amber-400 text-amber-400" />
+                      {t('Rate & Review', 'ମତାମତ ଦିଅନ୍ତୁ')}
+                    </button>
+                  )}
+                  {reviewedIds[a.id] && (
+                    <span className="ml-auto text-xs font-bold text-emerald-600 dark:text-emerald-300">
+                      ✓ {t('Reviewed', 'ମତାମତ ଦିଆଯାଇଛି')}
+                    </span>
                   )}
                 </div>
               </article>
             ))}
           </div>
         </section>
+      )}
+
+      {reviewTarget && (
+        <RateReviewModal
+          requestId={reviewTarget.id}
+          title={reviewTarget.title}
+          businessName={reviewTarget.business_name}
+          isHealthcare={reviewTarget.kind === 'doctor' || reviewTarget.kind === 'appointment'}
+          onClose={() => setReviewTarget(null)}
+          onSubmitted={(id) => setReviewedIds((prev) => ({ ...prev, [id]: true }))}
+        />
       )}
     </div>
   );

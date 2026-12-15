@@ -9,7 +9,9 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useRouter } from 'next/navigation';
 import { CheckCircle2, Info, AlertCircle, X } from 'lucide-react';
+import { getAccessToken } from './api';
 import { getLocation, setLocation as persistLocation } from './data';
 import type { CartLine } from './types';
 
@@ -79,6 +81,7 @@ function loadCart(): { lines: CartLine[]; businessId: string | null } {
 }
 
 export function CartProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
   const [lines, setLines] = useState<CartLine[]>([]);
   const [businessId, setBusinessId] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
@@ -187,6 +190,17 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const add = useCallback<CartState['add']>(
     (line, quantity = 1) => {
+      if (!getAccessToken()) {
+        toast(
+          t(
+            'Please sign in to add items to your cart.',
+            'କାର୍ଟରେ ସାମଗ୍ରୀ ଯୋଡ଼ିବାକୁ ଦୟାକରି ସାଇନ୍ ଇନ୍ କରନ୍ତୁ।',
+          ),
+          'info',
+        );
+        router.push('/login');
+        return;
+      }
       setBusinessId((current) => {
         if (current && current !== line.businessId) {
           setLines([{ ...line, quantity }]);
@@ -207,7 +221,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       });
       toast(`${line.productName} added to cart`, 'success');
     },
-    [toast],
+    [toast, t, router],
   );
 
   const setQuantity = useCallback((productId: string, quantity: number) => {
