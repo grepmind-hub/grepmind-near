@@ -92,12 +92,55 @@ export default function TransportPage() {
   const loadVehicles = useCallback(async () => {
     setLoading(true);
     try {
+      let lat: number | undefined;
+      let lng: number | undefined;
+      if (typeof navigator !== 'undefined' && navigator.geolocation) {
+        await new Promise<void>((resolve) => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              lat = pos.coords.latitude;
+              lng = pos.coords.longitude;
+              resolve();
+            },
+            () => resolve(),
+            { enableHighAccuracy: false, timeout: 3000 },
+          );
+        });
+      }
+      if (lat == null || lng == null) {
+        let locId = location.localityId;
+        if (!locId) {
+          const locRes = await api.get('/serviceability/locations', { params: { active_only: 'true' } });
+          const districts = envelopeData<Array<{ name: string; localities: Array<{ id: string; name: string }> }>>(locRes as never) ?? [];
+          for (const d of districts) {
+            const match = (d.localities ?? []).find((l) => l.name.toLowerCase() === location.locality.toLowerCase());
+            if (match) {
+              locId = match.id;
+              break;
+            }
+          }
+          if (!locId) locId = districts[0]?.localities?.[0]?.id;
+        }
+        if (locId || location.pinCode) {
+          const svc = await revalidateServiceability({
+            ...(locId ? { locality_id: locId } : {}),
+            ...(location.pinCode ? { pin_code: location.pinCode } : {}),
+          }) as { latitude?: number; longitude?: number };
+          lat = svc.latitude;
+          lng = svc.longitude;
+        }
+      }
+      if (lat == null || lng == null) {
+        setVehicles([]);
+        return;
+      }
       const res = await api.get('/transport/vehicles/nearby', {
         params: {
-          mode,
-          ...(categoryFilter ? { vehicle_category: categoryFilter } : {}),
-          city: location.city,
-          locality: location.locality,
+          segment: mode,
+          lat,
+          lng,
+          radius_km: 10,
+          ...(categoryFilter ? { category_slug: categoryFilter } : {}),
         },
       });
       const data = envelopeData<NearbyVehicle[]>(res as never);
@@ -107,12 +150,12 @@ export default function TransportPage() {
     } finally {
       setLoading(false);
     }
-  }, [mode, categoryFilter, location.city, location.locality]);
+  }, [mode, categoryFilter, location.localityId, location.locality, location.pinCode]);
 
   const loadBookings = useCallback(async () => {
     if (!getAccessToken()) return;
     try {
-      const res = await api.get('/transport/bookings/me');
+      const res = await api.get('/transport/bookings');
       const data = envelopeData<TransportBooking[]>(res as never);
       if (Array.isArray(data)) setMyBookings(data);
     } catch {
@@ -178,7 +221,7 @@ export default function TransportPage() {
 
   async function respondToQuote(bookingId: string, accept: boolean) {
     try {
-      await api.post(`/transport/bookings/${bookingId}/${accept ? 'confirm-fare' : 'cancel'}`, {});
+      await api.post(`/transport/bookings/${bookingId}/${accept ? 'confirm' : 'cancel'}`, {});
       toast(
         accept ? t('Fare confirmed! Driver is reserved.', 'ଭଡ଼ା ନିଶ୍ଚିତ ହୋଇଛି!') : t('Booking cancelled.', 'ବାତିଲ୍ ହୋଇଛି।'),
         'info',

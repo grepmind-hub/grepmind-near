@@ -61,6 +61,17 @@ export function LocationServiceModal() {
 
   useEffect(() => {
     if (!locationModalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setLocationModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [locationModalOpen, setLocationModalOpen]);
+
+  useEffect(() => {
+    if (!locationModalOpen) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       setError('');

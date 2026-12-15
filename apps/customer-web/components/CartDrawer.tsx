@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { ArrowRight, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
@@ -8,6 +9,15 @@ import { formatINR, useAppUI, useCart } from '@/lib/store';
 export function CartDrawer() {
   const cart = useCart();
   const { t } = useAppUI();
+
+  useEffect(() => {
+    if (!cart.drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') cart.closeDrawer();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [cart]);
 
   if (!cart.drawerOpen) return null;
 

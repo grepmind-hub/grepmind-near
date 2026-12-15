@@ -67,7 +67,7 @@ export default function ActivityPage() {
           api.get('/customer/buy-again'),
           api.get('/customer/book-again'),
           api.get('/customer/activity', { params: { limit: 50 } }),
-          api.get('/transport/bookings/me'),
+          api.get('/transport/bookings'),
         ]);
         if (buy.status === 'fulfilled') setBuyAgain(envelopeData<BuyAgain[]>(buy.value as never) ?? []);
         if (book.status === 'fulfilled') setBookAgain(envelopeData<BookAgain[]>(book.value as never) ?? []);

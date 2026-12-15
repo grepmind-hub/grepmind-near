@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { ArrowRight, Minus, Plus, ShoppingBag, Store, X } from 'lucide-react';
@@ -20,6 +20,14 @@ export function ProductQuickViewModal({
   const cart = useCart();
   const { t } = useAppUI();
   const [qty, setQty] = useState(1);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   const img = imageUrl(product.image_url);
   const out = product.stock_status === 'out_of_stock';
 
