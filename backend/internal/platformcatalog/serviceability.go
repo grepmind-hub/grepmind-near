@@ -2,7 +2,9 @@ package platformcatalog
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"math"
@@ -38,47 +40,63 @@ func MerchantRegistrationCovered(ctx context.Context, tx *sqlx.Tx, district, loc
 }
 
 type ServiceLocationItem struct {
-	ID                       string   `json:"id"`
-	DistrictID               string   `json:"district_id"`
-	DistrictName             string   `json:"district_name"`
-	Name                     string   `json:"name"`
-	Slug                     string   `json:"slug"`
-	PinCodes                 []string `json:"pin_codes"`
-	Latitude                 *float64 `json:"latitude"`
-	Longitude                *float64 `json:"longitude"`
-	ServiceRadiusKm          float64  `json:"service_radius_km"`
-	DeliveryEnabled          bool     `json:"delivery_enabled"`
-	IsActive                 bool     `json:"is_active"`
-	FoodDeliveryEnabled      bool     `json:"food_delivery_enabled"`
-	GroceryDeliveryEnabled   bool     `json:"grocery_delivery_enabled"`
-	MedicinesDeliveryEnabled bool     `json:"medicines_delivery_enabled"`
-	LocalServicesEnabled     bool     `json:"local_services_enabled"`
-	TransportEnabled         bool     `json:"transport_enabled"`
-	MerchantDiscoveryEnabled bool     `json:"merchant_discovery_enabled"`
-	CreatedAt                string   `json:"created_at"`
+	ID                          string   `json:"id"`
+	DistrictID                  string   `json:"district_id"`
+	DistrictName                string   `json:"district_name"`
+	StateName                   string   `json:"state_name"`
+	Name                        string   `json:"name"`
+	Slug                        string   `json:"slug"`
+	PinCodes                    []string `json:"pin_codes"`
+	Latitude                    *float64 `json:"latitude"`
+	Longitude                   *float64 `json:"longitude"`
+	ServiceRadiusKm             float64  `json:"service_radius_km"`
+	DeliveryEnabled             bool     `json:"delivery_enabled"`
+	IsActive                    bool     `json:"is_active"`
+	LaunchStatus                string   `json:"launch_status"`
+	CustomerRegistrationEnabled bool     `json:"customer_registration_enabled"`
+	InterestedUsersCount        int      `json:"interested_users_count"`
+	FoodDeliveryEnabled         bool     `json:"food_delivery_enabled"`
+	GroceryDeliveryEnabled      bool     `json:"grocery_delivery_enabled"`
+	MedicinesDeliveryEnabled    bool     `json:"medicines_delivery_enabled"`
+	LocalServicesEnabled        bool     `json:"local_services_enabled"`
+	TransportEnabled            bool     `json:"transport_enabled"`
+	MerchantDiscoveryEnabled    bool     `json:"merchant_discovery_enabled"`
+	CreatedAt                   string   `json:"created_at"`
 }
 
 type ServiceLocationInput struct {
-	District                 string   `json:"district"`
-	Name                     string   `json:"name"`
-	PinCodes                 []string `json:"pin_codes"`
-	Latitude                 *float64 `json:"latitude"`
-	Longitude                *float64 `json:"longitude"`
-	ServiceRadiusKm          float64  `json:"service_radius_km"`
-	DeliveryEnabled          bool     `json:"delivery_enabled"`
-	IsActive                 bool     `json:"is_active"`
-	FoodDeliveryEnabled      bool     `json:"food_delivery_enabled"`
-	GroceryDeliveryEnabled   bool     `json:"grocery_delivery_enabled"`
-	MedicinesDeliveryEnabled bool     `json:"medicines_delivery_enabled"`
-	LocalServicesEnabled     bool     `json:"local_services_enabled"`
-	TransportEnabled         bool     `json:"transport_enabled"`
-	MerchantDiscoveryEnabled bool     `json:"merchant_discovery_enabled"`
+	District                    string   `json:"district"`
+	StateName                   string   `json:"state_name"`
+	Name                        string   `json:"name"`
+	PinCodes                    []string `json:"pin_codes"`
+	Latitude                    *float64 `json:"latitude"`
+	Longitude                   *float64 `json:"longitude"`
+	ServiceRadiusKm             float64  `json:"service_radius_km"`
+	DeliveryEnabled             bool     `json:"delivery_enabled"`
+	IsActive                    bool     `json:"is_active"`
+	LaunchStatus                string   `json:"launch_status"`
+	CustomerRegistrationEnabled *bool    `json:"customer_registration_enabled"`
+	FoodDeliveryEnabled         bool     `json:"food_delivery_enabled"`
+	GroceryDeliveryEnabled      bool     `json:"grocery_delivery_enabled"`
+	MedicinesDeliveryEnabled    bool     `json:"medicines_delivery_enabled"`
+	LocalServicesEnabled        bool     `json:"local_services_enabled"`
+	TransportEnabled            bool     `json:"transport_enabled"`
+	MerchantDiscoveryEnabled    bool     `json:"merchant_discovery_enabled"`
 }
 
 type ServiceabilityCheckRequest struct {
-	PinCode   string   `json:"pin_code"`
-	Latitude  *float64 `json:"latitude"`
-	Longitude *float64 `json:"longitude"`
+	PinCode    string   `json:"pin_code"`
+	LocalityID string   `json:"locality_id"`
+	Latitude   *float64 `json:"latitude"`
+	Longitude  *float64 `json:"longitude"`
+}
+
+type MatchingLocalityOption struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	DistrictName string `json:"district_name"`
+	StateName    string `json:"state_name"`
+	LaunchStatus string `json:"launch_status"`
 }
 
 type ServiceabilityCapabilities struct {
@@ -91,22 +109,27 @@ type ServiceabilityCapabilities struct {
 }
 
 type ServiceabilityCheckResponse struct {
-	Serviceable  bool                        `json:"serviceable"`
-	Status       string                      `json:"status"` // "active", "coming_soon", "outside_service_area"
-	LocalityID   string                      `json:"locality_id,omitempty"`
-	LocalityName string                      `json:"locality_name,omitempty"`
-	DistrictName string                      `json:"district_name,omitempty"`
-	PinCode      string                      `json:"pin_code,omitempty"`
-	DistanceKm   *float64                    `json:"distance_km,omitempty"`
-	Message      string                      `json:"message"`
-	Capabilities *ServiceabilityCapabilities `json:"capabilities,omitempty"`
+	Serviceable        bool                        `json:"serviceable"`
+	Status             string                      `json:"status"` // "active", "coming_soon", "partial", "outside_service_area"
+	LocalityID         string                      `json:"locality_id,omitempty"`
+	LocalityName       string                      `json:"locality_name,omitempty"`
+	DistrictName       string                      `json:"district_name,omitempty"`
+	StateName          string                      `json:"state_name,omitempty"`
+	PinCode            string                      `json:"pin_code,omitempty"`
+	DistanceKm         *float64                    `json:"distance_km,omitempty"`
+	Message            string                      `json:"message"`
+	Capabilities       *ServiceabilityCapabilities `json:"capabilities,omitempty"`
+	MatchingLocalities []MatchingLocalityOption    `json:"matching_localities,omitempty"`
 }
 
 type NotifyInterestRequest struct {
 	PinCode           string   `json:"pin_code"`
 	LocalityName      string   `json:"locality_name"`
+	DistrictName      string   `json:"district_name"`
 	City              string   `json:"city"`
 	NotificationPhone string   `json:"notification_phone"`
+	FCMToken          string   `json:"fcm_token"`
+	ConsentGiven      bool     `json:"consent_given"`
 	Latitude          *float64 `json:"latitude"`
 	Longitude         *float64 `json:"longitude"`
 }
@@ -119,6 +142,7 @@ func (s *Service) AdminListServiceLocations(w http.ResponseWriter, r *http.Reque
 			l.id::text,
 			d.id::text AS district_id,
 			d.name AS district_name,
+			COALESCE(l.state_name, 'Odisha') AS state_name,
 			l.name,
 			l.slug,
 			COALESCE(to_json(l.pin_codes), '[]'::json) AS pin_codes_json,
@@ -127,6 +151,9 @@ func (s *Service) AdminListServiceLocations(w http.ResponseWriter, r *http.Reque
 			COALESCE(l.service_radius_km, 10.0) AS service_radius_km,
 			l.delivery_enabled,
 			l.is_active,
+			COALESCE(l.launch_status, CASE WHEN l.is_active THEN 'active' ELSE 'inactive' END) AS launch_status,
+			COALESCE(l.customer_registration_enabled, true) AS customer_registration_enabled,
+			(SELECT COUNT(*) FROM location_interest_leads il WHERE il.pin_code = ANY(l.pin_codes) OR lower(il.locality_name) = lower(l.name))::int AS interested_users_count,
 			COALESCE(l.food_delivery_enabled, true) AS food_delivery_enabled,
 			COALESCE(l.grocery_delivery_enabled, true) AS grocery_delivery_enabled,
 			COALESCE(l.medicines_delivery_enabled, true) AS medicines_delivery_enabled,
@@ -156,6 +183,7 @@ func (s *Service) AdminListServiceLocations(w http.ResponseWriter, r *http.Reque
 			&item.ID,
 			&item.DistrictID,
 			&item.DistrictName,
+			&item.StateName,
 			&item.Name,
 			&item.Slug,
 			&pinCodesJSON,
@@ -164,6 +192,9 @@ func (s *Service) AdminListServiceLocations(w http.ResponseWriter, r *http.Reque
 			&item.ServiceRadiusKm,
 			&item.DeliveryEnabled,
 			&item.IsActive,
+			&item.LaunchStatus,
+			&item.CustomerRegistrationEnabled,
+			&item.InterestedUsersCount,
 			&item.FoodDeliveryEnabled,
 			&item.GroceryDeliveryEnabled,
 			&item.MedicinesDeliveryEnabled,
@@ -232,6 +263,23 @@ func (s *Service) AdminCreateServiceLocation(w http.ResponseWriter, r *http.Requ
 
 	slug := strings.ToLower(strings.ReplaceAll(localityName, " ", "-"))
 
+	launchStatus := strings.TrimSpace(input.LaunchStatus)
+	if launchStatus != "active" && launchStatus != "coming_soon" && launchStatus != "inactive" {
+		if input.IsActive {
+			launchStatus = "active"
+		} else {
+			launchStatus = "inactive"
+		}
+	}
+	custRegEnabled := true
+	if input.CustomerRegistrationEnabled != nil {
+		custRegEnabled = *input.CustomerRegistrationEnabled
+	}
+	stateName := strings.TrimSpace(input.StateName)
+	if stateName == "" {
+		stateName = "Odisha"
+	}
+
 	var createdID string
 	err := s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
 		var districtID string
@@ -252,17 +300,17 @@ func (s *Service) AdminCreateServiceLocation(w http.ResponseWriter, r *http.Requ
 		createdID = uuid.NewString()
 		_, insertLocErr := tx.ExecContext(r.Context(), `
 			INSERT INTO platform_delivery_localities (
-				id, district_id, name, slug, pin_codes, latitude, longitude,
-				service_radius_km, delivery_enabled, is_active,
+				id, district_id, name, slug, state_name, pin_codes, latitude, longitude,
+				service_radius_km, delivery_enabled, is_active, launch_status, customer_registration_enabled,
 				food_delivery_enabled, grocery_delivery_enabled, medicines_delivery_enabled,
 				local_services_enabled, transport_enabled, merchant_discovery_enabled
 			) VALUES (
-				$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16
+				$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19
 			)
 		`,
-			createdID, districtID, localityName, slug, pq.Array(cleanedPins),
+			createdID, districtID, localityName, slug, stateName, pq.Array(cleanedPins),
 			input.Latitude, input.Longitude, input.ServiceRadiusKm,
-			input.DeliveryEnabled, input.IsActive,
+			input.DeliveryEnabled, launchStatus == "active", launchStatus, custRegEnabled,
 			input.FoodDeliveryEnabled, input.GroceryDeliveryEnabled, input.MedicinesDeliveryEnabled,
 			input.LocalServicesEnabled, input.TransportEnabled, input.MerchantDiscoveryEnabled,
 		)
@@ -312,26 +360,42 @@ func (s *Service) AdminUpdateServiceLocation(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
+	launchStatus := strings.TrimSpace(input.LaunchStatus)
+	if launchStatus != "active" && launchStatus != "coming_soon" && launchStatus != "inactive" {
+		if input.IsActive {
+			launchStatus = "active"
+		} else {
+			launchStatus = "inactive"
+		}
+	}
+	custRegEnabled := true
+	if input.CustomerRegistrationEnabled != nil {
+		custRegEnabled = *input.CustomerRegistrationEnabled
+	}
+
 	err := s.db.Transaction(r.Context(), func(tx *sqlx.Tx) error {
 		query := `
 			UPDATE platform_delivery_localities SET
 				delivery_enabled = $2,
 				is_active = $3,
-				pin_codes = $4,
-				latitude = COALESCE($5, latitude),
-				longitude = COALESCE($6, longitude),
-				service_radius_km = $7,
-				food_delivery_enabled = $8,
-				grocery_delivery_enabled = $9,
-				medicines_delivery_enabled = $10,
-				local_services_enabled = $11,
-				transport_enabled = $12,
-				merchant_discovery_enabled = $13
+				launch_status = $4,
+				customer_registration_enabled = $5,
+				state_name = COALESCE(NULLIF($6,''), state_name),
+				pin_codes = $7,
+				latitude = COALESCE($8, latitude),
+				longitude = COALESCE($9, longitude),
+				service_radius_km = $10,
+				food_delivery_enabled = $11,
+				grocery_delivery_enabled = $12,
+				medicines_delivery_enabled = $13,
+				local_services_enabled = $14,
+				transport_enabled = $15,
+				merchant_discovery_enabled = $16
 			WHERE id = $1
 		`
 		res, execErr := tx.ExecContext(r.Context(), query,
-			id, input.DeliveryEnabled, input.IsActive, pq.Array(cleanedPins),
-			input.Latitude, input.Longitude, input.ServiceRadiusKm,
+			id, input.DeliveryEnabled, launchStatus == "active", launchStatus, custRegEnabled, strings.TrimSpace(input.StateName),
+			pq.Array(cleanedPins), input.Latitude, input.Longitude, input.ServiceRadiusKm,
 			input.FoodDeliveryEnabled, input.GroceryDeliveryEnabled, input.MedicinesDeliveryEnabled,
 			input.LocalServicesEnabled, input.TransportEnabled, input.MerchantDiscoveryEnabled,
 		)
@@ -363,8 +427,8 @@ func (s *Service) AdminUpdateServiceLocation(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-// PublicCheckServiceability checks if a given PIN code or GPS coordinates are serviceable,
-// returning active capabilities and status.
+// PublicCheckServiceability checks if a given locality ID, PIN code, or GPS coordinates are serviceable,
+// returning active capabilities, partial-PIN locality choices, or launch status.
 func (s *Service) PublicCheckServiceability(w http.ResponseWriter, r *http.Request) {
 	var req ServiceabilityCheckRequest
 	if !decodeJSON(w, r, &req) {
@@ -372,49 +436,54 @@ func (s *Service) PublicCheckServiceability(w http.ResponseWriter, r *http.Reque
 	}
 
 	req.PinCode = strings.TrimSpace(req.PinCode)
+	req.LocalityID = strings.TrimSpace(req.LocalityID)
 
 	type localityMatch struct {
-		ID                       string          `db:"id"`
-		Name                     string          `db:"name"`
-		DistrictName             string          `db:"district_name"`
-		PinCodesJSON             json.RawMessage `db:"pin_codes_json"`
-		Latitude                 sql.NullFloat64 `db:"latitude"`
-		Longitude                sql.NullFloat64 `db:"longitude"`
-		ServiceRadiusKm          float64         `db:"service_radius_km"`
-		DeliveryEnabled          bool            `db:"delivery_enabled"`
-		IsActive                 bool            `db:"is_active"`
-		FoodDeliveryEnabled      bool            `db:"food_delivery_enabled"`
-		GroceryDeliveryEnabled   bool            `db:"grocery_delivery_enabled"`
-		MedicinesDeliveryEnabled bool            `db:"medicines_delivery_enabled"`
-		LocalServicesEnabled     bool            `db:"local_services_enabled"`
-		TransportEnabled         bool            `db:"transport_enabled"`
-		MerchantDiscoveryEnabled bool            `db:"merchant_discovery_enabled"`
+		ID                          string          `db:"id"`
+		Name                        string          `db:"name"`
+		DistrictName                string          `db:"district_name"`
+		StateName                   string          `db:"state_name"`
+		PinCodesJSON                json.RawMessage `db:"pin_codes_json"`
+		Latitude                    sql.NullFloat64 `db:"latitude"`
+		Longitude                   sql.NullFloat64 `db:"longitude"`
+		ServiceRadiusKm             float64         `db:"service_radius_km"`
+		DeliveryEnabled             bool            `db:"delivery_enabled"`
+		IsActive                    bool            `db:"is_active"`
+		LaunchStatus                string          `db:"launch_status"`
+		CustomerRegistrationEnabled bool            `db:"customer_registration_enabled"`
+		FoodDeliveryEnabled         bool            `db:"food_delivery_enabled"`
+		GroceryDeliveryEnabled      bool            `db:"grocery_delivery_enabled"`
+		MedicinesDeliveryEnabled    bool            `db:"medicines_delivery_enabled"`
+		LocalServicesEnabled        bool            `db:"local_services_enabled"`
+		TransportEnabled            bool            `db:"transport_enabled"`
+		MerchantDiscoveryEnabled    bool            `db:"merchant_discovery_enabled"`
 	}
+
+	const selectCols = `
+		SELECT
+			l.id::text, l.name, d.name AS district_name,
+			COALESCE(l.state_name, 'Odisha') AS state_name,
+			COALESCE(to_json(l.pin_codes), '[]'::json) AS pin_codes_json,
+			l.latitude, l.longitude,
+			COALESCE(l.service_radius_km, 10.0) AS service_radius_km,
+			l.delivery_enabled, l.is_active,
+			COALESCE(l.launch_status, CASE WHEN l.is_active THEN 'active' ELSE 'inactive' END) AS launch_status,
+			COALESCE(l.customer_registration_enabled, true) AS customer_registration_enabled,
+			COALESCE(l.food_delivery_enabled, true) AS food_delivery_enabled,
+			COALESCE(l.grocery_delivery_enabled, true) AS grocery_delivery_enabled,
+			COALESCE(l.medicines_delivery_enabled, true) AS medicines_delivery_enabled,
+			COALESCE(l.local_services_enabled, true) AS local_services_enabled,
+			COALESCE(l.transport_enabled, true) AS transport_enabled,
+			COALESCE(l.merchant_discovery_enabled, true) AS merchant_discovery_enabled
+		FROM platform_delivery_localities l
+		JOIN platform_districts d ON d.id = l.district_id`
 
 	var match localityMatch
 	var found bool
 
-	// 1. Check exact PIN code match
-	if req.PinCode != "" {
-		err := s.db.GetContext(r.Context(), &match, `
-			SELECT 
-				l.id::text, l.name, d.name AS district_name,
-				COALESCE(to_json(l.pin_codes), '[]'::json) AS pin_codes_json,
-				l.latitude, l.longitude,
-				COALESCE(l.service_radius_km, 10.0) AS service_radius_km,
-				l.delivery_enabled, l.is_active,
-				COALESCE(l.food_delivery_enabled, true) AS food_delivery_enabled,
-				COALESCE(l.grocery_delivery_enabled, true) AS grocery_delivery_enabled,
-				COALESCE(l.medicines_delivery_enabled, true) AS medicines_delivery_enabled,
-				COALESCE(l.local_services_enabled, true) AS local_services_enabled,
-				COALESCE(l.transport_enabled, true) AS transport_enabled,
-				COALESCE(l.merchant_discovery_enabled, true) AS merchant_discovery_enabled
-			FROM platform_delivery_localities l
-			JOIN platform_districts d ON d.id = l.district_id
-			WHERE $1 = ANY(l.pin_codes) AND l.is_active AND d.is_active
-			ORDER BY l.delivery_enabled DESC
-			LIMIT 1
-		`, req.PinCode)
+	// 1. Direct locality ID check (from manual locality selection or partial PIN disambiguation)
+	if req.LocalityID != "" && validateUUID(req.LocalityID) {
+		err := s.db.GetContext(r.Context(), &match, selectCols+` WHERE l.id = $1::uuid AND d.is_active LIMIT 1`, req.LocalityID)
 		if err == nil {
 			found = true
 		} else if !errors.Is(err, sql.ErrNoRows) {
@@ -423,58 +492,87 @@ func (s *Service) PublicCheckServiceability(w http.ResponseWriter, r *http.Reque
 		}
 	}
 
-	// 2. Fall back to nearest GPS coordinates within radius
-	if !found && req.Latitude != nil && req.Longitude != nil {
-		var allActive []localityMatch
-		err := s.db.SelectContext(r.Context(), &allActive, `
-			SELECT 
-				l.id::text, l.name, d.name AS district_name,
-				COALESCE(to_json(l.pin_codes), '[]'::json) AS pin_codes_json,
-				l.latitude, l.longitude,
-				COALESCE(l.service_radius_km, 10.0) AS service_radius_km,
-				l.delivery_enabled, l.is_active,
-				COALESCE(l.food_delivery_enabled, true) AS food_delivery_enabled,
-				COALESCE(l.grocery_delivery_enabled, true) AS grocery_delivery_enabled,
-				COALESCE(l.medicines_delivery_enabled, true) AS medicines_delivery_enabled,
-				COALESCE(l.local_services_enabled, true) AS local_services_enabled,
-				COALESCE(l.transport_enabled, true) AS transport_enabled,
-				COALESCE(l.merchant_discovery_enabled, true) AS merchant_discovery_enabled
-			FROM platform_delivery_localities l
-			JOIN platform_districts d ON d.id = l.district_id
-			WHERE l.is_active AND d.is_active AND l.latitude IS NOT NULL AND l.longitude IS NOT NULL
-		`)
+	// 2. PIN code lookup (supports partial PIN coverage by returning matching_localities when >1 match)
+	if !found && req.PinCode != "" {
+		var pinMatches []localityMatch
+		err := s.db.SelectContext(r.Context(), &pinMatches, selectCols+`
+			WHERE $1 = ANY(l.pin_codes) AND d.is_active
+			  AND COALESCE(l.launch_status, CASE WHEN l.is_active THEN 'active' ELSE 'inactive' END) IN ('active', 'coming_soon')
+			ORDER BY (COALESCE(l.launch_status, 'active') = 'active') DESC, l.name ASC`, req.PinCode)
 		if err != nil {
 			responseFailure(w, err)
 			return
 		}
-		var minDistance = math.MaxFloat64
-		for _, loc := range allActive {
-			dist := haversineDistance(*req.Latitude, *req.Longitude, loc.Latitude.Float64, loc.Longitude.Float64)
-			if dist <= loc.ServiceRadiusKm && dist < minDistance {
-				minDistance = dist
-				match = loc
-				found = true
+		if len(pinMatches) == 1 {
+			match = pinMatches[0]
+			found = true
+		} else if len(pinMatches) > 1 {
+			options := make([]MatchingLocalityOption, 0, len(pinMatches))
+			for _, pm := range pinMatches {
+				options = append(options, MatchingLocalityOption{
+					ID:           pm.ID,
+					Name:         pm.Name,
+					DistrictName: pm.DistrictName,
+					StateName:    pm.StateName,
+					LaunchStatus: pm.LaunchStatus,
+				})
 			}
+			writeJSON(w, http.StatusOK, apiEnvelope{
+				Data: ServiceabilityCheckResponse{
+					Serviceable:        false,
+					Status:             "partial",
+					PinCode:            req.PinCode,
+					Message:            "This PIN code covers multiple localities. Please select your exact locality or village.",
+					MatchingLocalities: options,
+				},
+			})
+			return
 		}
 	}
 
-	if !found {
+	// 3. PostGIS radius lookup for GPS coordinates
+	if !found && req.Latitude != nil && req.Longitude != nil {
+		err := s.db.GetContext(r.Context(), &match, selectCols+`
+			WHERE d.is_active
+			  AND COALESCE(l.launch_status, CASE WHEN l.is_active THEN 'active' ELSE 'inactive' END) IN ('active', 'coming_soon')
+			  AND l.latitude IS NOT NULL AND l.longitude IS NOT NULL
+			  AND ST_DWithin(
+				ST_SetSRID(ST_MakePoint(l.longitude, l.latitude), 4326)::geography,
+				ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography,
+				COALESCE(l.service_radius_km, 10.0) * 1000.0
+			  )
+			ORDER BY (COALESCE(l.launch_status, 'active') = 'active') DESC,
+			         ST_Distance(
+						ST_SetSRID(ST_MakePoint(l.longitude, l.latitude), 4326)::geography,
+						ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography
+					 ) ASC
+			LIMIT 1`, *req.Longitude, *req.Latitude)
+		if err == nil {
+			found = true
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			responseFailure(w, err)
+			return
+		}
+	}
+
+	if !found || match.LaunchStatus == "inactive" {
 		writeJSON(w, http.StatusOK, apiEnvelope{
 			Data: ServiceabilityCheckResponse{
 				Serviceable: false,
 				Status:      "outside_service_area",
 				PinCode:     req.PinCode,
-				Message:     "We're not in your area just yet. Abashyaka is expanding neighbourhood by neighbourhood.",
+				Message:     "We're on our way! Abashyaka hasn't reached your neighbourhood yet.",
 			},
 		})
 		return
 	}
 
-	var status = "active"
-	var message = "Service is fully active in this area."
-	if !match.DeliveryEnabled {
-		status = "coming_soon"
-		message = "Delivery is coming soon to this area. You can browse local businesses and explore services."
+	var pinOut = req.PinCode
+	if pinOut == "" && len(match.PinCodesJSON) > 0 {
+		var pins []string
+		if json.Unmarshal(match.PinCodesJSON, &pins) == nil && len(pins) > 0 {
+			pinOut = pins[0]
+		}
 	}
 
 	var distKm *float64
@@ -483,16 +581,34 @@ func (s *Service) PublicCheckServiceability(w http.ResponseWriter, r *http.Reque
 		distKm = &d
 	}
 
+	if match.LaunchStatus == "coming_soon" || !match.CustomerRegistrationEnabled || !match.IsActive {
+		writeJSON(w, http.StatusOK, apiEnvelope{
+			Data: ServiceabilityCheckResponse{
+				Serviceable:  false,
+				Status:       "coming_soon",
+				LocalityID:   match.ID,
+				LocalityName: match.Name,
+				DistrictName: match.DistrictName,
+				StateName:    match.StateName,
+				PinCode:      pinOut,
+				DistanceKm:   distKm,
+				Message:      "We're on our way! Abashyaka is launching soon in your area.",
+			},
+		})
+		return
+	}
+
 	writeJSON(w, http.StatusOK, apiEnvelope{
 		Data: ServiceabilityCheckResponse{
 			Serviceable:  true,
-			Status:       status,
+			Status:       "active",
 			LocalityID:   match.ID,
 			LocalityName: match.Name,
 			DistrictName: match.DistrictName,
-			PinCode:      req.PinCode,
+			StateName:    match.StateName,
+			PinCode:      pinOut,
 			DistanceKm:   distKm,
-			Message:      message,
+			Message:      "Great! We are in your area.",
 			Capabilities: &ServiceabilityCapabilities{
 				FoodDelivery:      match.FoodDeliveryEnabled,
 				GroceryDelivery:   match.GroceryDeliveryEnabled,
@@ -505,39 +621,68 @@ func (s *Service) PublicCheckServiceability(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// PublicNotifyInterest records customer interest when outside the service area.
+// PublicNotifyInterest records explicit-consent launch notification requests with deduplication.
 func (s *Service) PublicNotifyInterest(w http.ResponseWriter, r *http.Request) {
 	var req NotifyInterestRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	if !req.ConsentGiven {
+		writeError(w, http.StatusBadRequest, "CONSENT_REQUIRED", "Explicit consent is required to register for launch notifications.")
+		return
+	}
+	phone := strings.TrimSpace(req.NotificationPhone)
+	fcmToken := strings.TrimSpace(req.FCMToken)
+	if phone == "" && fcmToken == "" {
+		writeError(w, http.StatusBadRequest, "CONTACT_REQUIRED", "Provide a mobile number or device notification token.")
+		return
+	}
+
+	pin := strings.TrimSpace(req.PinCode)
+	loc := strings.TrimSpace(req.LocalityName)
+	dist := strings.TrimSpace(req.DistrictName)
+	if dist == "" {
+		dist = strings.TrimSpace(req.City)
+	}
+	ident := phone
+	if ident == "" {
+		ident = fcmToken
+	}
+	sum := sha256.Sum256([]byte(strings.ToLower(pin + "|" + loc + "|" + ident)))
+	dedupKey := hex.EncodeToString(sum[:])
 
 	var id string
 	err := s.db.QueryRowxContext(r.Context(), `
-		INSERT INTO location_interest_leads (pin_code, locality_name, phone, latitude, longitude)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO location_interest_leads (
+			pin_code, locality_name, district_name, phone, fcm_token,
+			consent_given, consent_timestamp, dedup_key, latitude, longitude
+		) VALUES ($1, $2, $3, $4, $5, true, now(), $6, $7, $8)
+		ON CONFLICT (dedup_key) WHERE dedup_key IS NOT NULL DO UPDATE SET
+			fcm_token = COALESCE(NULLIF(EXCLUDED.fcm_token, ''), location_interest_leads.fcm_token),
+			phone = COALESCE(NULLIF(EXCLUDED.phone, ''), location_interest_leads.phone),
+			consent_given = true,
+			consent_timestamp = now()
 		RETURNING id::text
-	`, req.PinCode, req.LocalityName, req.NotificationPhone, req.Latitude, req.Longitude).Scan(&id)
+	`, pin, loc, dist, phone, fcmToken, dedupKey, req.Latitude, req.Longitude).Scan(&id)
 	if err != nil {
 		responseFailure(w, err)
 		return
 	}
 
-	// Also record in unserved_location_demand for admin graphical demand analytics
-	city := req.City
-	if strings.TrimSpace(city) == "" {
+	city := dist
+	if city == "" {
 		city = "Odisha"
 	}
 	_, _ = s.db.ExecContext(r.Context(), `
 		INSERT INTO unserved_location_demand (query, locality, city, latitude, longitude, notification_phone)
 		VALUES ($1, $2, $3, $4, $5, $6)
-	`, req.PinCode, req.LocalityName, city, req.Latitude, req.Longitude, req.NotificationPhone)
+	`, pin, loc, city, req.Latitude, req.Longitude, phone)
 
 	writeJSON(w, http.StatusCreated, apiEnvelope{
 		Data: map[string]string{
 			"id":      id,
 			"status":  "recorded",
-			"message": "Thank you! We will notify you as soon as Abashyaka launches in your area.",
+			"message": "You're on the list! We will notify you as soon as Abashyaka launches in your area.",
 		},
 	})
 }

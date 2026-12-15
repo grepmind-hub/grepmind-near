@@ -42,6 +42,7 @@ export const ServiceAreasView: React.FC = () => {
   // Form state
   const [formData, setFormData] = useState<ServiceLocationInput>({
     district: 'Cuttack',
+    state_name: 'Odisha',
     name: '',
     pin_codes: [],
     latitude: 20.5348,
@@ -49,6 +50,8 @@ export const ServiceAreasView: React.FC = () => {
     service_radius_km: 10.0,
     delivery_enabled: true,
     is_active: true,
+    launch_status: 'active',
+    customer_registration_enabled: true,
     food_delivery_enabled: true,
     grocery_delivery_enabled: true,
     medicines_delivery_enabled: true,
@@ -112,6 +115,7 @@ export const ServiceAreasView: React.FC = () => {
 
   const locationInput = (loc: ServiceLocation): ServiceLocationInput => ({
     district: loc.district_name,
+    state_name: loc.state_name ?? 'Odisha',
     name: loc.name,
     pin_codes: loc.pin_codes,
     latitude: loc.latitude,
@@ -119,6 +123,8 @@ export const ServiceAreasView: React.FC = () => {
     service_radius_km: loc.service_radius_km,
     delivery_enabled: loc.delivery_enabled,
     is_active: loc.is_active,
+    launch_status: loc.launch_status ?? (loc.is_active ? 'active' : 'inactive'),
+    customer_registration_enabled: loc.customer_registration_enabled ?? true,
     food_delivery_enabled: loc.food_delivery_enabled,
     grocery_delivery_enabled: loc.grocery_delivery_enabled,
     medicines_delivery_enabled: loc.medicines_delivery_enabled,
@@ -184,10 +190,16 @@ export const ServiceAreasView: React.FC = () => {
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-xl font-bold text-[#172033]">Service Areas & PIN Code Coverage</h2>
             <span className="rounded-full bg-[#EBF0FF] px-2.5 py-0.5 text-xs font-semibold text-[#2457D6]">
               {locations.length} Areas Configured
+            </span>
+            <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+              {locations.filter((l) => l.launch_status === 'coming_soon').length} Coming Soon
+            </span>
+            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+              {locations.reduce((acc, l) => acc + (l.interested_users_count ?? 0), 0)} Interested Users
             </span>
           </div>
           <p className="text-xs text-[#667085] mt-0.5">
@@ -467,6 +479,36 @@ export const ServiceAreasView: React.FC = () => {
             </div>
 
             <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-6 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#344054] mb-1">
+                    Launch Status
+                  </label>
+                  <select
+                    value={formData.launch_status ?? 'active'}
+                    onChange={(e) => {
+                      const val = e.target.value as 'active' | 'coming_soon' | 'inactive';
+                      setFormData({ ...formData, launch_status: val, is_active: val === 'active' });
+                    }}
+                    className="w-full rounded-xl border border-[#D0D5DD] px-3 py-2 text-xs text-[#101828]"
+                  >
+                    <option value="active">Active</option>
+                    <option value="coming_soon">Coming Soon</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
+                </div>
+                <div className="flex items-end pb-2">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-[#344054]">
+                    <input
+                      type="checkbox"
+                      checked={formData.customer_registration_enabled ?? true}
+                      onChange={(e) => setFormData({ ...formData, customer_registration_enabled: e.target.checked })}
+                    />
+                    Customer Registration Enabled
+                  </label>
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-[#344054] mb-1">
                   District Name *

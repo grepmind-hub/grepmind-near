@@ -502,6 +502,7 @@ export interface ServiceLocation {
   id: string;
   district_id: string;
   district_name: string;
+  state_name?: string;
   name: string;
   slug: string;
   pin_codes: string[];
@@ -510,6 +511,9 @@ export interface ServiceLocation {
   service_radius_km: number;
   delivery_enabled: boolean;
   is_active: boolean;
+  launch_status?: 'active' | 'coming_soon' | 'inactive';
+  customer_registration_enabled?: boolean;
+  interested_users_count?: number;
   food_delivery_enabled: boolean;
   grocery_delivery_enabled: boolean;
   medicines_delivery_enabled: boolean;
@@ -521,6 +525,7 @@ export interface ServiceLocation {
 
 export interface ServiceLocationInput {
   district: string;
+  state_name?: string;
   name: string;
   pin_codes: string[];
   latitude?: number;
@@ -528,6 +533,8 @@ export interface ServiceLocationInput {
   service_radius_km: number;
   delivery_enabled: boolean;
   is_active: boolean;
+  launch_status?: 'active' | 'coming_soon' | 'inactive';
+  customer_registration_enabled?: boolean;
   food_delivery_enabled: boolean;
   grocery_delivery_enabled: boolean;
   medicines_delivery_enabled: boolean;

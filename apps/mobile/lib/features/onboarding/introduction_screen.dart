@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:abashyaka_mobile/core/providers/app_provider.dart';
 import 'package:abashyaka_mobile/core/screens/admin_portal_screen.dart';
-import 'package:abashyaka_mobile/core/screens/onboarding_screen.dart';
 import 'package:abashyaka_mobile/core/screens/role_selection_screen.dart';
 import 'package:abashyaka_mobile/core/screens/splash_screen.dart';
 import 'package:abashyaka_mobile/core/widgets/metallic_button.dart';
 import 'package:abashyaka_mobile/features/branding/abashyaka_theme.dart';
 import 'package:abashyaka_mobile/features/onboarding/introduction_preferences.dart';
+import 'package:abashyaka_mobile/features/onboarding/pre_login_availability_screen.dart';
 import 'package:abashyaka_mobile/main.dart';
 
 /// Screen 03: Get Started / Onboarding Screen.
@@ -71,7 +71,7 @@ class _IntroductionScreenState extends ConsumerState<IntroductionScreen> {
       }
     }
 
-    if (_showLogin) return const OnboardingScreen();
+    if (_showLogin) return const PreLoginAvailabilityScreen();
 
     return FutureBuilder<bool>(
       future: _preference,
@@ -79,7 +79,7 @@ class _IntroductionScreenState extends ConsumerState<IntroductionScreen> {
         if (snapshot.connectionState != ConnectionState.done) {
           return const SplashScreen();
         }
-        if (snapshot.data == true) return const OnboardingScreen();
+        if (snapshot.data == true) return const PreLoginAvailabilityScreen();
 
         return Theme(
           data: AbashyakaTheme.theme(context),
