@@ -8,6 +8,7 @@ import { SiteFooter } from '@/components/SiteFooter';
 import { LocationServiceModal } from '@/components/LocationServiceModal';
 import { CartDrawer } from '@/components/CartDrawer';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
+import { LaunchAnnouncementBar } from '@/components/LaunchAnnouncementBar';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -33,6 +34,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${inter.variable} ${notoOriya.variable}`} suppressHydrationWarning>
       <body className="min-h-screen font-sans antialiased">
         <CartProvider>
+          <LaunchAnnouncementBar />
           <SiteHeader />
           <main>{children}</main>
           <SiteFooter />
