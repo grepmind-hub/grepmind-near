@@ -4,11 +4,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { api, apiErrorMessage, envelopeData, getAccessToken } from '@/lib/api';
-import { fetchBusinessDetail } from '@/lib/data';
+import { fetchBusinessDetail, revalidateServiceability } from '@/lib/data';
 import type { BusinessDetail } from '@/lib/types';
 import type { CustomerAddress } from '@/lib/address';
 import type { Service } from '@/lib/types';
-import { formatINR } from '@/lib/store';
+import { formatINR, useAppUI } from '@/lib/store';
 
 type Slot = {
   id: string;
@@ -48,6 +48,7 @@ export default function BookServicePage() {
   const search = useSearchParams();
   const preselectService = search.get('service') ?? '';
   const businessId = params.id;
+  const { location } = useAppUI();
 
   const [business, setBusiness] = useState<BusinessDetail | null>(null);
   const [services, setServices] = useState<Service[]>([]);
@@ -173,6 +174,21 @@ export default function BookServicePage() {
     setSubmitting(true);
     setError('');
     try {
+      const checkPin = selectedAddress?.postal_code?.trim() || location.pinCode?.trim();
+      if (checkPin && /^\d{6}$/.test(checkPin)) {
+        const svc = await revalidateServiceability({
+          pin_code: checkPin,
+          ...(location.localityId ? { locality_id: location.localityId } : {}),
+        });
+        if (svc.status !== 'active') {
+          setError(
+            svc.message ||
+              `Service booking is not active in PIN ${checkPin}. Please select a covered location.`,
+          );
+          setSubmitting(false);
+          return;
+        }
+      }
       const res = await api.post(`/businesses/${businessId}/requests`, {
         service_id: serviceId || undefined,
         ...(slotId ? { slot_id: slotId } : {}),

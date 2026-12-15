@@ -29,7 +29,7 @@ type DistrictOption = {
 };
 
 type CheckResponse = {
-  status: 'active' | 'coming_soon' | 'unavailable' | 'ambiguous_pin';
+  status: 'active' | 'coming_soon' | 'unavailable' | 'outside_service_area' | 'ambiguous_pin';
   serviceable?: boolean;
   locality_id?: string;
   locality_name?: string;
@@ -104,6 +104,7 @@ export function LocationServiceModal() {
           localityId: data.locality_id,
           pinCode: data.pin_code || payload.pin_code || location.pinCode,
           categories: data.enabled_categories,
+          verified: true,
         });
         toast(
           t(
@@ -296,7 +297,9 @@ export function LocationServiceModal() {
           )}
 
           {/* Coming Soon / Unavailable + Notify Me */}
-          {(checkResult?.status === 'coming_soon' || checkResult?.status === 'unavailable') && (
+          {(checkResult?.status === 'coming_soon' ||
+            checkResult?.status === 'unavailable' ||
+            checkResult?.status === 'outside_service_area') && (
             <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-800/40 dark:bg-amber-950/25">
               <div className="flex items-start gap-3">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-400/20 text-amber-700 dark:text-amber-300">

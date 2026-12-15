@@ -5,7 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { Minus, Plus, ShoppingCart, Trash2 } from 'lucide-react';
 import { api, apiErrorMessage, envelopeData, getAccessToken } from '@/lib/api';
-import { fetchBusinessProducts } from '@/lib/data';
+import { fetchBusinessProducts, revalidateServiceability } from '@/lib/data';
 import { formatINR, useAppUI, useCart } from '@/lib/store';
 import { AddressForm } from '@/app/addresses/page';
 import { emptyAddressForm, type CustomerAddress } from '@/lib/address';
@@ -67,6 +67,22 @@ export default function CartPage() {
     setQuoting(true);
     setError('');
     try {
+      if (fulfillment === 'delivery') {
+        const selectedAddr = addresses.find((a) => a.id === addressId);
+        const pin = selectedAddr?.postal_code?.trim();
+        if (pin && /^\d{6}$/.test(pin)) {
+          const svc = await revalidateServiceability({ pin_code: pin });
+          if (svc.status !== 'active') {
+            setQuote(null);
+            setError(
+              svc.message ||
+                `Delivery is not active yet for PIN ${pin}. Choose Takeaway or another covered address.`,
+            );
+            setQuoting(false);
+            return;
+          }
+        }
+      }
       const res = await api.post(`/businesses/${cart.businessId}/orders/quote`, {
         fulfillment_type: fulfillment,
         ...(fulfillment === 'delivery' ? { address_id: addressId } : {}),

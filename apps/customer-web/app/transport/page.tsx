@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, apiErrorMessage, envelopeData, getAccessToken } from '@/lib/api';
+import { revalidateServiceability } from '@/lib/data';
 import { useAppUI } from '@/lib/store';
 
 type NearbyVehicle = {
@@ -134,6 +135,20 @@ export default function TransportPage() {
     }
     setSubmitting(true);
     try {
+      if (location.localityId || (location.pinCode && /^\d{6}$/.test(location.pinCode))) {
+        const svc = await revalidateServiceability({
+          ...(location.localityId ? { locality_id: location.localityId } : {}),
+          ...(location.pinCode ? { pin_code: location.pinCode } : {}),
+        });
+        if (svc.status !== 'active') {
+          toast(
+            svc.message || t('Transport service is not active in your selected area.', 'ଆପଣଙ୍କ ଅଞ୍ଚଳରେ ଏହି ସେବା ସକ୍ରିୟ ନାହିଁ।'),
+            'error',
+          );
+          setSubmitting(false);
+          return;
+        }
+      }
       await api.post('/transport/bookings', {
         vehicle_id: bookingVehicle.vehicle_id,
         booking_mode: mode,

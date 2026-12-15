@@ -239,3 +239,31 @@ export async function verifyOtp(phone: string, otp: string, challengeId?: string
     user?: { id: string; roles?: string[] };
   }>(res as never);
 }
+
+export type ServiceabilityCheckResult = {
+  status: 'active' | 'coming_soon' | 'unavailable' | 'outside_service_area' | 'ambiguous_pin';
+  serviceable?: boolean;
+  locality_id?: string;
+  locality_name?: string;
+  district_name?: string;
+  pin_code?: string;
+  message?: string;
+  odia_message?: string;
+  enabled_categories?: Record<string, boolean>;
+  matching_localities?: Array<{
+    locality_id: string;
+    locality_name: string;
+    district_name: string;
+    pin_codes?: string[];
+  }>;
+};
+
+export async function revalidateServiceability(params: {
+  pin_code?: string;
+  locality_id?: string;
+  latitude?: number;
+  longitude?: number;
+}): Promise<ServiceabilityCheckResult> {
+  const res = await api.post('/serviceability/check', params);
+  return envelopeData<ServiceabilityCheckResult>(res as never);
+}

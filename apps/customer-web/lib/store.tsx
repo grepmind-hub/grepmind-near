@@ -24,6 +24,7 @@ export type CustomerLocationState = {
   localityId?: string;
   pinCode?: string;
   categories?: Record<string, boolean>;
+  verified?: boolean;
 };
 
 export type ToastKind = 'success' | 'info' | 'error';
@@ -41,6 +42,7 @@ type AppUIState = {
   toggleLang: () => void;
   t: (en: string, or: string) => string;
   location: CustomerLocationState;
+  serviceabilityVerified: boolean;
   updateLocation: (next: CustomerLocationState) => void;
   locationModalOpen: boolean;
   setLocationModalOpen: (open: boolean) => void;
@@ -122,6 +124,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         localityId: meta.localityId,
         pinCode: meta.pinCode,
         categories: meta.categories,
+        verified: Boolean(meta.verified),
       });
     }, 0);
     return () => clearTimeout(timer);
@@ -173,6 +176,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
           localityId: next.localityId,
           pinCode: next.pinCode,
           categories: next.categories,
+          verified: Boolean(next.verified),
         }),
       );
       window.dispatchEvent(new CustomEvent('abashyaka:location-changed', { detail: next }));
@@ -267,6 +271,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       toggleLang,
       t,
       location,
+      serviceabilityVerified: Boolean(location.verified),
       updateLocation,
       locationModalOpen,
       setLocationModalOpen,
