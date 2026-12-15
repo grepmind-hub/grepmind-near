@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { BadgeCheck, CalendarClock, MapPin, Phone, Stethoscope } from 'lucide-react';
-import { api, envelopeData } from '@/lib/api';
+import { api, envelopeData, getAccessToken } from '@/lib/api';
 import { formatINR } from '@/lib/store';
 
 type Schedule = { days?: string; display_days?: string; start_label?: string; end_label?: string };
@@ -35,11 +35,16 @@ type DoctorDetail = {
 
 export default function DoctorPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const [doctor, setDoctor] = useState<DoctorDetail | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!getAccessToken()) {
+      router.replace('/login');
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {
@@ -54,7 +59,7 @@ export default function DoctorPage() {
     return () => {
       cancelled = true;
     };
-  }, [params.id]);
+  }, [params.id, router]);
 
   if (loading) {
     return (

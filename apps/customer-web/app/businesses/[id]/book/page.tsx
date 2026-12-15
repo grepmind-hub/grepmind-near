@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { api, apiErrorMessage, envelopeData, getAccessToken } from '@/lib/api';
 import { fetchBusinessDetail, revalidateServiceability } from '@/lib/data';
@@ -45,6 +45,7 @@ function fmtDay(iso: string): string {
 
 export default function BookServicePage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const search = useSearchParams();
   const preselectService = search.get('service') ?? '';
   const businessId = params.id;
@@ -67,6 +68,10 @@ export default function BookServicePage() {
   const [createdId, setCreatedId] = useState('');
 
   useEffect(() => {
+    if (!getAccessToken()) {
+      router.replace('/login');
+      return;
+    }
     let cancelled = false;
     const t = setTimeout(() => {
       void (async () => {

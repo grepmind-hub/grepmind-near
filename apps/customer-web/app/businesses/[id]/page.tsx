@@ -53,6 +53,10 @@ function BusinessInner() {
   );
 
   useEffect(() => {
+    if (!getAccessToken()) {
+      router.replace('/login');
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {
@@ -85,7 +89,7 @@ function BusinessInner() {
     return () => {
       cancelled = true;
     };
-  }, [params.id]);
+  }, [params.id, router]);
 
   async function toggleSave() {
     if (!business) return;
