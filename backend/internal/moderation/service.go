@@ -402,6 +402,7 @@ func (s *Service) ListPendingBusinesses(w http.ResponseWriter, r *http.Request, 
 		var createdAt time.Time
 		if err := rows.Scan(&b.ID, &b.Name, &slug, &b.CategorySlug, &catName,
 			&b.AddressText, &city, &b.Status, &b.VerificationStatus,
+			&b.IsAcceptingOrders, &b.IsOpenNow,
 			&phone, &ownerPhone, &createdAt); err != nil {
 			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to parse business row.")
 			return
