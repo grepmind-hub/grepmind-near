@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:abashyaka_mobile/core/providers/app_provider.dart';
 import 'package:abashyaka_mobile/core/models/business.dart';
+import 'package:abashyaka_mobile/core/screens/admin_portal_screen.dart';
 import 'package:abashyaka_mobile/core/screens/merchant_registration_screen.dart';
 import 'package:abashyaka_mobile/core/screens/rider_application_screen.dart';
 import 'package:abashyaka_mobile/core/theme/app_theme.dart';
 import 'package:abashyaka_mobile/core/widgets/abashyaka_logo_mark.dart';
 import 'package:abashyaka_mobile/core/widgets/fluid_wave_background.dart';
 import 'package:abashyaka_mobile/core/widgets/fluid_wave_painter.dart';
+import 'package:abashyaka_mobile/main.dart';
 
 /// Screen 06: Role Selection Screen (RBAC Portal Selection).
 ///
@@ -110,7 +112,19 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen>
 
     if (widget.isSwitching) {
       Navigator.of(context).pop();
+      return;
     }
+
+    final Widget destination = _selectedRole == 'admin'
+        ? const AdminPortalScreen()
+        : MainNavigator(
+            key: ValueKey('workspace-$_selectedRole'),
+            activeRole: _selectedRole,
+          );
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => destination),
+      (route) => false,
+    );
   }
 
   @override
