@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Sparkles,
   TrendingUp,
@@ -135,6 +136,7 @@ const categoryIcons: Record<string, LucideIcon> = {
 };
 
 export default function HomeView() {
+  const router = useRouter();
   const { location } = useAppUI();
   const [feed, setFeed] = useState<HomeFeed | null>(null);
   const [explore, setExplore] = useState<ExploreFeed | null>(null);
@@ -252,6 +254,10 @@ export default function HomeView() {
 
 
   async function toggleCategory(cat: CuratedCategory) {
+    if (cat.slug === 'cab_auto' || cat.slug === 'transport') {
+      router.push('/transport');
+      return;
+    }
     if (openSlug === cat.slug) {
       setOpenSlug(null);
       setOpenData(null);

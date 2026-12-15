@@ -33,7 +33,13 @@ export const PRO_CATEGORIES: CuratedCategory[] = [
   { slug: 'carpenter', name: 'Carpenter', blurb: 'Furniture repair & woodwork', tone: 'pro' },
   { slug: 'ac_repair', name: 'AC & Appliances', blurb: 'AC, fridge & appliance repair', tone: 'pro' },
   { slug: 'salon', name: 'Salon & Beauty', blurb: 'Haircuts, grooming & styling', tone: 'pro' },
-  { slug: 'cab_auto', name: 'Cab & Auto', blurb: 'Rides around town', tone: 'pro' },
+  { slug: 'fitness_wellness', name: 'Fitness & Wellness', blurb: 'Gyms, yoga & wellness centres', tone: 'pro' },
+  { slug: 'education', name: 'Education & Coaching', blurb: 'Tuition, coaching & training', tone: 'pro' },
+  { slug: 'automobile', name: 'Auto Care', blurb: 'Garages, servicing & detailing', tone: 'pro' },
+  { slug: 'events_catering', name: 'Events & Catering', blurb: 'Catering, decorators & planners', tone: 'pro' },
+  { slug: 'agriculture', name: 'Agriculture', blurb: 'Seeds, tools & farm supplies', tone: 'shop' },
+  { slug: 'construction', name: 'Construction', blurb: 'Materials, cement & contractors', tone: 'pro' },
+  { slug: 'cab_auto', name: 'Transport & Vehicles', blurb: 'Passenger rides & goods cargo', tone: 'pro' },
 ];
 
 export const ALL_CURATED = [...SHOP_CATEGORIES, ...PRO_CATEGORIES];

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Clock3, ReceiptText, Star } from 'lucide-react';
+import { Car, Clock3, Package, ReceiptText, Star, Wrench } from 'lucide-react';
 import { api, apiErrorMessage, envelopeData, getAccessToken } from '@/lib/api';
 import { fetchBusinessProducts } from '@/lib/data';
 import { formatINR, useAppUI, useCart } from '@/lib/store';
@@ -23,6 +23,20 @@ type Activity = {
   has_invoice?: boolean;
 };
 
+type ActivityFilter = 'all' | 'order' | 'service' | 'transport';
+
+type TransportRow = {
+  id: string;
+  booking_mode: string;
+  vehicle_category: string;
+  pickup_address: string;
+  destination_address: string;
+  status: string;
+  quoted_fare_inr?: number;
+  driver_name?: string;
+  created_at: string;
+};
+
 type BuyAgain = CatalogItem;
 type BookAgain = CatalogItem & { price_min?: number; price_max?: number };
 
@@ -33,6 +47,7 @@ export default function ActivityPage() {
   const [buyAgain, setBuyAgain] = useState<BuyAgain[]>([]);
   const [bookAgain, setBookAgain] = useState<BookAgain[]>([]);
   const [timeline, setTimeline] = useState<Activity[]>([]);
+  const [filter, setFilter] = useState<ActivityFilter>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
@@ -48,14 +63,35 @@ export default function ActivityPage() {
     void (async () => {
       setLoading(true);
       try {
-        const [buy, book, act] = await Promise.all([
+        const [buy, book, act, rides] = await Promise.allSettled([
           api.get('/customer/buy-again'),
           api.get('/customer/book-again'),
           api.get('/customer/activity', { params: { limit: 50 } }),
+          api.get('/transport/bookings/me'),
         ]);
-        setBuyAgain(envelopeData<BuyAgain[]>(buy as never) ?? []);
-        setBookAgain(envelopeData<BookAgain[]>(book as never) ?? []);
-        setTimeline(envelopeData<Activity[]>(act as never) ?? []);
+        if (buy.status === 'fulfilled') setBuyAgain(envelopeData<BuyAgain[]>(buy.value as never) ?? []);
+        if (book.status === 'fulfilled') setBookAgain(envelopeData<BookAgain[]>(book.value as never) ?? []);
+        const baseTimeline =
+          act.status === 'fulfilled' ? (envelopeData<Activity[]>(act.value as never) ?? []) : [];
+        const rideRows =
+          rides.status === 'fulfilled' ? (envelopeData<TransportRow[]>(rides.value as never) ?? []) : [];
+        const transportTimeline: Activity[] = rideRows.map((b) => ({
+          kind: 'transport',
+          id: b.id,
+          title: `${b.pickup_address} → ${b.destination_address}`,
+          subtitle: b.vehicle_category?.replace(/_/g, ' '),
+          business_name: b.driver_name || `${b.booking_mode} transport`,
+          status: b.status,
+          amount: b.quoted_fare_inr,
+          occurred_at: b.created_at,
+        }));
+        const merged = [...baseTimeline, ...transportTimeline].sort(
+          (a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime(),
+        );
+        setTimeline(merged);
+        if (buy.status === 'rejected' && act.status === 'rejected') {
+          setError('Could not load your activity.');
+        }
       } catch (err) {
         setError(apiErrorMessage(err, 'Could not load your activity.'));
       } finally {
@@ -180,16 +216,59 @@ export default function ActivityPage() {
 
       {timeline.length > 0 && (
         <section className="mt-8">
-          <h2 className="text-base font-extrabold text-slate-900 dark:text-white">Recent activity</h2>
-          <div className="mt-3 space-y-2">
-            {timeline.map((a) => (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+              {t('Unified activity', 'ସମସ୍ତ କାର୍ଯ୍ୟକଳାପ')}
+            </h2>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ['all', t('All', 'ସବୁ')],
+                  ['order', t('Orders', 'ଅର୍ଡର')],
+                  ['service', t('Services & Bookings', 'ସେବା ଓ ବୁକିଂ')],
+                  ['transport', t('Rides & Cargo', 'ଯାତାୟାତ')],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setFilter(key)}
+                  className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                    filter === key
+                      ? 'metallic-btn text-white'
+                      : 'border border-teal-100 bg-white text-teal-deep dark:border-slate-700 dark:bg-[#112031] dark:text-teal-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="mt-3 space-y-2.5">
+            {timeline
+              .filter((a) => {
+                if (filter === 'all') return true;
+                if (filter === 'order') return a.kind === 'order';
+                if (filter === 'transport') return a.kind === 'transport';
+                return a.kind !== 'order' && a.kind !== 'transport';
+              })
+              .map((a) => (
               <article
                 key={`${a.kind}-${a.id}`}
-                className="rounded-card border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#152232]"
+                className="card-lift rounded-2xl border border-teal-100 bg-white p-4 dark:border-slate-800 dark:bg-[#112031]"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-slate-900 dark:text-white">{a.title}</p>
+                    <p className="flex items-center gap-1.5 truncate text-sm font-bold text-slate-900 dark:text-white">
+                      {a.kind === 'transport' ? (
+                        <Car size={14} className="shrink-0 text-teal" />
+                      ) : a.kind === 'order' ? (
+                        <Package size={14} className="shrink-0 text-teal" />
+                      ) : (
+                        <Wrench size={14} className="shrink-0 text-teal" />
+                      )}
+                      <span className="truncate">{a.title}</span>
+                    </p>
                     <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
                       {[kindLabel(a.kind), a.business_name, a.reference_code, fmtDate(a.occurred_at)]
                         .filter(Boolean)
@@ -205,7 +284,17 @@ export default function ActivityPage() {
                   {a.has_invoice && (
                     <span className="text-xs font-semibold text-teal">Invoice available</span>
                   )}
-                  {a.kind !== 'order' && a.status === 'completed' && !reviewedIds[a.id] && (
+                  {a.kind === 'order' && (
+                    <Link href={`/orders/${a.id}`} className="text-xs font-bold text-teal hover:underline">
+                      {t('View order →', 'ଅର୍ଡର ଦେଖନ୍ତୁ →')}
+                    </Link>
+                  )}
+                  {a.kind === 'transport' && (
+                    <Link href="/transport" className="text-xs font-bold text-teal hover:underline">
+                      {t('View rides →', 'ଯାତାୟାତ ଦେଖନ୍ତୁ →')}
+                    </Link>
+                  )}
+                  {a.kind !== 'order' && a.kind !== 'transport' && a.status === 'completed' && !reviewedIds[a.id] && (
                     <button
                       type="button"
                       onClick={() => setReviewTarget(a)}

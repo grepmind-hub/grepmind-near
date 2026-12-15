@@ -133,7 +133,8 @@ function CategoryInner() {
   return (
     <div className="mx-auto max-w-6xl px-4 pb-20">
       <section className="glass-teal relative mt-4 overflow-hidden rounded-3xl px-6 py-8 text-white">
-        <div className="mx-auto max-w-6xl">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4">
+          <div>
           <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-teal-100">
             <MapPin size={13} /> {locality}, {city}
           </p>
@@ -142,12 +143,21 @@ function CategoryInner() {
             {curated?.blurb ?? 'Local businesses in this category'} ·{' '}
             {loading ? '…' : `${businesses.length} ${businesses.length === 1 ? 'place' : 'places'} · ${products.length} products · ${services.length} services`}
           </p>
-          <Link
-            href="/search"
-            className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1.5 text-xs font-bold text-white backdrop-blur transition hover:bg-white/25 active:scale-95"
-          >
-            <Search size={13} /> Or search everything
-          </Link>
+            <Link
+              href="/search"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1.5 text-xs font-bold text-white backdrop-blur transition hover:bg-white/25 active:scale-95"
+            >
+              <Search size={13} /> Or search everything
+            </Link>
+          </div>
+          {(slug === 'cab_auto' || slug === 'transport') && (
+            <Link
+              href="/transport"
+              className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-xs font-extrabold text-teal-deep shadow-lg transition hover:scale-105"
+            >
+              Open Live Passenger &amp; Goods Vehicles →
+            </Link>
+          )}
         </div>
       </section>
 
