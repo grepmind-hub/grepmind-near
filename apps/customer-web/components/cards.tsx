@@ -2,13 +2,13 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { BadgeCheck, Clock3, MapPin, Star, Tag } from 'lucide-react';
+import { ArrowRight, BadgeCheck, Clock3, MapPin, ShoppingBag, Star, Store, Tag } from 'lucide-react';
 import type { Business, CatalogItem, Offer } from '@/lib/types';
 import { formatINR } from '@/lib/store';
 
 export function SponsoredPill() {
   return (
-    <span className="absolute left-2 top-2 rounded-full bg-slate-900/85 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+    <span className="absolute left-2.5 top-2.5 rounded-full bg-slate-900/80 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white backdrop-blur-md">
       Sponsored
     </span>
   );
@@ -29,26 +29,43 @@ export function ItemCard({ item }: { item: CatalogItem }) {
   return (
     <Link
       href={href}
-      className="group overflow-hidden rounded-card border border-teal-100 bg-white shadow-sm transition duration-200 hover:-translate-y-1 hover:border-teal/40 hover:shadow-lg active:scale-[0.98] dark:border-slate-800 dark:bg-[#152232]"
+      className="card-lift group overflow-hidden rounded-2xl border border-teal-100/80 bg-white dark:border-slate-800 dark:bg-[#112031]"
     >
-      <div className="relative h-32 bg-teal-50 dark:bg-slate-800">
+      <div className="relative h-36 overflow-hidden bg-gradient-to-br from-teal-50 to-emerald-50 dark:from-slate-800 dark:to-slate-900">
         {img ? (
-          <Image src={img} alt={item.name} fill sizes="(max-width: 768px) 50vw, 320px" className="object-cover" />
+          <Image
+            src={img}
+            alt={item.name}
+            fill
+            sizes="(max-width: 768px) 50vw, 320px"
+            className="object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+          />
         ) : (
-          <div className="flex h-full items-center justify-center text-3xl">🛍️</div>
+          <div className="flex h-full items-center justify-center text-teal/50">
+            <ShoppingBag size={32} />
+          </div>
         )}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/25 to-transparent" />
         {item.sponsored && <SponsoredPill />}
-        <span className="absolute bottom-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold uppercase text-teal-deep">
-          {item.type === 'doctor' ? 'Doctor' : item.type === 'service' ? 'Service' : item.type === 'product' ? 'Product' : 'Business'}
+        <span className="absolute bottom-2.5 left-2.5 rounded-full border border-white/40 bg-white/90 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-teal-deep backdrop-blur-md dark:border-slate-700 dark:bg-[#0B1623]/90 dark:text-teal-200">
+          {item.type === 'doctor'
+            ? 'Doctor'
+            : item.type === 'service'
+              ? 'Service'
+              : item.type === 'product'
+                ? 'Product'
+                : 'Business'}
         </span>
       </div>
-      <div className="p-3">
-        <p className="truncate text-sm font-bold text-slate-900 dark:text-white group-hover:text-teal">{item.name}</p>
+      <div className="p-3.5">
+        <p className="truncate text-sm font-bold text-slate-900 transition-colors group-hover:text-teal dark:text-white">
+          {item.name}
+        </p>
         <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
           {[item.business_name, item.business_locality || item.city].filter(Boolean).join(' · ')}
         </p>
         {item.price != null && (
-          <p className="mt-1.5 text-sm font-extrabold text-teal">{formatINR(item.price)}</p>
+          <p className="mt-2 text-sm font-extrabold text-teal dark:text-teal-300">{formatINR(item.price)}</p>
         )}
       </div>
     </Link>
@@ -60,44 +77,57 @@ export function BusinessCard({ business }: { business: Business }) {
   return (
     <Link
       href={`/businesses/${business.id}`}
-      className="group overflow-hidden rounded-card border border-teal-100 bg-white shadow-sm transition duration-200 hover:-translate-y-1 hover:border-teal/40 hover:shadow-lg active:scale-[0.99] dark:border-slate-800 dark:bg-[#152232]"
+      className="card-lift group overflow-hidden rounded-2xl border border-teal-100/80 bg-white dark:border-slate-800 dark:bg-[#112031]"
     >
-      <div className="relative h-36 bg-teal-50 dark:bg-slate-800">
+      <div className="relative h-40 overflow-hidden bg-gradient-to-br from-teal-50 to-cyan-50 dark:from-slate-800 dark:to-slate-900">
         {img ? (
-          <Image src={img} alt={business.name} fill sizes="(max-width: 768px) 50vw, 320px" className="object-cover" />
+          <Image
+            src={img}
+            alt={business.name}
+            fill
+            sizes="(max-width: 768px) 50vw, 320px"
+            className="object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+          />
         ) : (
-          <div className="flex h-full items-center justify-center text-3xl">🏪</div>
+          <div className="flex h-full items-center justify-center text-teal/50">
+            <Store size={34} />
+          </div>
         )}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/35 to-transparent" />
         <span
-          className={`absolute right-2 top-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold text-white ${
-            business.is_open_now ? 'bg-emerald-600' : 'bg-slate-500'
+          className={`absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold text-white backdrop-blur-md ${
+            business.is_open_now ? 'bg-emerald-600/90' : 'bg-slate-600/85'
           }`}
         >
           <Clock3 size={11} /> {business.is_open_now ? 'Open now' : 'Closed'}
         </span>
       </div>
-      <div className="p-3">
-        <p className="truncate text-sm font-bold text-slate-900 dark:text-white group-hover:text-teal">{business.name}</p>
+      <div className="p-3.5">
+        <p className="truncate text-sm font-bold text-slate-900 transition-colors group-hover:text-teal dark:text-white">
+          {business.name}
+        </p>
         <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
-          <MapPin size={12} className="shrink-0" />
+          <MapPin size={12} className="shrink-0 text-teal" />
           <span className="truncate">
             {[business.locality, business.city].filter(Boolean).join(', ')}
             {business.category_name ? ` · ${business.category_name}` : ''}
           </span>
         </p>
-        <div className="mt-2 flex items-center gap-3 text-xs">
+        <div className="mt-2.5 flex flex-wrap items-center gap-2.5 text-xs">
           {business.rating != null && (
-            <span className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200">
-              <Star size={12} className="fill-amber-400 text-amber-400" /> {business.rating.toFixed(1)}
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 font-bold text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+              <Star size={11} className="fill-amber-400 text-amber-400" /> {business.rating.toFixed(1)}
               {business.review_count != null ? ` (${business.review_count})` : ''}
             </span>
           )}
           {business.verification_status === 'verified' && (
-            <span className="inline-flex items-center gap-1 font-semibold text-teal">
-              <BadgeCheck size={12} /> Verified
+            <span className="inline-flex items-center gap-1 font-bold text-teal dark:text-teal-300">
+              <BadgeCheck size={13} /> Verified
             </span>
           )}
-          {business.delivery_enabled && <span className="font-semibold text-slate-500 dark:text-slate-400">Delivery</span>}
+          {business.delivery_enabled && (
+            <span className="font-semibold text-slate-500 dark:text-slate-400">Delivery</span>
+          )}
         </div>
       </div>
     </Link>
@@ -108,20 +138,20 @@ export function OfferCard({ offer }: { offer: Offer }) {
   return (
     <Link
       href={`/businesses/${offer.business_id}`}
-      className="group flex items-center gap-3 rounded-card border border-amber-200 bg-gradient-to-br from-amber-50 to-white p-3 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98] dark:border-amber-900/50 dark:from-[#2A2110] dark:to-[#152232]"
+      className="card-lift group flex items-center gap-3.5 rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50 via-white to-amber-50/40 p-3.5 dark:border-amber-800/40 dark:from-[#261E10] dark:to-[#112031]"
     >
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 text-slate-900">
+      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-400 text-slate-950 shadow-sm transition-transform duration-300 group-hover:scale-105">
         <Tag size={20} />
       </span>
       <span className="min-w-0">
-        <span className="block truncate text-sm font-bold text-slate-900 dark:text-white group-hover:text-teal">
+        <span className="block truncate text-sm font-extrabold text-slate-900 group-hover:text-teal dark:text-white">
           {offer.title}
         </span>
         <span className="block truncate text-xs text-slate-600 dark:text-slate-300">
           {offer.business_name}
           {offer.discount_percent ? ` · ${offer.discount_percent}% OFF` : ''}
         </span>
-        <span className="block text-[11px] font-semibold text-teal">
+        <span className="mt-0.5 block text-[11px] font-bold text-teal dark:text-teal-300">
           Ends {new Date(offer.ends_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
         </span>
       </span>
@@ -139,14 +169,22 @@ export function SectionHeading({
   href?: string;
 }) {
   return (
-    <div className="mb-3 flex items-end justify-between gap-3">
-      <div>
-        <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">{title}</h2>
-        {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>}
+    <div className="mb-4 flex items-end justify-between gap-3">
+      <div className="flex items-start gap-2.5">
+        <span className="mt-1 h-5 w-1 rounded-full bg-gradient-to-b from-teal to-teal-deep" />
+        <div>
+          <h2 className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-xl">
+            {title}
+          </h2>
+          {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>}
+        </div>
       </div>
       {href && (
-        <Link href={href} className="shrink-0 text-sm font-bold text-teal hover:underline">
-          See all →
+        <Link
+          href={href}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-teal-100 bg-white px-3 py-1 text-xs font-bold text-teal-deep transition hover:border-teal/40 hover:bg-teal-50 dark:border-slate-700 dark:bg-[#112031] dark:text-teal-200"
+        >
+          See all <ArrowRight size={13} />
         </Link>
       )}
     </div>
@@ -154,12 +192,10 @@ export function SectionHeading({
 }
 
 export function Rail({ children, labelledBy }: { children: React.ReactNode; labelledBy?: string }) {
-  // Phase 9A.4b: inventory grids, not horizontal sliders — everything is
-  // visible at a glance like premium e-commerce (2 cols mobile → 5 desktop).
   return (
     <div
       aria-labelledby={labelledBy}
-      className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+      className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
     >
       {children}
     </div>

@@ -3,108 +3,162 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Bell, MapPin, Search, ShoppingCart, User } from 'lucide-react';
-import { useCart } from '@/lib/store';
-import { getLocation, setLocation } from '@/lib/data';
-
-const CITIES: Record<string, string[]> = {
-  Jajpur: ['Chhatia', 'Kuanpal', 'Jagatpur', 'Tangi', 'Chandikhol'],
-  Cuttack: ['Badambadi', 'Cuttack Sadar', 'Buxi Bazar'],
-};
+import {
+  Bell,
+  Car,
+  ChevronDown,
+  Globe,
+  Heart,
+  MapPin,
+  Moon,
+  Search,
+  ShoppingCart,
+  Sun,
+  User,
+} from 'lucide-react';
+import { useAppUI, useCart } from '@/lib/store';
 
 export function SiteHeader() {
   const router = useRouter();
   const cart = useCart();
-  const [city, setCity] = useState('Jajpur');
-  const [locality, setLocality] = useState('Chhatia');
+  const { theme, toggleTheme, lang, toggleLang, t, location, setLocationModalOpen } = useAppUI();
   const [query, setQuery] = useState('');
+  const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      const loc = getLocation();
-      setCity(loc.city);
-      setLocality(loc.locality);
-    }, 0);
-    return () => clearTimeout(t);
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  function applyLocation(nextCity: string, nextLocality: string) {
-    setCity(nextCity);
-    setLocality(nextLocality);
-    setLocation(nextCity, nextLocality);
-    router.refresh();
-  }
-
   return (
-    <header className="sticky top-0 z-40">
-      <div className="bg-gradient-to-r from-teal-ocean to-teal-deep text-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-3">
-          <Link href="/" className="flex items-center gap-2">
+    <header
+      className={`sticky top-0 z-40 transition-shadow duration-300 ${
+        scrolled ? 'shadow-[0_10px_30px_-10px_rgba(11,61,68,0.45)]' : ''
+      }`}
+    >
+      <div className="bg-gradient-to-r from-teal-ocean via-teal-deep to-[#08454C] text-white backdrop-blur-xl">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2.5 px-4 py-3">
+          {/* Brand */}
+          <Link href="/" className="group flex items-center gap-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/customer/abashyaka_logo.png" alt="Abashyaka" className="h-9 w-9 rounded-xl bg-white p-1" />
-            <span className="text-lg font-extrabold tracking-tight">Abashyaka</span>
+            <img
+              src="/customer/abashyaka_logo.png"
+              alt="Abashyaka"
+              className="h-9 w-9 rounded-xl bg-white p-1 shadow-sm transition-transform duration-200 group-hover:scale-105"
+            />
+            <div className="leading-tight">
+              <span className="block text-base font-extrabold tracking-tight sm:text-lg">
+                Abashyaka <span className="font-bold text-teal-200/90">| ଆବଶ୍ୟକ</span>
+              </span>
+              <span className="hidden text-[10px] font-medium tracking-wide text-teal-100/80 sm:block">
+                {t('Everything Nearby. One Tap Away.', 'ସବୁକିଛି ନିକଟରେ। ଗୋଟିଏ ଟ୍ୟାପ୍‌ରେ।')}
+              </span>
+            </div>
           </Link>
 
-          <label className="ml-2 flex items-center gap-1.5 text-sm text-teal-100">
-            <MapPin size={16} />
-            <select
-              aria-label="City"
-              className="rounded-md bg-transparent font-semibold text-white [&>option]:text-slate-900"
-              value={city}
-              onChange={(e) => applyLocation(e.target.value, (CITIES[e.target.value] ?? [])[0] ?? '')}
-            >
-              {Object.keys(CITIES).map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Locality"
-              className="rounded-md bg-transparent font-semibold text-white [&>option]:text-slate-900"
-              value={locality}
-              onChange={(e) => applyLocation(city, e.target.value)}
-            >
-              {(CITIES[city] ?? []).map((l) => (
-                <option key={l} value={l}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </label>
+          {/* Interactive Serviceability Location Pill */}
+          <button
+            type="button"
+            onClick={() => setLocationModalOpen(true)}
+            aria-label={t('Change location', 'ସ୍ଥାନ ପରିବର୍ତ୍ତନ କରନ୍ତୁ')}
+            className="ml-1 flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-left text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/20"
+          >
+            <span className="relative flex h-2 w-2 text-emerald-400">
+              <span className="pulse-ring h-2 w-2 rounded-full bg-emerald-400" />
+            </span>
+            <MapPin size={14} className="shrink-0 text-teal-200" />
+            <span className="max-w-[140px] truncate sm:max-w-[190px]">
+              {location.locality}, {location.city}
+              {location.pinCode ? ` · ${location.pinCode}` : ''}
+            </span>
+            <ChevronDown size={13} className="shrink-0 text-teal-200" />
+          </button>
 
+          {/* Search Bar */}
           <form
-            className="order-3 flex w-full items-center gap-2 rounded-full bg-white px-3 py-2 sm:order-none sm:ml-auto sm:w-80"
+            className="order-3 flex w-full items-center gap-2 rounded-full border border-white/20 bg-white/95 px-3.5 py-2 shadow-sm transition focus-within:ring-2 focus-within:ring-teal-200/60 sm:order-none sm:ml-auto sm:w-72 lg:w-80 dark:bg-[#0B1726]/95"
             onSubmit={(e) => {
               e.preventDefault();
               const q = query.trim();
               router.push(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
             }}
           >
-            <Search size={18} className="text-teal" />
+            <Search size={16} className="shrink-0 text-teal" />
             <input
               aria-label="Search products, services and places"
-              className="w-full bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400"
-              placeholder="Search for “dry wash”, doctors, groceries…"
+              className="w-full bg-transparent text-xs font-medium text-slate-800 outline-none placeholder:text-slate-400 sm:text-sm dark:text-white"
+              placeholder={t('Search food, doctors, stores, rides…', 'ଖାଦ୍ୟ, ଡାକ୍ତର, ଦୋକାନ, ଗାଡ଼ି ଖୋଜନ୍ତୁ…')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </form>
 
+          {/* Actions */}
           <nav className="ml-auto flex items-center gap-1 sm:ml-0">
-            <Link href="/notifications" aria-label="Notifications" className="rounded-full p-2 hover:bg-white/10">
-              <Bell size={20} />
+            <Link
+              href="/transport"
+              className="hidden items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/20 md:inline-flex"
+            >
+              <Car size={14} />
+              <span>{t('Rides & Cargo', 'ଯାତାୟାତ')}</span>
             </Link>
-            <Link href="/cart" aria-label="Cart" className="relative rounded-full p-2 hover:bg-white/10">
-              <ShoppingCart size={20} />
+
+            <button
+              type="button"
+              onClick={toggleLang}
+              aria-label="Switch language"
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold text-teal-100 transition hover:bg-white/10"
+            >
+              <Globe size={14} />
+              <span>{lang === 'en' ? 'ଓଡ଼ିଆ' : 'EN'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="rounded-full p-2 text-teal-100 transition hover:bg-white/10"
+            >
+              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+
+            <Link
+              href="/saved"
+              aria-label="Saved places"
+              className="hidden rounded-full p-2 text-teal-100 transition hover:bg-white/10 sm:inline-flex"
+            >
+              <Heart size={18} />
+            </Link>
+
+            <Link
+              href="/notifications"
+              aria-label="Notifications"
+              className="rounded-full p-2 text-teal-100 transition hover:bg-white/10"
+            >
+              <Bell size={18} />
+            </Link>
+
+            <button
+              type="button"
+              onClick={cart.openDrawer}
+              aria-label="Cart"
+              className="relative rounded-full p-2 text-teal-100 transition hover:bg-white/10"
+            >
+              <ShoppingCart size={18} />
               {cart.count > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-400 px-1 text-[11px] font-bold text-slate-900">
+                <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-400 px-1 text-[11px] font-extrabold text-slate-950 shadow">
                   {cart.count}
                 </span>
               )}
-            </Link>
-            <Link href="/profile" aria-label="Profile" className="rounded-full p-2 hover:bg-white/10">
-              <User size={20} />
+            </button>
+
+            <Link
+              href="/profile"
+              aria-label="Profile"
+              className="rounded-full p-2 text-teal-100 transition hover:bg-white/10"
+            >
+              <User size={18} />
             </Link>
           </nav>
         </div>

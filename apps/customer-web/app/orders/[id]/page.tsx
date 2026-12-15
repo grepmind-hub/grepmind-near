@@ -3,10 +3,10 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { BadgeCheck, Phone, ReceiptText } from 'lucide-react';
+import { BadgeCheck, Download, Eye, Phone, ReceiptText, X } from 'lucide-react';
 import { api, apiErrorMessage, envelopeData } from '@/lib/api';
 import { humanStatus, orderReference, type CustomerOrder } from '@/lib/order';
-import { formatINR } from '@/lib/store';
+import { formatINR, useAppUI } from '@/lib/store';
 
 type BillingDoc = {
   id: string;
@@ -21,13 +21,16 @@ const STAGE_ORDER = ['placed', 'accepted', 'preparing', 'ready_for_pickup', 'out
 
 export default function OrderDetailPage() {
   const params = useParams<{ id: string }>();
+  const { toast } = useAppUI();
   const [order, setOrder] = useState<CustomerOrder | null>(null);
   const [docs, setDocs] = useState<BillingDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [cancelling, setCancelling] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
   const [supportMsg, setSupportMsg] = useState('');
+  const [previewDoc, setPreviewDoc] = useState<BillingDoc | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,12 +61,13 @@ export default function OrderDetailPage() {
 
   async function cancelOrder() {
     if (!order) return;
-    if (!window.confirm('Cancel this order? The store will be notified.')) return;
     setCancelling(true);
     setError('');
     try {
       const res = await api.post(`/orders/${order.id}/cancel`, {});
       setOrder(envelopeData<CustomerOrder>(res as never));
+      setConfirmCancel(false);
+      toast('Order cancelled.', 'info');
     } catch (err) {
       setError(apiErrorMessage(err, 'This order can no longer be cancelled.'));
     } finally {
@@ -78,7 +82,7 @@ export default function OrderDetailPage() {
       setSupportMsg('');
       setSupportOpen(false);
       setError('');
-      window.alert('Thanks — your support request was sent. The store/platform team will follow up.');
+      toast('Support request sent! Our team will follow up.', 'success');
     } catch (err) {
       setError(apiErrorMessage(err, 'Could not send your message. Please retry.'));
     }
@@ -189,13 +193,24 @@ export default function OrderDetailPage() {
             </li>
           ))}
         </ul>
-        <dl className="mt-3 space-y-1 border-t border-slate-100 pt-3 text-sm dark:border-slate-800">
+        <dl className="mt-3 space-y-1.5 border-t border-slate-100 pt-3 text-sm dark:border-slate-800">
           <Row label="Item total" value={formatINR(order.item_total ?? 0)} />
           <Row label="Delivery fee" value={formatINR(order.delivery_fee ?? 0)} />
-          <Row label="Tax" value={formatINR(order.tax ?? 0)} />
-          <div className="flex justify-between font-extrabold text-slate-900 dark:text-white">
-            <dt>Order total</dt>
-            <dd>{formatINR(order.grand_total)}</dd>
+          {(() => {
+            const totalTax = order.tax ?? 0;
+            const half = Math.round((totalTax / 2) * 100) / 100;
+            const otherHalf = Math.round((totalTax - half) * 100) / 100;
+            return (
+              <>
+                <Row label="CGST" value={formatINR(half)} />
+                <Row label="SGST" value={formatINR(otherHalf)} />
+                <Row label="Total GST" value={formatINR(totalTax)} />
+              </>
+            );
+          })()}
+          <div className="flex justify-between border-t border-slate-100 pt-2 text-base font-extrabold text-slate-900 dark:border-slate-800 dark:text-white">
+            <dt>Grand Total</dt>
+            <dd className="text-teal dark:text-teal-300">{formatINR(order.grand_total)}</dd>
           </div>
         </dl>
       </div>
@@ -234,14 +249,22 @@ export default function OrderDetailPage() {
                     {new Date(d.issued_at).toLocaleDateString('en-IN', { dateStyle: 'medium' })} · {formatINR(d.grand_total_minor / 100)}
                   </span>
                 </span>
-                <a
-                  href={`/api/v1/billing/documents/${d.id}/pdf`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="shrink-0 rounded-full bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-deep hover:bg-teal-100 dark:bg-[#12323B] dark:text-teal-100"
-                >
-                  View PDF
-                </a>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDoc(d)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-deep transition hover:bg-teal-100 dark:bg-[#12323B] dark:text-teal-100"
+                  >
+                    <Eye size={13} /> View Bill
+                  </button>
+                  <a
+                    href={`/api/v1/billing/documents/${d.id}/pdf`}
+                    download={`${d.document_number}.pdf`}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-teal px-3 py-1.5 text-xs font-bold text-white transition hover:bg-teal-deep"
+                  >
+                    <Download size={13} /> PDF
+                  </a>
+                </div>
               </li>
             ))}
           </ul>
@@ -251,15 +274,33 @@ export default function OrderDetailPage() {
 
       {error && <p className="mt-4 rounded-card border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
 
-      <div className="mt-6 flex flex-wrap gap-2">
-        {cancellable && (
+      <div className="mt-6 flex flex-wrap items-center gap-2">
+        {cancellable && !confirmCancel && (
           <button
             className="rounded-full border border-rose-200 px-5 py-2.5 text-sm font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
             disabled={cancelling}
-            onClick={() => void cancelOrder()}
+            onClick={() => setConfirmCancel(true)}
           >
-            {cancelling ? 'Cancelling…' : 'Cancel order'}
+            Cancel order
           </button>
+        )}
+        {cancellable && confirmCancel && (
+          <div className="flex items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 dark:border-rose-900/50 dark:bg-rose-950/40">
+            <span className="text-xs font-bold text-rose-700 dark:text-rose-200">Confirm cancel?</span>
+            <button
+              className="rounded-full bg-rose-600 px-3 py-1 text-xs font-bold text-white disabled:opacity-50"
+              disabled={cancelling}
+              onClick={() => void cancelOrder()}
+            >
+              {cancelling ? 'Cancelling…' : 'Yes, cancel'}
+            </button>
+            <button
+              className="rounded-full px-2.5 py-1 text-xs font-bold text-slate-600 dark:text-slate-300"
+              onClick={() => setConfirmCancel(false)}
+            >
+              No
+            </button>
+          </div>
         )}
         <button
           className="rounded-full border border-teal-200 px-5 py-2.5 text-sm font-bold text-teal-deep hover:bg-teal-50 dark:border-slate-700 dark:text-teal-100"
@@ -292,6 +333,99 @@ export default function OrderDetailPage() {
             Send to support
           </button>
         </form>
+      )}
+      {previewDoc && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Tax Invoice PDF Preview"
+          onClick={() => setPreviewDoc(null)}
+        >
+          <div
+            className="animate-scale-in flex h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-teal-100 bg-white shadow-2xl dark:border-slate-700 dark:bg-[#0F1E2E]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  Tax Invoice · {previewDoc.document_number}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Total: {formatINR(previewDoc.grand_total_minor / 100)}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={`/api/v1/billing/documents/${previewDoc.id}/pdf`}
+                  download={`${previewDoc.document_number}.pdf`}
+                  className="metallic-btn inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold text-white"
+                >
+                  <Download size={14} /> Download PDF
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(null)}
+                  className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+            <iframe
+              src={`/api/v1/billing/documents/${previewDoc.id}/pdf`}
+              title={`Invoice ${previewDoc.document_number}`}
+              className="h-full w-full flex-1 bg-slate-100 dark:bg-slate-900"
+            />
+          </div>
+        </div>
+      )}
+
+      {previewDoc && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Tax Invoice PDF Preview"
+          onClick={() => setPreviewDoc(null)}
+        >
+          <div
+            className="animate-scale-in flex h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-teal-100 bg-white shadow-2xl dark:border-slate-700 dark:bg-[#0F1E2E]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  Tax Invoice · {previewDoc.document_number}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Total: {formatINR(previewDoc.grand_total_minor / 100)}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={`/api/v1/billing/documents/${previewDoc.id}/pdf`}
+                  download={`${previewDoc.document_number}.pdf`}
+                  className="metallic-btn inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold text-white"
+                >
+                  <Download size={14} /> Download PDF
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(null)}
+                  className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+            <iframe
+              src={`/api/v1/billing/documents/${previewDoc.id}/pdf`}
+              title={`Invoice ${previewDoc.document_number}`}
+              className="h-full w-full flex-1 bg-slate-100 dark:bg-slate-900"
+            />
+          </div>
+        </div>
       )}
     </div>
   );

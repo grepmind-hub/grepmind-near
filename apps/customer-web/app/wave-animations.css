@@ -7,14 +7,29 @@
   }
 }
 
-.wave-track {
-  animation: wave-drift 26s linear infinite;
+@keyframes wave-drift-reverse {
+  from {
+    transform: translateX(-50%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes wave-float {
+  0%,
+  100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-8px) scale(1.02);
+  }
 }
 
 @keyframes fade-up {
   from {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translateY(16px);
   }
   to {
     opacity: 1;
@@ -22,17 +37,98 @@
   }
 }
 
+@keyframes scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes shimmer-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.8;
+  }
+  70% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+.wave-track {
+  animation: wave-drift 26s linear infinite;
+}
+
+.wave-track-slow {
+  animation: wave-drift-reverse 36s linear infinite;
+}
+
+.float-slow {
+  animation: wave-float 6s ease-in-out infinite;
+}
+
 .reveal {
   opacity: 0;
   animation: fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+.animate-scale-in {
+  animation: scale-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-drawer-in {
+  animation: slide-in-right 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pulse-ring::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: pulse-ring 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .wave-track {
+  .wave-track,
+  .wave-track-slow,
+  .float-slow,
+  .pulse-ring::after {
     animation: none;
   }
-  .reveal {
+  .reveal,
+  .animate-scale-in,
+  .animate-drawer-in {
     animation: none;
     opacity: 1;
+    transform: none;
   }
 }

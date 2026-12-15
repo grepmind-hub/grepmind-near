@@ -306,12 +306,27 @@ export default function CartPage() {
         {quote ? (
           <dl className="mt-3 space-y-1.5 text-sm">
             <Row label="Item subtotal" value={money(quote.item_subtotal_minor)} />
-            <Row label="Discount" value={`− ${money(quote.discount_minor ?? 0)}`} />
+            {(quote.discount_minor ?? 0) > 0 && (
+              <Row label="Discount" value={`− ${money(quote.discount_minor ?? 0)}`} />
+            )}
             <Row label="Delivery fee" value={money(quote.delivery_fee_minor)} />
-            <Row label="Tax" value={money(quote.tax_minor)} />
-            <div className="flex justify-between border-t border-slate-100 pt-2 font-extrabold dark:border-slate-800">
-              <dt>Total</dt>
-              <dd>{money(quote.grand_total_minor)}</dd>
+            {(() => {
+              const taxMinor = quote.tax_minor ?? 0;
+              const cgstMinor =
+                typeof quote.cgst_minor === 'number' ? quote.cgst_minor : Math.floor(taxMinor / 2);
+              const sgstMinor =
+                typeof quote.sgst_minor === 'number' ? quote.sgst_minor : taxMinor - cgstMinor;
+              return (
+                <>
+                  <Row label="CGST" value={money(cgstMinor)} />
+                  <Row label="SGST" value={money(sgstMinor)} />
+                  <Row label="Total GST" value={money(taxMinor)} />
+                </>
+              );
+            })()}
+            <div className="flex justify-between border-t border-slate-100 pt-2 text-base font-extrabold text-slate-900 dark:border-slate-800 dark:text-white">
+              <dt>Grand Total</dt>
+              <dd className="text-teal dark:text-teal-300">{money(quote.grand_total_minor)}</dd>
             </div>
             {(quote.minimum_order_minor ?? 0) > 0 && (
               <p className="text-xs font-semibold text-amber-600">Merchant minimum: {money(quote.minimum_order_minor)}</p>
@@ -319,10 +334,10 @@ export default function CartPage() {
             <p className="pt-1 text-xs text-slate-400">Payment is collected by the store (cash/UPI on delivery or pickup). No online payment is taken here.</p>
           </dl>
         ) : (
-          <p className="mt-2 text-sm text-slate-500">Prices are confirmed fresh from the store before you place the order.</p>
+          <p className="mt-2 text-sm text-slate-500">Prices and GST are confirmed fresh from the store before you place the order.</p>
         )}
         <button
-          className="mt-4 w-full rounded-full bg-teal py-3 text-sm font-extrabold text-white hover:bg-teal-deep disabled:cursor-not-allowed disabled:bg-slate-300"
+          className="metallic-btn mt-4 w-full rounded-full py-3 text-sm font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-50"
           disabled={!quote || submitting}
           onClick={() => void placeOrder()}
         >
