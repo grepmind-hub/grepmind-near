@@ -54,7 +54,6 @@ import {
   fetchExplore,
   fetchHomeConfiguration,
   fetchHomeFeed,
-  fetchSuggestions,
   getLocation,
 } from '@/lib/data';
 import { ALL_CURATED, SHOP_CATEGORIES, PRO_CATEGORIES, curatedBySlug, type CuratedCategory } from '@/lib/categories';
@@ -64,7 +63,6 @@ import type { Business, Category, CatalogItem, ExploreFeed, HomeFeed, HomeSlide,
 import { BusinessCard, ItemCard, OfferCard, Rail, SectionHeading } from './cards';
 import BannerCarousel from './BannerCarousel';
 import { FirstVisitBanner } from './FirstVisitBanner';
-import { MapPin, Search as SearchIcon } from 'lucide-react';
 
 const FALLBACK_CATEGORIES: Category[] = [
   { slug: 'food', name: 'Food & Dining' },
@@ -137,7 +135,7 @@ const categoryIcons: Record<string, LucideIcon> = {
 };
 
 export default function HomeView() {
-  const { location, setLocationModalOpen, t } = useAppUI();
+  const { location } = useAppUI();
   const [feed, setFeed] = useState<HomeFeed | null>(null);
   const [explore, setExplore] = useState<ExploreFeed | null>(null);
   const [slides, setSlides] = useState<HomeSlide[]>([]);
@@ -154,9 +152,6 @@ export default function HomeView() {
   const [openError, setOpenError] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [query, setQuery] = useState('');
-  const [suggestions, setSuggestions] = useState<{ text: string; kind: string }[]>([]);
-  const [showSug, setShowSug] = useState(false);
   const revealRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -208,23 +203,6 @@ export default function HomeView() {
       cancelled = true;
     };
   }, [location.city, location.locality]);
-
-  useEffect(() => {
-    const q = query.trim();
-    if (q.length < 2) {
-      const clear = setTimeout(() => setSuggestions([]), 0);
-      return () => clearTimeout(clear);
-    }
-    const t = setTimeout(async () => {
-      try {
-        const { city } = getLocation();
-        setSuggestions(await fetchSuggestions(q, city));
-      } catch {
-        setSuggestions([]);
-      }
-    }, 300);
-    return () => clearTimeout(t);
-  }, [query]);
 
   // Staggered reveal for below-hero sections.
   useEffect(() => {
@@ -320,125 +298,9 @@ export default function HomeView() {
   }
 
   const city = location.city;
-  const locality = location.locality;
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-16">
-      {/* Animated Metallic Teal Fluid-Wave Hero */}
-      <section className="glass-teal relative mt-4 overflow-hidden rounded-3xl px-5 py-7 text-white sm:px-8 sm:py-9">
-        {/* Animated wave layers */}
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 1200 120"
-          preserveAspectRatio="none"
-          className="wave-track pointer-events-none absolute -bottom-2 left-0 h-20 w-[200%] opacity-20"
-        >
-          <path
-            d="M0,40 C150,90 350,0 600,45 C850,90 1050,0 1200,40 L1200,120 L0,120 Z"
-            fill="white"
-          />
-        </svg>
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 1200 120"
-          preserveAspectRatio="none"
-          className="wave-track-slow pointer-events-none absolute -bottom-4 left-0 h-24 w-[200%] opacity-10"
-        >
-          <path
-            d="M0,60 C200,10 400,100 600,50 C800,0 1000,90 1200,55 L1200,120 L0,120 Z"
-            fill="white"
-          />
-        </svg>
-        <div className="float-slow pointer-events-none absolute -right-12 -top-12 h-52 w-52 rounded-full bg-teal-300/15 blur-2xl" />
-
-        <div className="relative mx-auto max-w-3xl text-center">
-          <button
-            type="button"
-            onClick={() => setLocationModalOpen(true)}
-            className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/15 px-3.5 py-1 text-xs font-bold text-teal-50 backdrop-blur-md transition hover:bg-white/25"
-          >
-            <MapPin size={13} className="text-emerald-300" />
-            <span>
-              {t('Serving', 'ସେବା ଅଞ୍ଚଳ')}: {locality}, {city}
-              {location.pinCode ? ` · ${location.pinCode}` : ''}
-            </span>
-          </button>
-
-          <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-4xl">
-            {t('Everything nearby, delivered & booked in one tap.', 'ଆପଣଙ୍କ ଅଞ୍ଚଳର ସବୁ ସେବା ଓ ଦୋକାନ ଗୋଟିଏ ସ୍ଥାନରେ।')}
-          </h1>
-
-          <form
-            className="relative mx-auto mt-5 flex max-w-2xl items-center rounded-full border border-white/30 bg-white/95 p-1.5 shadow-xl backdrop-blur-xl dark:bg-[#0B1726]/95"
-            onSubmit={(e) => e.preventDefault()}
-          >
-            <SearchIcon size={18} className="ml-3 shrink-0 text-teal" />
-            <input
-              aria-label="Search products, services and places"
-              className="w-full bg-transparent px-3 text-sm font-medium text-slate-800 outline-none placeholder:text-slate-400 dark:text-white"
-              placeholder={t('Search for “dry wash”, doctors, groceries, auto…', '“ଡ୍ରାଏ ୱାସ୍”, ଡାକ୍ତର, ରାସନ, ଅଟୋ ଖୋଜନ୍ତୁ…')}
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setShowSug(true);
-              }}
-              onFocus={() => setShowSug(true)}
-              onBlur={() => setTimeout(() => setShowSug(false), 150)}
-            />
-            <Link
-              href={query.trim() ? `/search?q=${encodeURIComponent(query.trim())}` : '/search'}
-              className="metallic-btn shrink-0 rounded-full px-5 py-2 text-sm font-bold text-white"
-            >
-              {t('Search', 'ଖୋଜନ୍ତୁ')}
-            </Link>
-            {showSug && suggestions.length > 0 && (
-              <ul className="absolute left-0 right-0 top-full z-30 mt-2 overflow-hidden rounded-2xl border border-teal-100 bg-white text-left shadow-2xl dark:border-slate-700 dark:bg-[#0F1E2E]">
-                {suggestions.slice(0, 6).map((s) => (
-                  <li key={`${s.kind}-${s.text}`}>
-                    <Link
-                      href={`/search?q=${encodeURIComponent(s.text)}`}
-                      className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-700 transition hover:bg-teal-50 dark:text-slate-200 dark:hover:bg-teal/15"
-                    >
-                      <SearchIcon size={14} className="text-teal" />
-                      <span className="flex-1">{s.text}</span>
-                      <span className="text-[11px] font-semibold uppercase text-slate-400">{s.kind}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </form>
-
-          {/* Quick-action glass pills */}
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-            <Link
-              href="/categories/food"
-              className="rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/25"
-            >
-              {t('Food & Dining', 'ଖାଦ୍ୟ')}
-            </Link>
-            <Link
-              href="/categories/grocery"
-              className="rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/25"
-            >
-              {t('Daily Grocery', 'ରାସନ')}
-            </Link>
-            <Link
-              href="/transport"
-              className="rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/25"
-            >
-              {t('Cab, Auto & Cargo', 'ଯାତାୟାତ ଓ ମାଲବାହୀ')}
-            </Link>
-            <Link
-              href="/categories/doctors"
-              className="rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/25"
-            >
-              {t('Doctors & Clinics', 'ଡାକ୍ତର')}
-            </Link>
-          </div>
-        </div>
-      </section>
-
       <FirstVisitBanner />
 
       <div ref={revealRef}>
@@ -650,14 +512,14 @@ function CategorySlider({
           <button
             aria-label="Scroll categories left"
             onClick={() => scrollBy(-1)}
-            className="rounded-full border border-teal-100 bg-white p-2 text-teal-deep shadow-sm transition hover:bg-teal-50 active:scale-95 dark:border-slate-700 dark:text-teal-100"
+            className="rounded-full border border-teal-100 bg-white p-2 text-teal-deep shadow-sm transition hover:bg-teal-50 active:scale-95 dark:border-slate-700 dark:bg-[#112031] dark:text-teal-200 dark:hover:bg-[#172C42]"
           >
             <ChevronLeft size={16} />
           </button>
           <button
             aria-label="Scroll categories right"
             onClick={() => scrollBy(1)}
-            className="rounded-full border border-teal-100 bg-white p-2 text-teal-deep shadow-sm transition hover:bg-teal-50 active:scale-95 dark:border-slate-700 dark:text-teal-100"
+            className="rounded-full border border-teal-100 bg-white p-2 text-teal-deep shadow-sm transition hover:bg-teal-50 active:scale-95 dark:border-slate-700 dark:bg-[#112031] dark:text-teal-200 dark:hover:bg-[#172C42]"
           >
             <ChevronRight size={16} />
           </button>

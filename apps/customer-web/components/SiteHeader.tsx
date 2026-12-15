@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Bell,
-  Car,
   ChevronDown,
   Globe,
   Heart,
@@ -140,14 +139,6 @@ export function SiteHeader() {
 
           {/* Actions */}
           <nav className="ml-auto flex shrink-0 items-center gap-1 md:ml-0">
-            <Link
-              href="/transport"
-              className="hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/20 lg:inline-flex"
-            >
-              <Car size={14} />
-              <span>{t('Rides & Cargo', 'ଯାତାୟାତ')}</span>
-            </Link>
-
             <button
               type="button"
               onClick={toggleLang}
