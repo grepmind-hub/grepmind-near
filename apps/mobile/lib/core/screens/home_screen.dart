@@ -3,13 +3,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:abashyaka_mobile/core/network/api_client.dart';
 import 'package:abashyaka_mobile/core/models/business.dart';
+import 'package:abashyaka_mobile/core/models/customer_order.dart';
 import 'package:abashyaka_mobile/core/models/healthcare_models.dart';
 import 'package:abashyaka_mobile/core/notifications/notification_provider.dart';
 import 'package:abashyaka_mobile/core/providers/app_provider.dart';
 import 'package:abashyaka_mobile/core/providers/cart_provider.dart';
+import 'package:abashyaka_mobile/core/providers/customer_orders_provider.dart';
 import 'package:abashyaka_mobile/core/providers/home_feed_provider.dart';
 import 'package:abashyaka_mobile/core/screens/business_detail_screen.dart';
 import 'package:abashyaka_mobile/core/screens/customer_cart_screen.dart';
+import 'package:abashyaka_mobile/core/screens/order_tracking_screen.dart';
 import 'package:abashyaka_mobile/core/screens/explore_screen.dart';
 import 'package:abashyaka_mobile/core/screens/doctor_directory_screen.dart';
 import 'package:abashyaka_mobile/core/screens/doctor_profile_screen.dart';
@@ -105,6 +108,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         .where((item) => !recentBusinessIds.contains(item.businessId))
         .toList(growable: false);
     final cart = ref.watch(cartProvider);
+    final ordersState = ref.watch(customerOrdersProvider);
+    final activeOrder = ordersState.orders.cast<CustomerOrder?>().firstWhere(
+      (o) =>
+          o != null &&
+          const {
+            OrderStatus.placed,
+            OrderStatus.accepted,
+            OrderStatus.preparing,
+            OrderStatus.readyForPickup,
+            OrderStatus.outForDelivery,
+          }.contains(o.status),
+      orElse: () => null,
+    );
     final cartSubtotal = cart.subtotalMinor ??
         cart.lines.values.fold<int>(
           0,
@@ -160,6 +176,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   },
                 ),
               ),
+              if (activeOrder != null)
+                SliverToBoxAdapter(
+                  child: _LiveOrderMiniTracker(
+                    order: activeOrder,
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              OrderTrackingScreen(orderId: activeOrder.id),
+                        ),
+                      );
+                    },
+                  ),
+                ),
               if (homeUI != null && slidesSection?.visible == true)
                 _campaigns(homeUI, slidesSection!.limit, belowCategories: true),
               for (final section in sections.where((item) => item.visible))
@@ -2291,4 +2322,129 @@ void _showNotificationsSheet(BuildContext context, WidgetRef ref) {
       );
     },
   );
+}
+
+class _LiveOrderMiniTracker extends StatelessWidget {
+  const _LiveOrderMiniTracker({required this.order, required this.onTap});
+
+  final CustomerOrder order;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.abashyaka;
+    final (step, label, icon) = switch (order.status) {
+      OrderStatus.placed => (1, 'Order Placed · Waiting for store', Icons.receipt_long_rounded),
+      OrderStatus.accepted => (2, 'Accepted by store', Icons.check_circle_outline_rounded),
+      OrderStatus.preparing => (2, 'Preparing your order', Icons.soup_kitchen_outlined),
+      OrderStatus.readyForPickup => (3, 'Ready for rider pickup', Icons.inventory_2_outlined),
+      OrderStatus.outForDelivery => (4, 'Out for delivery', Icons.delivery_dining_rounded),
+      _ => (1, 'Order in progress', Icons.local_shipping_outlined),
+    };
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Material(
+        color: palette.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(
+            color: AbashyakaColors.signatureTeal.withValues(alpha: 0.35),
+          ),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AbashyakaColors.signatureTeal.withValues(
+                          alpha: palette.isDark ? 0.22 : 0.12,
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(icon, size: 18, color: palette.accent),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            '${order.businessName}${order.etaMinutes > 0 ? ' · Est. ${order.etaMinutes} min' : ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AbashyakaColors.signatureTeal,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Text(
+                        'Track',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    for (int i = 1; i <= 4; i++) ...[
+                      Expanded(
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 280),
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: i <= step
+                                ? AbashyakaColors.signatureTeal
+                                : palette.border,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ),
+                      if (i < 4) const SizedBox(width: 5),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

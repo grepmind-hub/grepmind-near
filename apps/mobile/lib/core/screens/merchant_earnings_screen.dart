@@ -223,6 +223,8 @@ class _MerchantFinanceBodyState extends ConsumerState<_MerchantFinanceBody> {
             )
           else if (data != null) ...[
             _overview(data.overview),
+            const SizedBox(height: 16),
+            _SevenDayEarningsSparkline(payables: data.payables),
             const SizedBox(height: 24),
             Row(
               children: [
@@ -1178,3 +1180,155 @@ String _stateLabel(String state) => state
     .join(' ');
 
 String _date(DateTime date) => DateFormat.yMMMd().format(date.toLocal());
+
+class _SevenDayEarningsSparkline extends StatelessWidget {
+  const _SevenDayEarningsSparkline({required this.payables});
+
+  final List<MerchantPayableRecord> payables;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.abashyaka;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final days = List.generate(7, (i) => today.subtract(Duration(days: 6 - i)));
+    final dailyMinor = List<int>.filled(7, 0);
+
+    for (final p in payables) {
+      final dt = p.createdAt?.toLocal();
+      if (dt == null) continue;
+      final d = DateTime(dt.year, dt.month, dt.day);
+      final diff = d.difference(days.first).inDays;
+      if (diff >= 0 && diff < 7) {
+        dailyMinor[diff] += p.netPayableMinor;
+      }
+    }
+
+    final total7dMinor = dailyMinor.fold<int>(0, (a, b) => a + b);
+    final maxMinor = dailyMinor.fold<int>(0, (a, b) => a > b ? a : b);
+    final dayFmt = DateFormat('E');
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Last 7 Days Net Earnings',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _money(total7dMinor, 'INR'),
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w900,
+                        color: palette.textPrimary,
+                        fontFeatures: AbashyakaTypography.tabularFigures,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: AbashyakaColors.signatureTeal.withValues(
+                    alpha: palette.isDark ? 0.22 : 0.11,
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '7D Trend',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: palette.accent,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            height: 86,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (int i = 0; i < 7; i++) ...[
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (dailyMinor[i] > 0)
+                          Text(
+                            '₹${(dailyMinor[i] / 100).round()}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: palette.textSecondary,
+                              fontFeatures: AbashyakaTypography.tabularFigures,
+                            ),
+                          ),
+                        const SizedBox(height: 4),
+                        Container(
+                          height: maxMinor > 0 && dailyMinor[i] > 0
+                              ? (10 + 44 * (dailyMinor[i] / maxMinor))
+                              : 6,
+                          decoration: BoxDecoration(
+                            color: dailyMinor[i] > 0
+                                ? (i == 6
+                                    ? AbashyakaColors.signatureTeal
+                                    : AbashyakaColors.signatureTeal.withValues(
+                                        alpha: palette.isDark ? 0.65 : 0.45,
+                                      ))
+                                : palette.border,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          dayFmt.format(days[i]).substring(0, 2),
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: i == 6
+                                ? FontWeight.w800
+                                : FontWeight.w600,
+                            color: i == 6
+                                ? palette.textPrimary
+                                : palette.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (i < 6) const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
