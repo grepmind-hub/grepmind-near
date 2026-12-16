@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -16,6 +17,7 @@ import 'package:abashyaka_mobile/core/widgets/abashyaka_wave_header.dart';
 import 'package:abashyaka_mobile/core/widgets/premium_card.dart';
 import 'package:abashyaka_mobile/core/widgets/fluid_wave_painter.dart';
 import 'package:abashyaka_mobile/core/widgets/premium_network_image.dart';
+import 'package:abashyaka_mobile/core/widgets/shimmer_skeleton.dart';
 
 /// Merchant Workspace Screen - Main dashboard for business owners.
 /// Shows business profile, service requests, and management tools.
@@ -215,7 +217,7 @@ class _MerchantWorkspaceScreenState
     MerchantAnalyticsState analytics,
   ) {
     if (state.isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const AbashyakaDashboardSkeleton();
     }
     if (state.error != null) {
       return _buildErrorState(
@@ -420,6 +422,7 @@ class _MerchantWorkspaceScreenState
                       value: isAcceptingOrders,
                       activeThumbColor: AbashyakaColors.success,
                       onChanged: (val) async {
+                        HapticFeedback.lightImpact();
                         setState(() => _updatingStoreStatus = true);
                         final ok = await ref
                             .read(merchantProfileProvider('').notifier)
@@ -751,7 +754,7 @@ class _MerchantWorkspaceScreenState
 
   Widget _buildRequestsTab(MerchantRequestState state) {
     if (state.isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const AbashyakaDashboardSkeleton();
     }
     if (state.error != null) {
       return _buildErrorState(
@@ -802,7 +805,7 @@ class _MerchantWorkspaceScreenState
 
   Widget _buildProfileTab(MerchantProfileState state) {
     if (state.isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const AbashyakaDashboardSkeleton();
     }
     if (state.error != null) {
       return _buildErrorState(
@@ -1048,6 +1051,7 @@ class _MerchantWorkspaceScreenState
               fontSize: 24,
               fontWeight: FontWeight.w700,
               color: context.abashyaka.textPrimary,
+              fontFeatures: AbashyakaTypography.tabularFigures,
             ),
           ),
           Text(

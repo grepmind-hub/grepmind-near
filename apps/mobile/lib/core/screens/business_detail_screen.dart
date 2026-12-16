@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -221,7 +222,9 @@ class _BusinessDetailScreenState extends ConsumerState<BusinessDetailScreen>
           product: product,
           replaceExisting: replaceExisting,
         );
-    if (!added && mounted) {
+    if (added) {
+      HapticFeedback.lightImpact();
+    } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -233,6 +236,7 @@ class _BusinessDetailScreenState extends ConsumerState<BusinessDetailScreen>
   }
 
   Future<void> _removeFromCart(String productId) async {
+    HapticFeedback.lightImpact();
     final quantity = ref.read(cartProvider).lines[productId]?.quantity ?? 0;
     if (quantity <= 1) return ref.read(cartProvider.notifier).remove(productId);
     await ref.read(cartProvider.notifier).setQuantity(productId, quantity - 1);

@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:abashyaka_mobile/core/network/api_client.dart';
 import 'package:abashyaka_mobile/core/models/business.dart';
 import 'package:abashyaka_mobile/core/models/healthcare_models.dart';
 import 'package:abashyaka_mobile/core/notifications/notification_provider.dart';
 import 'package:abashyaka_mobile/core/providers/app_provider.dart';
+import 'package:abashyaka_mobile/core/providers/cart_provider.dart';
 import 'package:abashyaka_mobile/core/providers/home_feed_provider.dart';
 import 'package:abashyaka_mobile/core/screens/business_detail_screen.dart';
+import 'package:abashyaka_mobile/core/screens/customer_cart_screen.dart';
 import 'package:abashyaka_mobile/core/screens/explore_screen.dart';
 import 'package:abashyaka_mobile/core/screens/doctor_directory_screen.dart';
 import 'package:abashyaka_mobile/core/screens/doctor_profile_screen.dart';
@@ -101,10 +104,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final sponsoredItems = (feedData?.sponsored ?? const [])
         .where((item) => !recentBusinessIds.contains(item.businessId))
         .toList(growable: false);
+    final cart = ref.watch(cartProvider);
+    final cartSubtotal = cart.subtotalMinor ??
+        cart.lines.values.fold<int>(
+          0,
+          (sum, line) => sum + line.priceHintMinor * line.quantity,
+        );
     return Scaffold(
       backgroundColor: context.abashyaka.canvas,
       body: SafeArea(
-        child: RefreshIndicator(
+        child: Stack(
+          children: [
+            RefreshIndicator(
           onRefresh: () async {
             ref.invalidate(configProvider);
             final provider = homeFeedProvider(location.cityName);
@@ -394,9 +405,119 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ],
                   _ => const <Widget>[],
                 },
-              const SliverToBoxAdapter(child: SizedBox(height: 28)),
+              SliverToBoxAdapter(
+                child: SizedBox(height: cart.itemCount > 0 ? 104 : 28),
+              ),
             ],
           ),
+        ),
+            if (cart.itemCount > 0)
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 84,
+                child: Material(
+                  color: AbashyakaColors.signatureTeal,
+                  borderRadius: BorderRadius.circular(18),
+                  elevation: 8,
+                  shadowColor: Colors.black.withValues(alpha: 0.24),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const CustomerCartScreen(),
+                        ),
+                      );
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.shopping_bag_outlined,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '${cart.itemCount} item${cart.itemCount == 1 ? '' : 's'} · ₹${(cartSubtotal / 100.0).toStringAsFixed(0)}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    fontFeatures:
+                                        AbashyakaTypography.tabularFigures,
+                                  ),
+                                ),
+                                if (cart.businessName != null &&
+                                    cart.businessName!.isNotEmpty)
+                                  Text(
+                                    cart.businessName!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.85),
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'View Cart',
+                                  style: TextStyle(
+                                    color: AbashyakaColors.signatureTeal,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                SizedBox(width: 4),
+                                Icon(
+                                  Icons.arrow_forward_rounded,
+                                  size: 14,
+                                  color: AbashyakaColors.signatureTeal,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );

@@ -8,6 +8,10 @@ import 'abashyaka_colors.dart';
 ///
 /// Standardized for high contrast against Pearl White (#F5FAFA) and Pure White (#FFFFFF).
 abstract final class AbashyakaTypography {
+  static const List<FontFeature> tabularFigures = [
+    FontFeature.tabularFigures(),
+  ];
+
   static TextStyle _font({
     required double fontSize,
     required FontWeight fontWeight,

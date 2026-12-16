@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'about_abashyaka_screen.dart';
@@ -18,6 +19,7 @@ import 'package:abashyaka_mobile/core/screens/rider_map_screen.dart';
 import 'package:abashyaka_mobile/core/theme/app_theme.dart';
 import 'package:abashyaka_mobile/core/widgets/abashyaka_wave_header.dart';
 import 'package:abashyaka_mobile/core/widgets/fluid_wave_painter.dart';
+import 'package:abashyaka_mobile/core/widgets/shimmer_skeleton.dart';
 
 class RiderDashboardScreen extends StatefulWidget {
   const RiderDashboardScreen({super.key});
@@ -151,6 +153,7 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
   }
 
   Future<void> _setOnline(bool value) async {
+    HapticFeedback.mediumImpact();
     setState(() {
       _busy = true;
       _error = null;
@@ -556,6 +559,8 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
                                     fontSize: 22,
                                     fontWeight: FontWeight.w900,
                                     color: palette.textPrimary,
+                                    fontFeatures:
+                                        AbashyakaTypography.tabularFigures,
                                   ),
                                 ),
                               ],
@@ -603,6 +608,8 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
                                     fontSize: 22,
                                     fontWeight: FontWeight.w900,
                                     color: palette.textPrimary,
+                                    fontFeatures:
+                                        AbashyakaTypography.tabularFigures,
                                   ),
                                 ),
                               ],
@@ -3351,7 +3358,7 @@ class _RiderWorkspaceProfileScreenState
           ),
           Expanded(
             child: _loading
-                ? const Center(child: CircularProgressIndicator())
+                ? const AbashyakaDashboardSkeleton()
                 : RefreshIndicator(
                     onRefresh: _load,
                     child: SingleChildScrollView(
@@ -4179,7 +4186,7 @@ class _RiderCashAccountabilityScreenState
           ),
           Expanded(
             child: _loading
-                ? const Center(child: CircularProgressIndicator())
+                ? const AbashyakaDashboardSkeleton()
                 : RefreshIndicator(
                     onRefresh: _load,
                     child: ListView(
