@@ -20,6 +20,8 @@ class AbashyakaWaveHeader extends StatelessWidget {
     this.actions = const [],
     this.bottom,
     this.showLogo = true,
+    this.showBilingualBrand = false,
+    this.locationLabel,
   });
 
   final String title;
@@ -30,6 +32,8 @@ class AbashyakaWaveHeader extends StatelessWidget {
   final List<Widget> actions;
   final Widget? bottom;
   final bool showLogo;
+  final bool showBilingualBrand;
+  final String? locationLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -97,17 +101,42 @@ class AbashyakaWaveHeader extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                color: headerTextColor,
-                                letterSpacing: -0.3,
+                            if (showBilingualBrand)
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Row(
+                                  children: [
+                                    Text(
+                                      'Abashyaka',
+                                      style: AbashyakaTypography.brandWordmark(
+                                        fontSize: 20,
+                                        color: headerTextColor,
+                                      ).copyWith(fontWeight: FontWeight.w800),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      'ଆବଶ୍ୟକ',
+                                      style: AbashyakaTypography.odiaScript(
+                                        fontSize: 13,
+                                        color: AbashyakaColors.metallicGold,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else
+                              Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                  color: headerTextColor,
+                                  letterSpacing: -0.3,
+                                ),
                               ),
-                            ),
                             if (subtitle != null && subtitle!.isNotEmpty) ...[
                               const SizedBox(height: 1),
                               Text(
@@ -130,6 +159,32 @@ class AbashyakaWaveHeader extends StatelessWidget {
                       ],
                     ],
                   ),
+                  if (locationLabel != null && locationLabel!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.location_on_outlined,
+                          size: 14,
+                          color: headerTextColor.withValues(alpha: 0.92),
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            locationLabel!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: headerTextColor.withValues(alpha: 0.95),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   if (bottom != null) ...[
                     const SizedBox(height: 8),
                     bottom!,

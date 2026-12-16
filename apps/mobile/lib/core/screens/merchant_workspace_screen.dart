@@ -109,6 +109,14 @@ class _MerchantWorkspaceScreenState
     final businessTitle = profileState.profile?['business_name']
         ?.toString()
         .trim();
+    final businessCity = profileState.profile?['city']?.toString().trim();
+    final businessLocality =
+        profileState.profile?['locality']?.toString().trim();
+    final locationLabel = [
+      if (businessLocality != null && businessLocality.isNotEmpty)
+        businessLocality,
+      if (businessCity != null && businessCity.isNotEmpty) businessCity,
+    ].join(', ');
 
     return Scaffold(
       backgroundColor: palette.canvas,
@@ -117,9 +125,11 @@ class _MerchantWorkspaceScreenState
           AbashyakaWaveHeader(
             title: 'Merchant Workspace',
             subtitle: (businessTitle != null && businessTitle.isNotEmpty)
-                ? businessTitle
-                : 'Manage your business & requests',
-            variant: FluidWaveVariant.merchant,
+                ? 'Merchant Workspace · $businessTitle'
+                : 'Merchant Workspace · Manage your store',
+            variant: FluidWaveVariant.discovery,
+            showBilingualBrand: true,
+            locationLabel: locationLabel.isNotEmpty ? locationLabel : null,
             actions: [
               Stack(
                 clipBehavior: Clip.none,
@@ -285,13 +295,19 @@ class _MerchantWorkspaceScreenState
                   width: 56,
                   height: 56,
                   decoration: BoxDecoration(
-                    color: AbashyakaColors.iceAquaWhite,
+                    color: AbashyakaColors.signatureTeal.withValues(
+                      alpha: context.abashyaka.isDark ? 0.22 : 0.12,
+                    ),
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AbashyakaColors.aquaSilverBorder),
+                    border: Border.all(
+                      color: AbashyakaColors.signatureTeal.withValues(
+                        alpha: 0.28,
+                      ),
+                    ),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.store_outlined,
-                    color: AbashyakaColors.signatureTeal,
+                    color: context.abashyaka.accent,
                     size: 30,
                   ),
                 ),
@@ -301,10 +317,20 @@ class _MerchantWorkspaceScreenState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Welcome, Merchant',
+                        (profileState.profile?['business_name']
+                                    ?.toString()
+                                    .trim()
+                                    .isNotEmpty ==
+                                true)
+                            ? profileState.profile!['business_name']
+                                  .toString()
+                                  .trim()
+                            : 'Welcome, Merchant',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
                           color: context.abashyaka.textPrimary,
                         ),
                       ),
@@ -983,7 +1009,16 @@ class _MerchantWorkspaceScreenState
     Color color,
     Color containerColor, {
     Key? key,
+    IconData? icon,
   }) {
+    final palette = context.abashyaka;
+    final resolvedIcon = icon ??
+        switch (label) {
+          'New' || 'Pending' => Icons.mark_email_unread_outlined,
+          'Preparing' || 'Accepted' => Icons.inventory_2_outlined,
+          'Delivered' || 'Completed' => Icons.check_circle_outline_rounded,
+          _ => Icons.request_quote_outlined,
+        };
     return PremiumCard(
       key: key,
       child: Column(
@@ -992,15 +1027,13 @@ class _MerchantWorkspaceScreenState
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: containerColor,
+              color: palette.isDark
+                  ? color.withValues(alpha: 0.2)
+                  : containerColor,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(
-              label == 'Pending'
-                  ? Icons.pending
-                  : label == 'Accepted'
-                  ? Icons.check_circle
-                  : Icons.check,
+              resolvedIcon,
               color: color,
               size: 24,
             ),
