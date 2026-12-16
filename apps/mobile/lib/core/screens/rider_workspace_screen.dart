@@ -20,6 +20,7 @@ import 'package:abashyaka_mobile/core/theme/app_theme.dart';
 import 'package:abashyaka_mobile/core/widgets/abashyaka_wave_header.dart';
 import 'package:abashyaka_mobile/core/widgets/fluid_wave_painter.dart';
 import 'package:abashyaka_mobile/core/widgets/shimmer_skeleton.dart';
+import 'package:abashyaka_mobile/core/widgets/swipe_to_confirm.dart';
 
 class RiderDashboardScreen extends StatefulWidget {
   const RiderDashboardScreen({super.key});
@@ -2802,89 +2803,44 @@ class _AssignmentCard extends StatelessWidget {
           const SizedBox(height: 16),
           if (busy) const LinearProgressIndicator(color: AppTheme.emerald),
           if (state == 'assigned')
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(50),
-                backgroundColor: AppTheme.emerald,
-                foregroundColor: AbashyakaColors.pureWhite,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              onPressed: busy ? null : () => onTransition('arriving_at_pickup'),
-              icon: const Icon(Icons.storefront_outlined),
-              label: const Text(
-                'Arrived at pickup',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-              ),
+            AbashyakaSwipeConfirm(
+              label: 'Arrived at pickup',
+              icon: Icons.storefront_outlined,
+              color: AppTheme.emerald,
+              busy: busy,
+              onConfirmed: busy ? null : () => onTransition('arriving_at_pickup'),
             ),
           if (state == 'arriving_at_pickup')
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(50),
-                backgroundColor: AppTheme.emerald,
-                foregroundColor: AbashyakaColors.pureWhite,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              onPressed: busy ? null : () => onTransition('at_pickup'),
-              icon: const Icon(Icons.location_on_outlined),
-              label: const Text(
-                'I am at the partner',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-              ),
+            AbashyakaSwipeConfirm(
+              label: 'I am at the partner',
+              icon: Icons.location_on_outlined,
+              color: AppTheme.emerald,
+              busy: busy,
+              onConfirmed: busy ? null : () => onTransition('at_pickup'),
             ),
           if (state == 'at_pickup')
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(50),
-                backgroundColor: AppTheme.emerald,
-                foregroundColor: AbashyakaColors.pureWhite,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              onPressed: busy ? null : onVerifyPickup,
-              icon: const Icon(Icons.verified_outlined),
-              label: const Text(
-                'Verify partner handover',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-              ),
+            AbashyakaSwipeConfirm(
+              label: 'Verify partner handover',
+              icon: Icons.verified_outlined,
+              color: AppTheme.emerald,
+              busy: busy,
+              onConfirmed: busy ? null : onVerifyPickup,
             ),
           if (state == 'picked_up')
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(50),
-                backgroundColor: AppTheme.emerald,
-                foregroundColor: AbashyakaColors.pureWhite,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              onPressed: busy ? null : () => onTransition('en_route'),
-              icon: const Icon(Icons.route_outlined),
-              label: const Text(
-                'Start delivery',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-              ),
+            AbashyakaSwipeConfirm(
+              label: 'Start delivery',
+              icon: Icons.route_outlined,
+              color: AppTheme.emerald,
+              busy: busy,
+              onConfirmed: busy ? null : () => onTransition('en_route'),
             ),
           if (state == 'en_route')
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(50),
-                backgroundColor: AppTheme.emeraldDark,
-                foregroundColor: AbashyakaColors.pureWhite,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              onPressed: busy ? null : onConfirmDelivery,
-              icon: const Icon(Icons.verified_user_outlined),
-              label: const Text(
-                'Confirm customer handover',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-              ),
+            AbashyakaSwipeConfirm(
+              label: 'Confirm customer handover',
+              icon: Icons.verified_user_outlined,
+              color: AppTheme.emeraldDark,
+              busy: busy,
+              onConfirmed: busy ? null : onConfirmDelivery,
             ),
           if (state == 'return_required')
             FilledButton.icon(

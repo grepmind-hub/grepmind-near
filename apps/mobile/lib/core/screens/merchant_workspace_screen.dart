@@ -10,6 +10,7 @@ import 'package:abashyaka_mobile/core/screens/merchant_catalog_screen.dart';
 import 'package:abashyaka_mobile/core/screens/merchant_earnings_screen.dart';
 import 'package:abashyaka_mobile/core/screens/merchant_healthcare_screen.dart';
 import 'package:abashyaka_mobile/core/screens/merchant_hours_coverage_screen.dart';
+import 'package:abashyaka_mobile/core/screens/merchant_platform_orders_screen.dart';
 import 'package:abashyaka_mobile/core/screens/merchant_registration_screen.dart';
 import 'package:abashyaka_mobile/core/screens/notifications_inbox_screen.dart';
 import 'package:abashyaka_mobile/core/theme/app_theme.dart';
@@ -36,6 +37,7 @@ class _MerchantWorkspaceScreenState
   List<Map<String, dynamic>> _platformOrders = const [];
   String? _loadedOrdersBusinessId;
   bool _updatingStoreStatus = false;
+  String? _acceptingOrderId;
   int _unreadNotificationsCount = 0;
 
   String _t(String key) => ServiceStrings.t(resolveServiceLocale(ref), key);
@@ -76,6 +78,32 @@ class _MerchantWorkspaceScreenState
         setState(() => _unreadNotificationsCount = unread);
       }
     } catch (_) {}
+  }
+
+  Future<void> _quickAcceptOrder(String businessId, String orderId) async {
+    if (businessId.isEmpty || orderId.isEmpty || _acceptingOrderId != null) {
+      return;
+    }
+    HapticFeedback.mediumImpact();
+    setState(() => _acceptingOrderId = orderId);
+    try {
+      await apiClient.post(
+        '/merchant/businesses/$businessId/platform-orders/$orderId/accept',
+      );
+      _loadedOrdersBusinessId = null;
+      await _loadPlatformOrders(businessId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Order accepted! Moving to Preparing.')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to accept order right now.')),
+      );
+    } finally {
+      if (mounted) setState(() => _acceptingOrderId = null);
+    }
   }
 
   @override
@@ -280,6 +308,13 @@ class _MerchantWorkspaceScreenState
     final isOpenNow =
         profileState.profile?['is_open_now'] as bool? ?? false;
 
+    final pendingOrders = _platformOrders
+        .where(
+          (o) =>
+              o['status'] == 'placed' || o['status'] == 'awaiting_response',
+        )
+        .toList(growable: false);
+
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
         kScreenPadding,
@@ -290,6 +325,164 @@ class _MerchantWorkspaceScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (pendingOrders.isNotEmpty && businessId.isNotEmpty) ...[
+            Builder(
+              builder: (context) {
+                final first = pendingOrders.first;
+                final orderId = first['id']?.toString() ?? '';
+                final refCode =
+                    first['reference_code']?.toString().trim() ?? '';
+                final orderLabel =
+                    refCode.isNotEmpty ? '#$refCode' : 'New Order';
+                final totalVal = (first['grand_total'] as num?)?.toDouble();
+                final payment =
+                    (first['payment_method']?.toString() ?? '').toUpperCase();
+                final payLabel = payment.contains('CASH') ? 'COD' : 'UPI';
+                final isAccepting = _acceptingOrderId == orderId;
+
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 14),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFEA580C), Color(0xFFF97316)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFFEA580C).withValues(alpha: 0.28),
+                        blurRadius: 14,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              Icons.notifications_active_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  pendingOrders.length == 1
+                                      ? 'Urgent: New Order $orderLabel'
+                                      : '${pendingOrders.length} New Orders Waiting',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${totalVal != null ? '₹${totalVal.toStringAsFixed(0)} · ' : ''}$payLabel · Tap Accept to start preparing',
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.92),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    fontFeatures:
+                                        AbashyakaTypography.tabularFigures,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: FilledButton.icon(
+                              onPressed: isAccepting
+                                  ? null
+                                  : () => _quickAcceptOrder(businessId, orderId),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                foregroundColor: const Color(0xFFC2410C),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
+                              ),
+                              icon: isAccepting
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.check_circle_outline_rounded,
+                                      size: 18,
+                                    ),
+                              label: Text(
+                                isAccepting ? 'Accepting...' : 'Accept Order',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        const MerchantPlatformOrdersScreen(),
+                                  ),
+                                );
+                              },
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.white,
+                                side: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.7),
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
+                              ),
+                              child: const Text(
+                                'View All',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
           // Welcome header
           PremiumCard(
             child: Row(
@@ -566,146 +759,108 @@ class _MerchantWorkspaceScreenState
           ],
           const SizedBox(height: 20),
 
-          // Quick actions
+          // Quick actions — compact 3-column grid
           _sectionTitle('Quick Actions'),
-          Row(
+          GridView.count(
+            crossAxisCount: 3,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.02,
             children: [
-              Expanded(
-                child: _actionButton(
-                  Icons.request_quote_outlined,
-                  'View Requests',
-                  AbashyakaColors.signatureTeal,
-                  () => _tabController.animateTo(1),
-                  key: Key('merchant_view_requests'),
-                ),
+              _actionButton(
+                Icons.request_quote_outlined,
+                'View Requests',
+                AbashyakaColors.signatureTeal,
+                () => _tabController.animateTo(1),
+                key: const Key('merchant_view_requests'),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _actionButton(
-                  Icons.edit_outlined,
-                  'Edit Profile',
-                  AbashyakaColors.signatureTeal,
-                  () => _tabController.animateTo(2),
-                  key: Key('merchant_edit_profile'),
-                ),
+              _actionButton(
+                Icons.edit_outlined,
+                'Edit Profile',
+                AbashyakaColors.signatureTeal,
+                () => _tabController.animateTo(2),
+                key: const Key('merchant_edit_profile'),
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _actionButton(
-                  Icons.inventory_2_outlined,
-                  'Manage Catalog',
-                  AbashyakaColors.signatureTeal,
-                  () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const MerchantCatalogScreen(),
-                    ),
+              _actionButton(
+                Icons.inventory_2_outlined,
+                'Manage Catalog',
+                AbashyakaColors.signatureTeal,
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const MerchantCatalogScreen(),
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _actionButton(
-                  Icons.add_circle_outline,
-                  '+ Add Item',
-                  AbashyakaColors.ratingText,
-                  () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const MerchantCatalogScreen(),
-                    ),
+              _actionButton(
+                Icons.add_circle_outline,
+                '+ Add Item',
+                AbashyakaColors.saffronOrange,
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const MerchantCatalogScreen(),
                   ),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _actionButton(
-                  Icons.schedule,
-                  'Hours & Coverage',
-                  AbashyakaColors.signatureTeal,
-                  () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const MerchantHoursCoverageScreen(),
-                    ),
+              _actionButton(
+                Icons.schedule,
+                'Hours & Coverage',
+                AbashyakaColors.signatureTeal,
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const MerchantHoursCoverageScreen(),
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _actionButton(
-                  Icons.radar,
-                  'Service Radius',
-                  AbashyakaColors.signatureTeal,
-                  () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const MerchantHoursCoverageScreen(),
-                    ),
+              _actionButton(
+                Icons.radar,
+                'Service Radius',
+                AbashyakaColors.signatureTeal,
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const MerchantHoursCoverageScreen(),
                   ),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _actionButton(
-                  Icons.medical_services_outlined,
-                  'Visiting Doctors',
-                  AbashyakaColors.signatureTeal,
-                  () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const MerchantHealthcareScreen(),
-                    ),
+              _actionButton(
+                Icons.medical_services_outlined,
+                'Visiting Doctors',
+                AbashyakaColors.signatureTeal,
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const MerchantHealthcareScreen(),
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
-              const Spacer(),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _actionButton(
-                  Icons.payments_outlined,
-                  'Earnings & Payouts',
-                  AbashyakaColors.signatureTeal,
-                  () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const MerchantEarningsScreen(),
-                    ),
+              _actionButton(
+                Icons.payments_outlined,
+                'Earnings & Payouts',
+                AbashyakaColors.signatureTeal,
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const MerchantEarningsScreen(),
                   ),
-                  key: Key('merchant_earnings_action'),
                 ),
+                key: const Key('merchant_earnings_action'),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _actionButton(
-                  Icons.account_balance_outlined,
-                  'Bank Beneficiary',
-                  AbashyakaColors.signatureTeal,
-                  () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const MerchantEarningsScreen(),
-                    ),
+              _actionButton(
+                Icons.account_balance_outlined,
+                'Bank Beneficiary',
+                AbashyakaColors.signatureTeal,
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const MerchantEarningsScreen(),
                   ),
-                  key: Key('merchant_beneficiary_action'),
                 ),
+                key: const Key('merchant_beneficiary_action'),
               ),
             ],
           ),
@@ -1085,18 +1240,34 @@ class _MerchantWorkspaceScreenState
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: color, size: 32),
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: palette.isDark ? 0.2 : 0.11),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  icon,
+                  color: palette.isDark && color == AbashyakaColors.signatureTeal
+                      ? palette.accent
+                      : color,
+                  size: 22,
+                ),
+              ),
               const SizedBox(height: 8),
               Text(
                 label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: color,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: palette.textPrimary,
                 ),
               ),
             ],
