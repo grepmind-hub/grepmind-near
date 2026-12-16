@@ -38,6 +38,8 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
   int _unreadNotificationsCount = 0;
   bool _busy = false;
   List<Map<String, dynamic>> _offers = [];
+  Map<String, dynamic>? _activeAssignment;
+  bool _showSecondaryCards = false;
   Timer? _pollTimer;
   String? _error;
 
@@ -103,10 +105,18 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
           (sum, i) => sum + ((i['delivery_earnings_minor'] as num?)?.toInt() ?? 0),
         );
       } catch (_) {}
+      Map<String, dynamic>? activeAssignment;
+      try {
+        final activeRes = await apiClient.get('/rider/assignments/active');
+        activeAssignment =
+            (activeRes.data as Map<String, dynamic>)['data']
+                as Map<String, dynamic>?;
+      } catch (_) {}
       if (mounted) {
         setState(() {
           _online = online;
           _offers = offerData;
+          _activeAssignment = activeAssignment;
           _earningsMinor = earningsMinor;
           _completedOrdersCount = completedCount;
         });
@@ -147,7 +157,19 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
                   const [])
               .whereType<Map<String, dynamic>>()
               .toList(growable: false);
-      if (mounted) setState(() => _offers = data);
+      Map<String, dynamic>? activeAssignment = _activeAssignment;
+      try {
+        final activeRes = await apiClient.get('/rider/assignments/active');
+        activeAssignment =
+            (activeRes.data as Map<String, dynamic>)['data']
+                as Map<String, dynamic>?;
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _offers = data;
+          _activeAssignment = activeAssignment;
+        });
+      }
     } catch (_) {
       // The server lease expires safely if connectivity is lost.
     }
@@ -517,6 +539,146 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
                     ),
                     const SizedBox(height: 14),
 
+                    if (_activeAssignment != null) ...[
+                      Builder(
+                        builder: (context) {
+                          final active = _activeAssignment!;
+                          final state =
+                              active['execution_state']?.toString() ?? 'assigned';
+                          final orderNum =
+                              active['order_number']?.toString() ??
+                              active['reference_code']?.toString() ??
+                              'Active Order';
+                          final storeName =
+                              active['pickup_business']?.toString() ??
+                              active['merchant_name']?.toString() ??
+                              'Pickup Store';
+                          final dropArea =
+                              active['destination_locality']?.toString() ??
+                              active['delivery_locality']?.toString() ??
+                              'Customer Drop';
+
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 14),
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFF00545B), Color(0xFF007A85)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(20),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF00545B)
+                                      .withValues(alpha: 0.28),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 6),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color:
+                                            Colors.white.withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: const Icon(
+                                        Icons.delivery_dining_rounded,
+                                        color: Colors.white,
+                                        size: 20,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Active Delivery · #$orderNum',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          Text(
+                                            state
+                                                .replaceAll('_', ' ')
+                                                .toUpperCase(),
+                                            style: TextStyle(
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.85),
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              letterSpacing: 0.5,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  '$storeName → $dropArea',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: FilledButton.icon(
+                                    onPressed: () {
+                                      HapticFeedback.lightImpact();
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const RiderDeliveriesScreen(),
+                                        ),
+                                      );
+                                    },
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: Colors.white,
+                                      foregroundColor:
+                                          AbashyakaColors.signatureTeal,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 12,
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.swipe_right_alt_rounded,
+                                      size: 20,
+                                    ),
+                                    label: const Text(
+                                      'Open Active Delivery Controls',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+
                     // 3. Screen 8 & Screen 9: Today's Metrics Row
                     Row(
                       children: [
@@ -660,6 +822,39 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
                     ),
                     const SizedBox(height: 14),
 
+                    if (_activeAssignment != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: OutlinedButton.icon(
+                          onPressed: () => setState(
+                            () => _showSecondaryCards = !_showSecondaryCards,
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(44),
+                            side: BorderSide(color: palette.border),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          icon: Icon(
+                            _showSecondaryCards
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded,
+                            color: palette.textSecondary,
+                          ),
+                          label: Text(
+                            _showSecondaryCards
+                                ? 'Hide Partner Details & Offers'
+                                : 'Show Partner Details, Offers & Map',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+
+                    if (_activeAssignment == null || _showSecondaryCards) ...[
                     // 5. Rider Partner Authorization Card
                     Container(
                       padding: const EdgeInsets.all(18),
@@ -845,6 +1040,7 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
                       title: 'Map & location',
                       body: 'Live GPS tracking is not enabled. No location is collected in this phase.',
                     ),
+                    ],
                     const SizedBox(height: 12),
                     Material(
                       color: context.abashyaka.card,

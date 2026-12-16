@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,22 +40,55 @@ class _MerchantWorkspaceScreenState
   bool _updatingStoreStatus = false;
   String? _acceptingOrderId;
   int _unreadNotificationsCount = 0;
+  final Set<String> _seenPendingOrderIds = {};
+  bool _initialOrdersLoaded = false;
+  Timer? _ordersPollTimer;
 
   String _t(String key) => ServiceStrings.t(resolveServiceLocale(ref), key);
 
-  Future<void> _loadPlatformOrders(String businessId) async {
-    if (businessId.isEmpty || _loadedOrdersBusinessId == businessId) return;
+  Future<void> _loadPlatformOrders(
+    String businessId, {
+    bool force = false,
+  }) async {
+    if (businessId.isEmpty || (!force && _loadedOrdersBusinessId == businessId)) {
+      return;
+    }
     _loadedOrdersBusinessId = businessId;
+    _ordersPollTimer ??= Timer.periodic(
+      const Duration(seconds: 20),
+      (_) {
+        if (mounted) {
+          _loadPlatformOrders(businessId, force: true);
+        }
+      },
+    );
     try {
       final res = await apiClient.dio.get<Map<String, dynamic>>(
         '/merchant/businesses/$businessId/platform-orders',
       );
       final raw = res.data?['data'] as List<dynamic>? ?? const [];
+      final loaded = raw.whereType<Map<String, dynamic>>().toList(
+        growable: false,
+      );
+      final incomingPendingIds = loaded
+          .where(
+            (o) =>
+                o['status'] == 'placed' || o['status'] == 'awaiting_response',
+          )
+          .map((o) => o['id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet();
+      final hasBrandNewOrder = _initialOrdersLoaded &&
+          incomingPendingIds.any((id) => !_seenPendingOrderIds.contains(id));
+      _seenPendingOrderIds.addAll(incomingPendingIds);
+      _initialOrdersLoaded = true;
+      if (hasBrandNewOrder) {
+        SystemSound.play(SystemSoundType.alert);
+        HapticFeedback.heavyImpact();
+      }
       if (!mounted) return;
       setState(() {
-        _platformOrders = raw.whereType<Map<String, dynamic>>().toList(
-          growable: false,
-        );
+        _platformOrders = loaded;
       });
     } catch (_) {
       // Keep zero fallback if orders fail to load.
@@ -119,6 +153,7 @@ class _MerchantWorkspaceScreenState
 
   @override
   void dispose() {
+    _ordersPollTimer?.cancel();
     _tabController.dispose();
     super.dispose();
   }

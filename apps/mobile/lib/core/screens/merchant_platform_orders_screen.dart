@@ -439,7 +439,6 @@ class _MerchantPlatformOrdersScreenState
   @override
   Widget build(BuildContext context) {
     final palette = context.abashyaka;
-    final activeTabOrders = _filteredOrders(_tabController.index);
 
     return Scaffold(
       backgroundColor: palette.canvas,
@@ -488,13 +487,20 @@ class _MerchantPlatformOrdersScreenState
             ),
           ),
           Expanded(
-            child: RefreshIndicator(
-              color: palette.accent,
-              onRefresh: _refresh,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(16),
-                children: [
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                for (int tabIndex = 0; tabIndex < 5; tabIndex++)
+                  Builder(
+                    builder: (context) {
+                      final tabOrders = _filteredOrders(tabIndex);
+                      return RefreshIndicator(
+                        color: palette.accent,
+                        onRefresh: _refresh,
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.all(16),
+                          children: [
                   // Screen 9 Header Summary Card
                   Container(
                     margin: const EdgeInsets.only(bottom: 12),
@@ -658,7 +664,7 @@ class _MerchantPlatformOrdersScreenState
                       ),
                     ),
 
-                  if (!_loading && _error == null && activeTabOrders.isEmpty)
+                  if (!_loading && _error == null && tabOrders.isEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 64),
                       child: Column(
@@ -702,9 +708,13 @@ class _MerchantPlatformOrdersScreenState
                     ),
 
                   // Order cards in current tab
-                  for (final order in activeTabOrders) _orderCard(order),
-                ],
-              ),
+                  for (final order in tabOrders) _orderCard(order),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ],
             ),
           ),
         ],
