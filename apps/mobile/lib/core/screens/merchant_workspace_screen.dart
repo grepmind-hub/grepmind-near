@@ -106,7 +106,8 @@ class _MerchantWorkspaceScreenState
       });
     }
     final palette = context.abashyaka;
-    final businessTitle = profileState.profile?['business_name']
+    final businessTitle = (profileState.profile?['business_name'] ??
+            profileState.profile?['name'])
         ?.toString()
         .trim();
     final businessCity = profileState.profile?['city']?.toString().trim();
@@ -317,14 +318,16 @@ class _MerchantWorkspaceScreenState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        (profileState.profile?['business_name']
-                                    ?.toString()
-                                    .trim()
-                                    .isNotEmpty ==
-                                true)
-                            ? profileState.profile!['business_name']
-                                  .toString()
-                                  .trim()
+                        ((profileState.profile?['business_name'] ??
+                                    profileState.profile?['name'])
+                                ?.toString()
+                                .trim()
+                                .isNotEmpty ==
+                            true)
+                            ? (profileState.profile?['business_name'] ??
+                                    profileState.profile?['name'])
+                                .toString()
+                                .trim()
                             : 'Welcome, Merchant',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
