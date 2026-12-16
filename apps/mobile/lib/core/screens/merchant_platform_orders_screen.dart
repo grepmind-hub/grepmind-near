@@ -1118,25 +1118,28 @@ class _MerchantPlatformOrdersScreenState
             const SizedBox(height: 8),
             DecoratedBox(
               decoration: BoxDecoration(
-                color: AbashyakaColors.iceAquaWhite,
+                color: context.abashyaka.cardElevated,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AbashyakaColors.aquaSilverBorder),
+                border: Border.all(color: context.abashyaka.border),
               ),
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
+                    Text(
                       'Rider handover',
-                      style: TextStyle(fontWeight: FontWeight.w800),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: context.abashyaka.textPrimary,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       'Delivery progress: ${(dispatch['execution_state'] as String? ?? 'unavailable').replaceAll('_', ' ')}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
-                        color: AbashyakaColors.secondaryText,
+                        color: context.abashyaka.textSecondary,
                       ),
                     ),
                     if (dispatch['rider_assigned'] != true) ...[
@@ -1239,21 +1242,25 @@ class _MerchantPlatformOrdersScreenState
 
   Widget _orderTimeline(List<Map<String, dynamic>> events, String status) {
     final localizations = MaterialLocalizations.of(context);
+    final palette = context.abashyaka;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       margin: const EdgeInsets.only(top: 12),
       decoration: BoxDecoration(
-        color: AbashyakaColors.iceAquaWhite,
+        color: palette.cardElevated,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AbashyakaColors.aquaSilverBorder),
+        border: Border.all(color: palette.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Order timeline',
-            style: TextStyle(fontWeight: FontWeight.w800),
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: palette.textPrimary,
+            ),
           ),
           for (final (index, event) in events.indexed)
             Padding(
@@ -1266,14 +1273,17 @@ class _MerchantPlatformOrdersScreenState
                         ? Icons.radio_button_checked
                         : Icons.history,
                     size: 16,
-                    color: AbashyakaColors.signatureTeal,
+                    color: palette.accent,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(_statusLabel(event['status'] as String)),
+                        Text(
+                          _statusLabel(event['status'] as String),
+                          style: TextStyle(color: palette.textPrimary),
+                        ),
                         if (DateTime.tryParse(
                               event['created_at']?.toString() ?? '',
                             )
@@ -1281,8 +1291,8 @@ class _MerchantPlatformOrdersScreenState
                           Text(
                             '${localizations.formatShortDate(timestamp.toLocal())} · '
                             '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(timestamp.toLocal()))}',
-                            style: const TextStyle(
-                              color: AbashyakaColors.secondaryText,
+                            style: TextStyle(
+                              color: palette.textSecondary,
                               fontSize: 12,
                             ),
                           ),

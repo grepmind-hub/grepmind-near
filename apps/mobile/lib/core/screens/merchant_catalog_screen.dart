@@ -539,13 +539,13 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
               // Screen 14 Quick Stock Stepper
               if (qty != null)
                 Material(
-                  color: AbashyakaColors.unavailableSurface,
+                  color: context.abashyaka.cardElevated,
                   borderRadius: BorderRadius.circular(8),
                   child: Container(
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: AbashyakaColors.aquaSilverBorder,
+                        color: context.abashyaka.border,
                       ),
                     ),
                     child: Row(
@@ -940,12 +940,12 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
-          color: isSelected ? AppTheme.emerald : Colors.white,
+          color: isSelected ? AppTheme.emerald : context.abashyaka.card,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: isSelected
                 ? AppTheme.emerald
-                : AbashyakaColors.aquaSilverBorder,
+                : context.abashyaka.border,
           ),
         ),
         child: Text(
@@ -2031,7 +2031,9 @@ class _MerchantCatalogScreenState extends ConsumerState<MerchantCatalogScreen>
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          backgroundColor: AppTheme.merchantCoralLight,
+                          backgroundColor: context.abashyaka.isDark
+                              ? AppTheme.coral.withValues(alpha: 0.16)
+                              : AppTheme.merchantCoralLight,
                         ),
                       ),
                     ),

@@ -86,8 +86,9 @@ class _MerchantBillingDocumentsScreenState
   @override
   Widget build(BuildContext context) {
     final items = _filtered;
+    final palette = context.abashyaka;
     return Scaffold(
-      backgroundColor: const Color(0xFFF3F7F8),
+      backgroundColor: palette.canvas,
       appBar: AppBar(
         backgroundColor: const Color(0xFF00545B),
         foregroundColor: Colors.white,
@@ -116,7 +117,7 @@ class _MerchantBillingDocumentsScreenState
                 hintText: 'Search invoice # or order ID',
                 prefixIcon: const Icon(Icons.search),
                 filled: true,
-                fillColor: Colors.white,
+                fillColor: palette.card,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide(color: context.abashyaka.border),
@@ -186,26 +187,30 @@ class _MerchantBillingDocumentsScreenState
                               itemBuilder: (context, index) {
                                 final doc = items[index];
                                 return Card(
-                                  color: Colors.white,
+                                  color: palette.card,
                                   elevation: 0,
                                   margin: const EdgeInsets.only(bottom: 12),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(16),
-                                    side: BorderSide(color: context.abashyaka.border),
+                                    side: BorderSide(color: palette.border),
                                   ),
                                   child: ListTile(
                                     contentPadding: const EdgeInsets.all(14),
                                     title: Text(
                                       doc.documentNumber,
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w700, fontSize: 14),
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14,
+                                          color: palette.textPrimary),
                                     ),
                                     subtitle: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         const SizedBox(height: 4),
                                         Text(
-                                            '${doc.displayType} · FY ${doc.financialYear} · PDF: ${doc.pdfStatus}'),
+                                            '${doc.displayType} · FY ${doc.financialYear} · PDF: ${doc.pdfStatus}',
+                                            style: TextStyle(
+                                                color: palette.textSecondary)),
                                         if (doc.isSyntheticQa)
                                           const Text(
                                             'TEST / NOT A TAX INVOICE',
@@ -223,13 +228,14 @@ class _MerchantBillingDocumentsScreenState
                                       children: [
                                         Text(
                                           '₹${(doc.grandTotalMinor / 100).toStringAsFixed(2)}',
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.w800),
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              color: palette.textPrimary),
                                         ),
-                                        const Text(
+                                        Text(
                                           'View PDF',
                                           style: TextStyle(
-                                            color: Color(0xFF00545B),
+                                            color: palette.accent,
                                             fontSize: 11,
                                             fontWeight: FontWeight.w600,
                                           ),

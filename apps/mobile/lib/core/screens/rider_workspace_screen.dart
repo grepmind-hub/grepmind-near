@@ -1414,7 +1414,15 @@ class _RiderDeliveriesScreenState extends State<RiderDeliveriesScreen> {
                   ),
                 ),
                 Chip(
-                  label: Text(isDelivered ? 'Delivered' : 'Cancelled'),
+                  label: Text(
+                    isDelivered ? 'Delivered' : 'Cancelled',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: isDelivered
+                          ? const Color(0xFF166534)
+                          : const Color(0xFF991B1B),
+                    ),
+                  ),
                   backgroundColor: isDelivered
                       ? const Color(0xFFDCFCE7)
                       : const Color(0xFFFEE2E2),
@@ -1547,9 +1555,9 @@ class _RiderDeliveriesScreenState extends State<RiderDeliveriesScreen> {
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: context.abashyaka.card,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.grey.shade200),
+                  border: Border.all(color: context.abashyaka.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1561,9 +1569,10 @@ class _RiderDeliveriesScreenState extends State<RiderDeliveriesScreen> {
                             (item['order_number']?.toString() ?? '').isNotEmpty
                                 ? item['order_number'].toString()
                                 : (item['order_id']?.toString() ?? ''),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
+                              color: context.abashyaka.textPrimary,
                             ),
                           ),
                         ),
@@ -1596,7 +1605,7 @@ class _RiderDeliveriesScreenState extends State<RiderDeliveriesScreen> {
                       item['merchant_name']?.toString() ?? 'Merchant',
                       style: TextStyle(
                         fontSize: 13,
-                        color: Colors.grey.shade600,
+                        color: context.abashyaka.textSecondary,
                       ),
                     ),
                     const Divider(height: 20),
@@ -1610,7 +1619,7 @@ class _RiderDeliveriesScreenState extends State<RiderDeliveriesScreen> {
                                 'Payment method',
                                 style: TextStyle(
                                   fontSize: 11,
-                                  color: Colors.grey.shade600,
+                                  color: context.abashyaka.textSecondary,
                                 ),
                               ),
                               const SizedBox(height: 2),
@@ -1620,9 +1629,10 @@ class _RiderDeliveriesScreenState extends State<RiderDeliveriesScreen> {
                                         .contains('CASH')
                                     ? 'COD'
                                     : 'UPI',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
+                                  color: context.abashyaka.textPrimary,
                                 ),
                               ),
                             ],
@@ -1635,7 +1645,7 @@ class _RiderDeliveriesScreenState extends State<RiderDeliveriesScreen> {
                               'Delivery earnings',
                               style: TextStyle(
                                 fontSize: 11,
-                                color: Colors.grey.shade600,
+                                color: context.abashyaka.textSecondary,
                               ),
                             ),
                             const SizedBox(height: 2),
@@ -1695,10 +1705,16 @@ class _RiderDeliveriesScreenState extends State<RiderDeliveriesScreen> {
                         label: Center(child: Text(entry.$2)),
                         selected: _deliveryTab == entry.$1,
                         selectedColor: const Color(0xFF00545B),
+                        backgroundColor: context.abashyaka.card,
+                        side: BorderSide(
+                          color: _deliveryTab == entry.$1
+                              ? const Color(0xFF00545B)
+                              : context.abashyaka.border,
+                        ),
                         labelStyle: TextStyle(
                           color: _deliveryTab == entry.$1
                               ? Colors.white
-                              : Colors.black87,
+                              : context.abashyaka.textPrimary,
                           fontWeight: FontWeight.w600,
                         ),
                         onSelected: (selected) {
@@ -4188,11 +4204,17 @@ class _RiderCashAccountabilityScreenState
                           ),
                         if (_summary != null) ...[
                           Card(
-                            color: AppTheme.riderAmberLight,
+                            color: context.abashyaka.isDark
+                                ? context.abashyaka.card
+                                : AppTheme.riderAmberLight,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
-                              side: const BorderSide(
-                                color: AppTheme.riderAmberBorder,
+                              side: BorderSide(
+                                color: context.abashyaka.isDark
+                                    ? AppTheme.riderAmberBorder.withValues(
+                                        alpha: 0.45,
+                                      )
+                                    : AppTheme.riderAmberBorder,
                               ),
                             ),
                             child: Padding(
@@ -4200,12 +4222,14 @@ class _RiderCashAccountabilityScreenState
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text(
+                                  Text(
                                     'SYNTHETIC QA BALANCES',
                                     style: TextStyle(
                                       fontWeight: FontWeight.w800,
                                       letterSpacing: .6,
-                                      color: AppTheme.riderAmberDeep,
+                                      color: context.abashyaka.isDark
+                                          ? AbashyakaColors.metallicGold
+                                          : AppTheme.riderAmberDeep,
                                     ),
                                   ),
                                   const SizedBox(height: 14),
