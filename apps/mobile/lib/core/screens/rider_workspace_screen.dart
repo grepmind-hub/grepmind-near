@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:abashyaka_mobile/core/network/api_client.dart';
 import 'package:abashyaka_mobile/core/providers/app_provider.dart';
+import 'package:abashyaka_mobile/core/screens/notifications_inbox_screen.dart';
 import 'package:abashyaka_mobile/core/screens/rider_earnings_screen.dart';
 import 'package:abashyaka_mobile/core/screens/rider_locality_hubs_screen.dart';
 import 'package:abashyaka_mobile/core/screens/rider_map_screen.dart';
@@ -31,6 +32,7 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
   bool _online = false;
   int _earningsMinor = 0;
   int _completedOrdersCount = 0;
+  int _unreadNotificationsCount = 0;
   bool _busy = false;
   List<Map<String, dynamic>> _offers = [];
   Timer? _pollTimer;
@@ -80,6 +82,7 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
       } catch (_) {
         // Offers unavailable when dispatch is disabled.
       }
+      await _loadUnreadNotifications();
       int earningsMinor = _earningsMinor;
       int completedCount = _completedOrdersCount;
       try {
@@ -114,6 +117,21 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _loadUnreadNotifications() async {
+    try {
+      final res = await apiClient.get('/notifications');
+      final raw = (res.data as Map<String, dynamic>)['data'] as List<dynamic>? ??
+          const [];
+      final unread = raw
+          .whereType<Map<String, dynamic>>()
+          .where((n) => n['is_read'] != true)
+          .length;
+      if (mounted) {
+        setState(() => _unreadNotificationsCount = unread);
+      }
+    } catch (_) {}
   }
 
   Future<void> _poll() async {
@@ -270,10 +288,40 @@ class _RiderDashboardScreenState extends State<RiderDashboardScreen> {
             subtitle: _online ? 'Online · Ready for dispatch' : 'Offline',
             variant: FluidWaveVariant.rider,
             actions: [
-              AbashyakaWaveActionButton(
-                icon: Icons.notifications_none_rounded,
-                tooltip: 'Notifications',
-                onPressed: () {},
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  AbashyakaWaveActionButton(
+                    icon: _unreadNotificationsCount > 0
+                        ? Icons.notifications_active_rounded
+                        : Icons.notifications_none_rounded,
+                    tooltip: 'Notifications',
+                    onPressed: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const NotificationsInboxScreen(
+                            title: 'Rider Notifications',
+                            variant: FluidWaveVariant.rider,
+                          ),
+                        ),
+                      );
+                      await _loadUnreadNotifications();
+                    },
+                  ),
+                  if (_unreadNotificationsCount > 0)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: Container(
+                        width: 8,
+                        height: 8,
+                        decoration: const BoxDecoration(
+                          color: AbashyakaColors.saffronOrange,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ],
           ),

@@ -1216,8 +1216,29 @@ func (s *Service) publishAssignment(ctx context.Context, customerID, businessID,
 	payload := s.customerOrderEventPayload(ctx, jobID)
 	payload["delivery_state"] = "assigned"
 	payload["rider_assigned"] = true
-	s.hub.Publish(ctx, notifications.Event{Type: "delivery.status", UserID: customerID, Title: "Rider assigned", Body: "A rider has been assigned to your order.", Payload: payload})
-	s.hub.Publish(ctx, notifications.Event{Type: "delivery.dispatch", BusinessID: businessID, Title: "Rider assigned", Body: "A rider has accepted this delivery job.", Payload: payload})
+	orderNum, _ := payload["order_number"].(string)
+	orderLabel := "your order"
+	if orderNum != "" {
+		orderLabel = "Order #" + orderNum
+	}
+	s.hub.Publish(ctx, notifications.Event{
+		Type:       "delivery.status",
+		UserID:     customerID,
+		Title:      "Rider Assigned",
+		Body:       "A delivery rider has been assigned to " + orderLabel + ".",
+		SendFCM:    true,
+		FCMChannel: "orders",
+		Payload:    payload,
+	})
+	s.hub.Publish(ctx, notifications.Event{
+		Type:       "delivery.dispatch",
+		BusinessID: businessID,
+		Title:      "Rider Assigned for Pickup",
+		Body:       "A rider has accepted the delivery job for " + orderLabel + " and is heading to your store.",
+		SendFCM:    true,
+		FCMChannel: "merchant_operations",
+		Payload:    payload,
+	})
 }
 
 func (s *Service) publishScoped(ctx context.Context, customerID, businessID, jobID, eventType, title, body string) {
@@ -1225,24 +1246,42 @@ func (s *Service) publishScoped(ctx context.Context, customerID, businessID, job
 		return
 	}
 	payload := s.customerOrderEventPayload(ctx, jobID)
+	lowerTitle := strings.ToLower(title)
+	lowerType := strings.ToLower(eventType)
+	urgent := strings.Contains(lowerTitle, "delivered") ||
+		strings.Contains(lowerTitle, "completed") ||
+		strings.Contains(lowerTitle, "cancelled") ||
+		strings.Contains(lowerTitle, "failed") ||
+		strings.Contains(lowerTitle, "rejected") ||
+		strings.Contains(lowerTitle, "arrived") ||
+		strings.Contains(lowerType, "at_pickup") ||
+		strings.Contains(lowerType, "cancelled")
+
 	if customerID != "" {
-		lowerTitle := strings.ToLower(title)
-		sendCustomerFCM := eventType == "delivery.delivered" ||
-			strings.Contains(lowerTitle, "delivered") ||
-			strings.Contains(lowerTitle, "completed") ||
-			strings.Contains(lowerTitle, "cancelled") ||
-			strings.Contains(lowerTitle, "failed") ||
-			strings.Contains(lowerTitle, "rejected")
-		s.hub.Publish(ctx, notifications.Event{Type: eventType, UserID: customerID, Title: title, Body: body, SendFCM: sendCustomerFCM, Payload: payload})
+		sendCustomerFCM := eventType == "delivery.delivered" || urgent
+		s.hub.Publish(ctx, notifications.Event{
+			Type: eventType, UserID: customerID, Title: title, Body: body,
+			SendFCM: sendCustomerFCM, FCMChannel: "orders", Payload: payload,
+		})
 	}
 	if businessID != "" {
-		s.hub.Publish(ctx, notifications.Event{Type: eventType, BusinessID: businessID, Title: title, Body: body, Payload: payload})
+		s.hub.Publish(ctx, notifications.Event{
+			Type: eventType, BusinessID: businessID, Title: title, Body: body,
+			SendFCM: urgent, FCMChannel: "merchant_operations", Payload: payload,
+		})
 	}
 	// The rider receives only events for the delivery job to which they were
 	// assigned; no address, phone number, or verification code is broadcast.
 	var riderID string
 	if err := s.db.GetContext(ctx, &riderID, `SELECT rider_user_id::text FROM delivery_assignments WHERE job_id=$1 ORDER BY assigned_at DESC LIMIT 1`, jobID); err == nil && riderID != "" {
-		s.hub.Publish(ctx, notifications.Event{Type: eventType, UserID: riderID, Title: title, Body: body, Payload: payload})
+		sendRiderFCM := strings.Contains(lowerTitle, "cancelled") ||
+			strings.Contains(lowerTitle, "reassigned") ||
+			strings.Contains(lowerTitle, "ready") ||
+			strings.Contains(lowerType, "cancelled")
+		s.hub.Publish(ctx, notifications.Event{
+			Type: eventType, UserID: riderID, Title: title, Body: body,
+			SendFCM: sendRiderFCM, FCMChannel: "orders", Payload: payload,
+		})
 	}
 }
 

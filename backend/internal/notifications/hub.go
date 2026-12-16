@@ -192,18 +192,49 @@ func (h *Hub) run() {
 			h.mu.RUnlock()
 
 			// Deliver via FCM if enabled, non-blocking with bounded retries.
-			if event.SendFCM && event.UserID != "" && h.fcmSvc != nil && h.deviceSvc != nil {
+			if event.SendFCM && (event.UserID != "" || event.BusinessID != "") && h.fcmSvc != nil && h.deviceSvc != nil {
 				select {
 				case h.fcmSemaphore <- struct{}{}:
 					go func() {
 						defer func() { <-h.fcmSemaphore }()
-						h.deliverFCM(event)
+						if event.UserID != "" {
+							h.deliverFCM(event)
+						} else {
+							h.deliverBusinessFCM(event)
+						}
 					}()
 				default:
 					h.fcmDeliveriesFailed.Add(1) // shed under saturation (counted, bounded)
 				}
 			}
 		}
+	}
+}
+
+// deliverBusinessFCM fans out an FCM data message to the business owner and active members.
+func (h *Hub) deliverBusinessFCM(event Event) {
+	if h.db == nil || event.BusinessID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	var userIDs []string
+	err := h.db.SelectContext(ctx, &userIDs, `
+		SELECT DISTINCT uid FROM (
+			SELECT owner_user_id::text AS uid FROM businesses WHERE id = $1 AND status != 'deleted'
+			UNION
+			SELECT user_id::text AS uid FROM business_members WHERE business_id = $1 AND status = 'active'
+		) recipients
+		WHERE uid IS NOT NULL AND uid != ''
+	`, event.BusinessID)
+	if err != nil || len(userIDs) == 0 {
+		return
+	}
+	for _, uid := range userIDs {
+		targeted := event
+		targeted.UserID = uid
+		h.deliverFCM(targeted)
 	}
 }
 

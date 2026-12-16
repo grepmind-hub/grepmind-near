@@ -24,11 +24,17 @@ type Service struct {
 	// Phase 8C.10: optional hook fired when an offer transitions to
 	// published via admin approval (engagement fanout lives in cmd/api).
 	offerPublishedPublisher func(ctx context.Context, businessID, offerID, title string)
+	businessNotifPublisher  func(ctx context.Context, businessID, eventType, title, body string)
 }
 
 // SetOfferPublishedPublisher registers the post-approval fanout hook.
 func (s *Service) SetOfferPublishedPublisher(fn func(ctx context.Context, businessID, offerID, title string)) {
 	s.offerPublishedPublisher = fn
+}
+
+// SetBusinessNotificationPublisher registers a hook for merchant store status/verification notifications.
+func (s *Service) SetBusinessNotificationPublisher(fn func(ctx context.Context, businessID, eventType, title, body string)) {
+	s.businessNotifPublisher = fn
 }
 
 func NewService(db *database.DB, cfg *config.Config) *Service {
@@ -566,6 +572,9 @@ func (s *Service) ApproveBusiness(w http.ResponseWriter, r *http.Request, adminU
 	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to complete approval.")
 		return
+	}
+	if s.businessNotifPublisher != nil {
+		s.businessNotifPublisher(r.Context(), id, "business.approved", "Store Approved & Live!", "Your Abashyaka business listing has been approved by Admin and is now live for customers.")
 	}
 
 	writeJSON(w, http.StatusOK, envelope{

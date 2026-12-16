@@ -283,6 +283,42 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 					})
 				}
 			}
+			if status == "cancelled" && businessID != "" {
+				var cancelMeta struct {
+					RefCode string `db:"ref_code"`
+					RiderID string `db:"rider_id"`
+				}
+				_ = authSvc.DB().GetContext(ctx, &cancelMeta, `
+					SELECT COALESCE(o.reference_code,'') AS ref_code,
+					       COALESCE((SELECT da.rider_user_id::text FROM delivery_assignments da JOIN delivery_jobs dj ON dj.id=da.job_id WHERE dj.order_id=o.id ORDER BY da.assigned_at DESC LIMIT 1),'') AS rider_id
+					FROM customer_orders o WHERE o.id=$1`, orderID)
+				orderTag := "Order"
+				if cancelMeta.RefCode != "" {
+					orderTag = "Order #" + cancelMeta.RefCode
+				}
+				notifHub.Publish(ctx, notifications.Event{
+					Type: "order.cancelled", BusinessID: businessID,
+					Title: "Order Cancelled by Customer",
+					Body:  orderTag + " was cancelled by the customer. Please stop preparation immediately.",
+					Payload: map[string]interface{}{
+						"order_id": orderID, "order_number": cancelMeta.RefCode, "status": "cancelled",
+					},
+					SendFCM:    true,
+					FCMChannel: "merchant_operations",
+				})
+				if cancelMeta.RiderID != "" {
+					notifHub.Publish(ctx, notifications.Event{
+						Type: "delivery.cancelled", UserID: cancelMeta.RiderID,
+						Title: "Delivery Cancelled",
+						Body:  orderTag + " was cancelled by the customer. Do not travel to the store or customer.",
+						Payload: map[string]interface{}{
+							"order_id": orderID, "order_number": cancelMeta.RefCode, "status": "cancelled",
+						},
+						SendFCM:    true,
+						FCMChannel: "orders",
+					})
+				}
+			}
 		})
 	}
 	if notifHub != nil {
@@ -323,6 +359,29 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 				SendFCM:    false,
 				FCMChannel: "merchant_operations",
 			})
+			if status == "ready_for_pickup" {
+				var readyMeta struct {
+					RiderID      string `db:"rider_id"`
+					BusinessName string `db:"business_name"`
+				}
+				_ = authSvc.DB().GetContext(ctx, &readyMeta, `
+					SELECT COALESCE((SELECT da.rider_user_id::text FROM delivery_assignments da JOIN delivery_jobs dj ON dj.id=da.job_id WHERE dj.order_id=$1 AND da.state='active' ORDER BY da.assigned_at DESC LIMIT 1),'') AS rider_id,
+					       COALESCE((SELECT name FROM businesses WHERE id=$2),'the store') AS business_name`, orderID, businessID)
+				if readyMeta.RiderID != "" {
+					orderTag := "Order"
+					if refCode != "" {
+						orderTag = "Order #" + refCode
+					}
+					notifHub.Publish(ctx, notifications.Event{
+						Type: "delivery.ready_for_pickup", UserID: readyMeta.RiderID,
+						Title:      "Order Ready for Pickup",
+						Body:       fmt.Sprintf("%s is packed and ready for pickup at %s.", orderTag, readyMeta.BusinessName),
+						Payload:    payload,
+						SendFCM:    true,
+						FCMChannel: "orders",
+					})
+				}
+			}
 		})
 		if platformCommerceSvc != nil {
 			platformCommerceSvc.SetOrderAssignmentPublisher(func(ctx context.Context, customerID, businessID, orderID string) {
@@ -414,6 +473,41 @@ func setupRouter(authSvc *auth.Service, discSvc *discovery.Service, modSvc *mode
 	}
 	if codSvc == nil {
 		codSvc = codcash.NewService(authSvc.DB(), config.Load().SandboxCODEnabled)
+	}
+	if notifHub != nil {
+		codSvc.SetRemittanceReviewedPublisher(func(ctx context.Context, riderUserID, remittanceID, decision string, amountMinor int64) {
+			amountINR := float64(amountMinor) / 100.0
+			title := "COD Remittance Verified"
+			body := fmt.Sprintf("Your COD remittance of ₹%.2f has been verified and credited to your cash ledger.", amountINR)
+			if decision == "dispute" {
+				title = "COD Remittance Disputed"
+				body = fmt.Sprintf("Your COD remittance of ₹%.2f was marked disputed by Admin. Please review details.", amountINR)
+			} else if decision == "reject" {
+				title = "COD Remittance Rejected"
+				body = fmt.Sprintf("Your COD remittance of ₹%.2f was rejected by Admin. Please resubmit or contact support.", amountINR)
+			}
+			notifHub.Publish(ctx, notifications.Event{
+				Type:       "cod.remittance." + decision,
+				UserID:     riderUserID,
+				Title:      title,
+				Body:       body,
+				Payload:    map[string]interface{}{"remittance_id": remittanceID, "decision": decision, "amount_minor": amountMinor},
+				SendFCM:    true,
+				FCMChannel: "orders",
+			})
+		})
+		if modSvc != nil {
+			modSvc.SetBusinessNotificationPublisher(func(ctx context.Context, businessID, eventType, title, body string) {
+				notifHub.Publish(ctx, notifications.Event{
+					Type:       eventType,
+					BusinessID: businessID,
+					Title:      title,
+					Body:       body,
+					SendFCM:    true,
+					FCMChannel: "merchant_operations",
+				})
+			})
+		}
 	}
 	dispatchSvc.SetCODCollectionRecorder(codSvc.RecordCollectionTx)
 	if riderSvcErr != nil {

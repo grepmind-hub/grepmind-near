@@ -22,11 +22,16 @@ import (
 )
 
 type Service struct {
-	db      *database.DB
-	enabled bool
+	db                   *database.DB
+	enabled              bool
+	onRemittanceReviewed func(ctx context.Context, riderUserID, remittanceID, decision string, amountMinor int64)
 }
 
 func NewService(db *database.DB, enabled bool) *Service { return &Service{db: db, enabled: enabled} }
+
+func (s *Service) SetRemittanceReviewedPublisher(fn func(ctx context.Context, riderUserID, remittanceID, decision string, amountMinor int64)) {
+	s.onRemittanceReviewed = fn
+}
 
 type apiError struct {
 	status        int
@@ -465,6 +470,13 @@ func (s *Service) ReviewRemittance(w http.ResponseWriter, r *http.Request, actor
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+	if s.onRemittanceReviewed != nil {
+		var riderID string
+		var amt int64
+		if err := s.db.QueryRowxContext(r.Context(), `SELECT rider_user_id::text, amount_minor FROM cod_remittances WHERE id=$1`, remitID.String()).Scan(&riderID, &amt); err == nil && riderID != "" {
+			s.onRemittanceReviewed(r.Context(), riderID, remitID.String(), in.Decision, amt)
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"id": remitID.String(), "decision": in.Decision}})

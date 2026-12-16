@@ -10,6 +10,7 @@ import 'package:abashyaka_mobile/core/screens/merchant_earnings_screen.dart';
 import 'package:abashyaka_mobile/core/screens/merchant_healthcare_screen.dart';
 import 'package:abashyaka_mobile/core/screens/merchant_hours_coverage_screen.dart';
 import 'package:abashyaka_mobile/core/screens/merchant_registration_screen.dart';
+import 'package:abashyaka_mobile/core/screens/notifications_inbox_screen.dart';
 import 'package:abashyaka_mobile/core/theme/app_theme.dart';
 import 'package:abashyaka_mobile/core/widgets/abashyaka_wave_header.dart';
 import 'package:abashyaka_mobile/core/widgets/premium_card.dart';
@@ -33,6 +34,7 @@ class _MerchantWorkspaceScreenState
   List<Map<String, dynamic>> _platformOrders = const [];
   String? _loadedOrdersBusinessId;
   bool _updatingStoreStatus = false;
+  int _unreadNotificationsCount = 0;
 
   String _t(String key) => ServiceStrings.t(resolveServiceLocale(ref), key);
 
@@ -53,6 +55,25 @@ class _MerchantWorkspaceScreenState
     } catch (_) {
       // Keep zero fallback if orders fail to load.
     }
+    await _loadUnreadNotifications(businessId);
+  }
+
+  Future<void> _loadUnreadNotifications(String businessId) async {
+    if (businessId.isEmpty) return;
+    try {
+      final res = await apiClient.dio.get<Map<String, dynamic>>(
+        '/notifications',
+        queryParameters: {'business_id': businessId},
+      );
+      final raw = res.data?['data'] as List<dynamic>? ?? const [];
+      final unread = raw
+          .whereType<Map<String, dynamic>>()
+          .where((n) => n['is_read'] != true)
+          .length;
+      if (mounted) {
+        setState(() => _unreadNotificationsCount = unread);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -100,6 +121,42 @@ class _MerchantWorkspaceScreenState
                 : 'Manage your business & requests',
             variant: FluidWaveVariant.merchant,
             actions: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  AbashyakaWaveActionButton(
+                    icon: _unreadNotificationsCount > 0
+                        ? Icons.notifications_active_rounded
+                        : Icons.notifications_none_rounded,
+                    tooltip: 'Notifications',
+                    onPressed: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => NotificationsInboxScreen(
+                            businessId: businessId,
+                            title: 'Merchant Notifications',
+                            variant: FluidWaveVariant.merchant,
+                          ),
+                        ),
+                      );
+                      await _loadUnreadNotifications(businessId);
+                    },
+                  ),
+                  if (_unreadNotificationsCount > 0)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: Container(
+                        width: 8,
+                        height: 8,
+                        decoration: const BoxDecoration(
+                          color: AbashyakaColors.saffronOrange,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
               AbashyakaWaveActionButton(
                 icon: Icons.refresh_outlined,
                 tooltip: 'Refresh',
@@ -107,6 +164,7 @@ class _MerchantWorkspaceScreenState
                   ref.read(merchantProvider.notifier).loadRequests();
                   ref.read(merchantProfileProvider('').notifier).load();
                   ref.read(merchantAnalyticsProvider.notifier).load();
+                  _loadUnreadNotifications(businessId);
                 },
               ),
             ],
